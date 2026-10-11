@@ -170,20 +170,63 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 **Pendiente por bloqueo de toolchain:** `ISO-0.2`, `ISO-0.3`, `ISO-0.4`, y por transitividad toda la Work unit 1.
 
 ```
-DETECTADO EN EL ENTORNO
-  JDK 27            presente   ← necesitamos 21 (AGP 9.4 no testeó 27)
-  Gradle            AUSENTE
-  Android SDK       AUSENTE    ← bloqueante duro para :app
-  exiftool          AUSENTE    ← bloqueante para ISO-0.3 (E1)
-  ffmpeg / ffprobe  presentes  ← suficiente para el fixture de V2
-  podman            presente   ← C1 conforme
-  fd / rg / git     presentes
-  ktlint / detekt   ausentes  ← se resuelven como plugin Gradle en contenedor
+DETECTADO EN EL ENTORNO — verificado contra pacman, 2026-10-11
+  Host: CachyOS · repos cachyos-znver4 + cachyos-extra-znver4 + extra
+  AUR helper: yay (no paru)
+
+  JDK 27            INSTALADO   -> necesitamos 21 (AGP 9.4 no testeo 27)
+  Gradle            AUSENTE     -> extra/gradle 9.8.1 disponible
+  Android SDK       AUSENTE     -> NO existe en los repos de CachyOS
+  exiftool          PRESENTE    -> 13.55 en /usr/bin/vendor_perl/exiftool
+                                    NO esta enlazado como `exiftool`
+  ffmpeg / ffprobe  PRESENTES   -> suficiente para el fixture de V2
+  podman            PRESENTE    -> C1 conforme
+  fd / rg / git     PRESENTES
+  ktlint / detekt   ausentes    -> se resuelven como plugin Gradle en contenedor
+  CodeGraph         .codegraph/ existe pero el INDICE ESTA VACIO
+
+  -- Instalacion (la ejecuta el owner, nunca el agente) --------------------
+
+  # 1. JDK 21 - el JVM del build. Variante znver4 optimizada, no la de extra.
+  sudo pacman -S jdk21-openjdk
+  # ! CachyOS no trae archlinux-java: no existe `archlinux-java set`.
+  #   JAVA_HOME hay que fijarlo a mano (abajo).
+
+  # 2. Gradle - solo para generar el wrapper una vez.
+  sudo pacman -S gradle
+  gradle wrapper --gradle-version 9.8.1
+  # Despues el wrapper baja su propio Gradle; el del sistema es prescindible.
+
+  # 3. Android SDK - no esta en los repos, hay que bajarlo de Google.
+  mkdir -p ~/Android/Sdk/cmdline-tools
+  # Descargar commandlinetools-linux-*_latest.zip desde
+  #   https://developer.android.com/studio#command-tools
+  unzip commandlinetools-linux-*_latest.zip -d /tmp/clt
+  mv /tmp/clt/cmdline-tools ~/Android/Sdk/cmdline-tools/latest
+  export ANDROID_HOME=$HOME/Android/Sdk
+  yes | ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+  ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager \
+      "platform-tools" \
+      "platforms;android-36" \
+      "build-tools;36.0.0"
+
+  # 4. exiftool - YA INSTALADO. Solo falta exponerlo en el PATH.
+  sudo ln -s /usr/bin/vendor_perl/exiftool /usr/local/bin/exiftool
+
+  -- Entorno (Nushell -> ~/.config/nushell/config.nu) ----------------------
+
+  $env.JAVA_HOME = "/usr/lib/jvm/java-21-openjdk"
+  $env.ANDROID_HOME = ($nu.home-path | path join "Android" "Sdk")
+  $env.PATH = ($env.PATH | prepend ($env.ANDROID_HOME | path join "platform-tools"))
+
+  ! AGP corre en el JVM que lanza Gradle. Con JDK 27 como default hay que
+    garantizar que JAVA_HOME apunte a 21 al invocar ./gradlew.
+    Verificacion de humo: `./gradlew --version` debe reportar JVM 21.
 ```
 
 ## Próximo paso
 
-1. **Owner autoriza instalación** de JDK 21, Gradle y Android SDK.
+1. **Owner instala** JDK 21, Gradle y Android SDK (comandos en el bloque de arriba).
 2. `ISO-0.3` — script de fixtures sintéticos.
 3. `ISO-0.4` — build Gradle verde.
 4. `ISO-1.1` en **RED**: el primer test de round-trip falla, recién entonces se escribe el parser.
