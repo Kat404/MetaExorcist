@@ -1,0 +1,46 @@
+# ── Build ────────────────────────────────────────────────────────────────
+.gradle/
+build/
+**/build/
+local.properties
+
+# ── Firma — NUNCA al repo (decisión A2) ─────────────────────────────────
+# Si un keystore aparece commiteado, la clave de release está compromise:
+# hay que rotarla, no borrarla del índice.
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# ── Secretos ─────────────────────────────────────────────────────────────
+.env
+.env.*
+*.local
+
+# ── IDE ──────────────────────────────────────────────────────────────────
+.idea/
+*.iml
+*.ipr
+*.iws
+.kotlin/
+
+# ── Android ──────────────────────────────────────────────────────────────
+*.apk
+*.aab
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ── Fixtures generados (decisión E1: el script es el fixture, no el archivo) ─
+# Los fixtures se generan con tools/generate-fixtures.sh y NUNCA se commitean.
+# Publicar un JPEG real de cámara en un repo público es publicar la foto.
+src/test/resources/fixtures/
+src/test/resources/generated/
+*.fixture
+
+# ── Sistema ──────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*~

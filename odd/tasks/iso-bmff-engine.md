@@ -1,0 +1,193 @@
+# ISO-BMFF Engine — Fases 0 y 1
+
+> **Feature doc ODD.** Creado antes del primer write de código.
+> Fuente de requisitos: `init.md` (propuesta), `investigation.md` (investigación + registro de decisiones).
+> Última actualización: **2026-10-11**.
+
+---
+
+## Objetivo
+
+Construir el motor ISO-BMFF en Kotlin puro que reescribe contenedores MP4/MOV/HEIC eliminando metadata de privacidad **sin re-encodificar**, y validar empíricamente las tres suposiciones que sostienen el diseño antes de comprometer la arquitectura.
+
+## Problema
+
+Una app que borra metadatos de vídeo no puede hacerlo con un parser de cajas si la información viaja dentro de `mdat`. Si la única forma de limpiarla es re-encodificar, el producto es inservible: un archivo de 1 GB tardaría horas y perdería calidad. `init.md` resolvía esto con un binario FFmpeg vía NDK,路线 que la investigación descartó por licencias LGPL-2.1 §6 y complejidad de build.
+
+## Por qué
+
+Es el **motor de mayor riesgo del proyecto** y el que decide si las Fases 2 y 3 existen. Los otros motores (EBML, ExifInterface) son mucho más acotados. Si el ISO-BMFF no funciona, se rediseña el producto entero; por eso se ejecuta como spike con TDD antes que como implementación.
+
+## Alcance
+
+### Dentro
+
+- Lectura/escritura del árbol de cajas ISO-BMFF (`Box` con `size` + `type` + payload, `uuid`, y contenedores).
+- Purga de metadata en `moov`: `meta`, `udta`, y las entradas de `ilst` cuandoQedan colgando.
+- Cero de `creation_time` / `modification_time` en `mvhd`, `tkhd`, `mdhd`.
+- **Preservación de offsets** por padding con `free` (no por aritmética sobre `stco`/`co64`).
+- Recorrido iterativo de MP4 fragmentado (`moof`, `mfra`).
+-/items de metadata HEIC vía `meta`/`iinf`/`iloc`/`iref`.
+- Detección y stripping de NAL units SEI en `mdat`, **con actualización coherente de `stsz`/`stz2`**.
+- Lectura desde `ParcelFileDescriptor` seekable con fallback a temporal para fuentes no seekable.
+
+### Fuera (explícitamente)
+
+- Contenedores DRM (`cenc`, `piff`, `sinf`) → abortar con aviso, no procesar.
+- Formato RAW (CR2/NEF/ARW) → solo lectura, sin escritura.
+- EBML/Matroska → feature doc separado, `iso-bmff-engine` no lo toca.
+- Rotación física de píxeles → no necesaria; se preserva `TAG_ORIENTATION` (decisión H4.d).
+- Cualquier dependencia nativa (NDK/CMake/JNI) → descartada.
+
+## Restricciones
+
+| Restricción | Origen |
+|---|---|
+| `minSdk = 29` | Decisión del owner, 2026-10-11 |
+| Cero código nativo | B3/H5 — F-Droid no era el bloqueo, la licencia sí |
+| Cero `INTERNET` | F1 — verificado por test sobre el manifiesto mergeado |
+| Kotlin puro, sin SDK en `data/iso` | D3 + regla Konsist |
+| TDD estricto en este módulo | E4 |
+| Fixtures sintéticos generados por script | E1 — cero binarios de terceros en el repo |
+| Cero-copy del payload de `mdat` salvo que la cirugía SEI lo exija | D6 — el I/O es el cuello de botella |
+
+## Superficie de edición autorizada
+
+```
+odd/tasks/iso-bmff-engine.md
+gradle/libs.versions.toml
+settings.gradle.kts
+build.gradle.kts
+gradle.properties
+src/main/kotlin/com/metaghost/data/iso/**
+src/test/kotlin/com/metaghost/data/iso/**
+src/test/resources/**
+tools/generate-fixtures.sh
+tools/
+```
+
+Nada fuera de esta lista. Cualquier escritura adicional requiere autorización explícita.
+
+---
+
+## Checklist
+
+### Work unit 0 — Cimientos y spike
+
+| ID | Tarea | Estado |
+|---|---|---|
+| `ISO-0.1` | Repo, `LICENSE` (Apache-2.0), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
+| `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | 🔴 **BLOQUEADO — requiere permiso de instalación** |
+| `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ⏸ Depende de `ISO-0.2` |
+| `ISO-0.4` | Bootstrap del build Gradle verificable (`./gradlew build`) | ⏸ Depende de `ISO-0.2` |
+
+### Verificaciones empíricas del spike — no negociables
+
+Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
+
+| ID | Verificación | Si falla |
+|---|---|---|
+| **`V1`** | **IFD1**: JPEG sintético con GPS en IFD0 → stripper → `grep -c "GPS"` sobre el **archivo de salida** en crudo | El leak del thumbnail embebido es real → hay que escribir IFD1 explícitamente |
+| **`V2`** | **SEI**: MP4 con NAL SEI inyectado y `stsz` coherente → eliminarlo → reproducir con `ffprobe` **y** con el decoder de Android | El supuesto A.2 se rompe → **cae la Fase 3** |
+| **`V3`** | **Round-trip**: escribir una caja → releerla → igualdad byte a byte | Sin esto no hay TDD en `data/iso` (E4 queda sin fundamento) |
+
+### Work unit 1 — Motor
+
+| ID | Tarea | Depende |
+|---|---|---|
+| `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | `V3` |
+| `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | `ISO-1.1` |
+| `ISO-1.3` | Escritor + prueba de round-trip byte-exact | `ISO-1.2` |
+| `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | `ISO-1.3` |
+| `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | `ISO-1.4` |
+| `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
+| `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
+| `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` |
+| `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | `V2` |
+
+---
+
+## Criterios de aceptación
+
+1. **`V3` pasa**: escribir → leer una caja ISO-BMFF da igualdad byte a byte.
+2. **`V1` pasa**: el archivo de salida no contiene la cadena `GPS` en crudo.
+3. **`V2` pasa**: el MP4 resultante se reproduce y `stsz` es coherente con los bytes reales.
+4. `moov` resultante nunca **más grande** que el original (garantía de que el padding `free` alcanza).
+5. `stco`/`co64` del archivo de salida son **bit-idénticos** al del original.
+6. Un `mdat` sin SEI se copia **byte a byte** — verifiable por hash del segmento.
+7. Fuentes no seekable producen resultado idéntico al camino seekable.
+8. Cero `OutOfMemoryError` con archivo de 1 GB (memoria acotada al tamaño de `moov`).
+
+## Checks aplicables
+
+```bash
+# Test suite (TDD estricto — ISO-1.x)
+./gradlew :test --tests 'com.metaghost.data.iso.*'
+
+# Lint + formato
+./gradlew ktlintCheck detekt
+
+# Las tres verificaciones empíricas, por separado
+./tools/generate-fixtures.sh
+./gradlew :test --tests 'com.metaghost.data.iso.Ifd1LeakSpec'
+./gradlew :test --tests 'com.metaghost.data.iso.SeiRemovalSpec'
+./gradlew :test --tests 'com.metaghost.data.iso.BoxRoundTripSpec'
+```
+
+> ⚠️ **POLÍTICA TDD — no negociable**
+> Nada en `data/iso` se escribe sin haber observado **RED** antes.
+> No se puede declarar evidencia RED/GREEN hasta que `ISO-0.2` provea un runner.
+> **En este estado del proyecto no existe runner. No hay evidencia RED/GREEN que reportar.**
+
+## Estrategia de entrega
+
+| Campo | Valor |
+|---|---|
+| Pronóstico | ~1.200 líneas authored (parser ~700 + tests ~500) |
+| Heurística de slice | ~400 líneas → **el pronóstico la excede 3×** |
+| Estrategia | **`ask-on-risk` — pendiente de decisión del owner** |
+| Riesgo de delivery | Con un solo APK y sin ABI splits, el corte natural es por **work unit** (0, luego 1.1–1.5, luego 1.6–1.9) |
+
+## Decisiones aplicadas en este feature
+
+| Decisión | Aplicación concreta |
+|---|---|
+| B1 — JDK 21, `jvmTarget` 17 | Compila JVM puro, pero el SDK de Android fija el techo en 17 |
+| D3 — paquetes por capa | Todo el código vive en `data/iso/` |
+| D4 — okio | Toda lectura pasa por `BufferedSource`, nunca `InputStream` |
+| D5 — `sealed SanitizationError` | El parser **lanza excepciones técnicas**; el mapeo a error de dominio ocurre en el use case, nunca aquí |
+| E1 — fixtures sintéticos | `tools/generate-fixtures.sh` genera todo; ningún binario de terceros en el repo |
+| E4 — TDD estricto | Aplica a `ISO-1.1` … `ISO-1.9` sin excepción |
+| `minSdk = 29` | MediaStore `RELATIVE_PATH`/`IS_PENDING` sin ramas |
+| B4 — FIXME | `stsz`/`stz2` entra al alcance de `ISO-1.9` aunque el informe original no lo mencionara (corrección B4) |
+
+## Progreso
+
+### Work unit 0 — 2026-10-11
+
+**Hecho:** `ISO-0.1` completo.
+
+**Pendiente por bloqueo de toolchain:** `ISO-0.2`, `ISO-0.3`, `ISO-0.4`, y por transitividad toda la Work unit 1.
+
+```
+DETECTADO EN EL ENTORNO
+  JDK 27            presente   ← necesitamos 21 (AGP 9.4 no testeó 27)
+  Gradle            AUSENTE
+  Android SDK       AUSENTE    ← bloqueante duro para :app
+  exiftool          AUSENTE    ← bloqueante para ISO-0.3 (E1)
+  ffmpeg / ffprobe  presentes  ← suficiente para el fixture de V2
+  podman            presente   ← C1 conforme
+  fd / rg / git     presentes
+  ktlint / detekt   ausentes  ← se resuelven como plugin Gradle en contenedor
+```
+
+## Próximo paso
+
+1. **Owner autoriza instalación** de JDK 21, Gradle y Android SDK.
+2. `ISO-0.3` — script de fixtures sintéticos.
+3. `ISO-0.4` — build Gradle verde.
+4. `ISO-1.1` en **RED**: el primer test de round-trip falla, recién entonces se escribe el parser.
+
+## Justificación de cambios aceptados
+
+Ninguno aún. Este documento es el primer write.

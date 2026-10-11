@@ -1,0 +1,23 @@
+# Normalización de fin de línea — C4
+# Sin esto, un checkout en Windows produce un diff de cada archivo del repo.
+* text=auto eol=lf
+
+# Binarios: nunca tocar
+*.apk binary
+*.aab binary
+*.so binary
+*.jar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.mp4 binary
+*.mkv binary
+
+# Documentación
+*.md text eol=lf
+*.txt text eol=lf
+
+# Lockfiles: no deben generar conflictos de merge triviales
+gradle/wrapper/gradle-wrapper.properties text eol=lf
+gradle/libs.versions.toml text eol=lf
