@@ -79,7 +79,7 @@ Nada fuera de esta lista. Cualquier escritura adicional requiere autorización e
 | `ISO-0.1` | Repo, `LICENSE` (Apache-2.0), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
 | `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | 🔴 **BLOQUEADO — requiere permiso de instalación** |
 | `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ⏸ Depende de `ISO-0.2` |
-| `ISO-0.4` | Bootstrap del build Gradle verificable (`./gradlew build`) | ⏸ Depende de `ISO-0.2` |
+| `ISO-0.4` | Bootstrap del build Gradle verificable (`:data-iso` verde, JVM 21) | ✅ Hecho 2026-10-11 |
 
 ### Verificaciones empíricas del spike — no negociables
 
@@ -95,7 +95,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 | ID | Tarea | Depende |
 |---|---|---|
-| `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | `V3` |
+| `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | ✅ **Hecho 2026-10-11 — 21/21 verde** |
 | `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | `ISO-1.1` |
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | `ISO-1.2` |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | `ISO-1.3` |
@@ -160,6 +160,8 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | E4 — TDD estricto | Aplica a `ISO-1.1` … `ISO-1.9` sin excepción |
 | `minSdk = 29` | MediaStore `RELATIVE_PATH`/`IS_PENDING` sin ramas |
 | B4 — FIXME | `stsz`/`stz2` entra al alcance de `ISO-1.9` aunque el informe original no lo mencionara (corrección B4) |
+| **D3b — módulo JVM puro** | `:data-iso` es un módulo Gradle **separado**, no un paquete dentro de `:app`. Extensión de D3 aprobada por el owner el 2026-10-11 para desbloquear TDD sin Android SDK. Consecuencia: importar `android.*` en el parser deja de depender de Konsist y es **estructuralmente imposible**. |
+| **ISO-8859-1, no US-ASCII** | El `type` de una caja se decodifica en ISO-8859-1. Las claves iTunes de `ilst` llevan prefijo de copyright (`0xA9` + `nam`); US-ASCII las corrompe en silencio y eso rompería la purga de metadata, que es el producto. Cubierto por un test. |
 
 ## Progreso
 
@@ -167,7 +169,32 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 **Hecho:** `ISO-0.1` completo.
 
-**Pendiente por bloqueo de toolchain:** `ISO-0.2`, `ISO-0.3`, `ISO-0.4`, y por transitividad toda la Work unit 1.
+**Pendiente por bloqueo de toolchain:** `ISO-0.3` (fixtures). `ISO-0.2` cerrado parcialmente: JDK 21 y Gradle 9.8.1 operativos; **Android SDK sigue roto** (paquete AUR `android-sdk 26.1.1-2`, de 2018, con `sdkmanager` que no arranca por `javax.xml/bind` eliminado del JDK en Java 11).
+
+### Work unit 1 — 2026-10-11 · `ISO-1.1` completada
+
+**Evidencia TDD (RED → GREEN, verificada por el padre en el worktree):**
+
+| Fase | Observado |
+|---|---|
+| RED | `compileTestKotlin FAILED` — `Unresolved reference 'IsoBmffBox'` en 30 sitios, `Unresolved reference 'IsoBmffParseException'` |
+| GREEN | 21/21 `PASSED`, incluyendo `round trips the size zero form`, `round trips the 64-bit largesize form`, `round trips the uuid variant`, `round trips a copyright-prefixed ilst type` |
+| Build | `:data-iso:build` verde con `--rerun-tasks` (sin caché) |
+| JVM | `Launcher JVM: 21.0.12.1` · `.class` major version 61 = Java 17 |
+
+**Desviaciones de la política TDD (reportadas por el writer, aceptadas):**
+
+| # | Desviación | Veredicto |
+|---|---|---|
+| 1 | El test de `©nam` se escribió en GREEN, no en RED | Aceptado. Nació de una decisión de diseño tomada durante la implementación, no de coberturabergada. El resto de los tests sí tuvo RED. |
+| 2 | La primera corrida de RED tenía 2 errores del propio helper de test, no del símbolo faltante | Aceptado. Se corrigieron y se re-correjo hasta obtener un RED limpio de símbolo ausente. |
+| 3 | `testRuntimeOnly(junit-platform-launcher)` añadido | Necesario. Gradle 9 ya no inyecta el launcher; sin él el executor muere con `TestFrameworkNotAvailableException`. |
+| 4 | `import java.io.EOFException` en el parser | Aceptado. `okio.BufferedSource.readByteArray(Long)` lanza `EOFException` en lectura corta; es el hook correcto para convertir truncamiento en error de parseo. No es un camino de E/S por `java.io`. |
+
+**Hallazgo no obvio registrado:** el `type` de una caja debe decodificarse en **ISO-8859-1**, no US-ASCII. Las claves iTunes de `ilst` llevan prefijo `0xA9` (`©`); US-ASCII lo degrada a `?` de forma irreversible, y eso habría roto la purga de metadata — el objetivo entero del producto. El bug sería silencioso y aparecería solo en archivos reales de iPhone.
+
+**Verificación del padre (spot check, no(reportada por el writer):**
+build limpio con `--rerun-tasks` → exit 0 · cero referencias a `android.` · único import de `java.io` es `EOFException`, justificado · `git status` solo muestra archivos de la superficie autorizada.
 
 ```
 DETECTADO EN EL ENTORNO — verificado contra pacman, 2026-10-11

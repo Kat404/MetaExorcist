@@ -665,6 +665,7 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 | D1 | Tipo opaco del dominio | **`MediaRef`** — valor opaco, no sabe resolverse | ✅ Cerrado |
 | D2 | Vocabulario | spook en **strings**, **identificadores neutros** | ✅ Cerrado |
 | D3 | Estructura de paquetes en `:app` | Por **capa**: `domain/` `data/` `ui/` | ✅ Cerrado |
+| **D3b** | **Módulos Gradle** | **`:data-iso` es un módulo JVM puro SEPARADO.** Extensión de D3 aprobada el 2026-10-11 para desbloquear TDD sin Android SDK. Efecto: importar `android.*` en el parser deja de depender de Konsist y pasa a ser **estructuralmente imposible**. `:app` lo consumirá con `implementation(project(":data-iso"))`. | ✅ Cerrado |
 | D4 | Lectura binaria | **okio** (Apache-2.0) | ✅ Cerrado |
 | D5 | Modelo de errores | **sealed `SanitizationError`** en dominio, `when` exhaustivo sin `else` | ✅ Cerrado |
 | D6 | Modelo de progreso | `Flow<SanitizationProgress(bytesProcessed, totalBytes)>` | ✅ Cerrado |
