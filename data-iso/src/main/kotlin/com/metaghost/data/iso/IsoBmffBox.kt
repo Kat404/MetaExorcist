@@ -2,7 +2,6 @@ package com.metaghost.data.iso
 
 import okio.BufferedSink
 import okio.BufferedSource
-import java.io.EOFException
 
 /**
  * An ISO Base Media File Format box header and its payload, per ISO/IEC 14496-12 section 4.2.
@@ -85,38 +84,16 @@ data class IsoBmffBox(
          *   than the header it describes, or if fewer payload bytes are available than declared.
          */
         fun read(source: BufferedSource): IsoBmffBox {
-            val size = source.readRequired(TYPE_LENGTH, "size field").toBigEndianLong()
-            val type = source.readRequired(TYPE_LENGTH, "type field").toString(Charsets.ISO_8859_1)
-            val largesize =
-                if (size == LARGESIZE_MARKER) {
-                    source.readRequired(LARGESIZE_LENGTH, "largesize field").toBigEndianLong()
-                } else {
-                    null
-                }
-            val extendedType =
-                if (type == TYPE_UUID) {
-                    source.readRequired(EXTENDED_TYPE_LENGTH, "uuid extended type")
-                } else {
-                    null
-                }
-
-            val headerSize = computeHeaderSize(largesize != null, extendedType != null)
-            val declaredSize = largesize ?: size
-            if (declaredSize != SIZE_TO_END && declaredSize < headerSize) {
-                throw IsoBmffParseException(
-                    "Box '$type' declares $declaredSize bytes but its header alone needs $headerSize",
-                )
-            }
-
+            val header = IsoBmffHeader.read(source)
             // A payload is materialized in memory, so callers walking a real file must skip the
             // large boxes (`mdat`) instead of reading them.
             val payload =
-                if (declaredSize == SIZE_TO_END) {
+                if (header.extendsToEnd) {
                     source.readByteArray()
                 } else {
-                    source.readRequired((declaredSize - headerSize).toInt(), "payload of box '$type'")
+                    source.readRequiredBytes(header.payloadSize.toInt(), "payload of box '${header.type}'")
                 }
-            return IsoBmffBox(size, type, largesize, extendedType, payload)
+            return IsoBmffBox(header.size, header.type, header.largesize, header.extendedType, payload)
         }
 
         /** Writes [box] to [sink] in the exact form its declared fields describe. */
@@ -127,18 +104,6 @@ data class IsoBmffBox(
             box.extendedType?.let(sink::write)
             sink.write(box.payload)
         }
-
-        private fun BufferedSource.readRequired(byteCount: Int, what: String): ByteArray =
-            try {
-                readByteArray(byteCount.toLong())
-            } catch (_: EOFException) {
-                throw IsoBmffParseException(
-                    "Truncated box: $what needs $byteCount bytes, ${buffer.size} available",
-                )
-            }
-
-        private fun ByteArray.toBigEndianLong(): Long =
-            fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xFF) }
 
         private fun computeHeaderSize(hasLargesize: Boolean, hasExtendedType: Boolean): Int =
             HEADER_SIZE +
