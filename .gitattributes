@@ -2,6 +2,14 @@
 # Sin esto, un checkout en Windows produce un diff de cada archivo del repo.
 * text=auto eol=lf
 
+# Windows: los batch necesitan CRLF de verdad.
+# Va DESPUÉS de la regla global `* eol=lf` a propósito: en .gitattributes
+# gana la última regla que matchea.
+# Sin esto git normaliza gradlew.bat a LF y Windows lo ejecuta con saltos
+# raros: funciona casi siempre y falla de forma intermitente.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Binarios: nunca tocar
 *.apk binary
 *.aab binary
