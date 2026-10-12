@@ -98,7 +98,8 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | ✅ **Hecho 2026-10-11 — 37/37 verde** |
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | ✅ **Hecho 2026-10-12 — 47/47 verde** |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | ✅ **Hecho 2026-10-12 — 67/67 verde** |
-| `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | `ISO-1.4` |
+| `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | ✅ **Hecho 2026-10-12 — 80/80 verde** |
+| `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | `ISO-1.5` |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
 | `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
 | `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` |
@@ -347,12 +348,37 @@ Los tests comprueban además que el fixture **sin sanear** todavía contiene las
 | 3 | `moov` se sostiene entero en memoria: es la región acotada que permiten D6 y el criterio de aceptación 8. `mdat` nunca se lee. |
 | 4 | La rama que preserva la forma de cabecera `largesize` al reemitir una caja **no tiene test**: ningún contenedor real usa esa forma. Existe para no cambiar la forma del cable de una caja que nadie pidió cambiar. |
 
+### Work unit 1 — 2026-10-12 · `ISO-1.5` completada
+
+**RED:** `compileTestKotlin FAILED` · `Unresolved reference 'IsoBmffMoovPadder'` × 11. Cero errores propios: los 11 derivan del símbolo ausente.
+
+**GREEN:** **80/80 `PASSED`** — las 67 previas siguen verdes, 13 nuevas (`Padding` 9 · `ChunkOffsets` 4, cuatro de ellas parametrizadas).
+
+**Estructura real verificada antes de escribir una línea.** `moov-after-mdat.mp4` parseado por offset absoluto: `mdat` en 40 (3 105 B), `moov` en 3145 (925 B), `stco` en 3882 (20 B) dentro de `moov/trak/mdia/minf/stbl`, y `moov/udta` en 3902 (168 B) **que contiene un `meta` anidado** de 160 B. Ese anidamiento importa: el sanitizador quita `udta` entero y el `meta` que lleva dentro desaparece con él, sin que ninguna regla tenga que saber que existe.
+
+**Qué hace:** devuelve `moov` con exactamente la longitud con la que llegó, añadiendo **una** caja `free` como última hija que ocupa el déficit completo (168 B = cabecera de 8 + payload de 160).
+
+**Por qué `free` y no aritmética delta.** Reescribir `stco` con los offsets corregidos también funcionaría, pero obliga a reescribir la tabla de offsets, y un error ahí corrompe los **medios**, no solo los metadatos. `free` es la forma que el propio formato reserva para "estos bytes no significan nada", y deja **todos los demás bytes del archivo exactamente donde estaban**.
+
+**Sobre el fixture real:** el payload de `stco` es byte a byte idéntico antes y después del relleno; `moov` recupera sus 925 B exactos; no quedan `udta` ni `meta` a ninguna profundidad; y el `moov` rellenado se relee como una secuencia de cajas normal.
+
+**Rechazos:** déficit de 1 a 7 bytes (una caja `free` necesita su propia cabecera de 8 B), `moov` saneado **más largo** que el original (imposible si de verdad es un saneo: quitar cajas y zerar tiempos solo encoge), y `moov` con `largesize` de 64 bits (supondría más de 4 GB, que este diseño no sostiene en memoria).
+
+**Límites y riesgos:**
+
+| # | Observación |
+|---|---|
+| 1 | **Todavía no existe un archivo MP4 de salida.** Sanear, rellenar y reemitir `moov` son operaciones sobre cajas en memoria. Nadie copia `mdat` hacia un archivo nuevo ni produce un MP4 limpio de punta a punta. Los criterios de aceptación 5 y 6 se han probado **a nivel de `moov`**, no sobre un archivo. |
+| 2 | Por eso nace `ISO-1.5b`. Ensamblar el archivo es lo que convierte "el parser acierta" en "la herramienta funciona", y es lo que falta antes de poder afirmar nada sobre reproducción. |
+| 3 | La rama que rechaza `moov` con `largesize` **no tiene test**: el caso es inalcanzable en la práctica, y el rechazo existe para no emitir una cabecera que no sobreviviría el round trip. |
+
 ## Próximo paso
 
 1. **Owner instala** el Android SDK (comandos en el bloque de arriba). Es lo único de `ISO-0.2` que sigue abierto; JDK 21 y Gradle ya operan y `:data-iso` corre tests sin SDK.
 2. `ISO-1.3` — completada 2026-10-12: 47/47 verde, verificación `V3` probada por fin contra los tres MP4 generados, no solo contra exiftool y ffprobe.
 3. `ISO-1.4` — completada 2026-10-12: `meta`/`udta` fuera a cualquier profundidad y tiempos de `mvhd`/`tkhd`/`mdhd` en cero, 67/67 verde. Layout de version 0 verificado contra archivo real; el de version 1 sigue siendo supuesto.
-4. `ISO-1.5` — **siguiente.** Relleno con caja `free` hasta devolver a `moov` su tamaño original, para que `stco`/`co64` sigan apuntando a las mismas muestras. Es la unidad que hace seguro el archivo de salida: hoy `IsoBmffMoovSanitizer` devuelve un `moov` más pequeño y solo es correcto si `mdat` va antes de `moov`. Después toca `ISO-1.6` (fMP4).
+4. `ISO-1.5` — completada 2026-10-12: `moov` rellenado con una caja `free` hasta recuperar su longitud original, 80/80 verde. `stco` verificado byte a byte idéntico sobre el fixture real.
+5. `ISO-1.5b` — **siguiente, y bloquea todo lo demás.** Ensamblar el archivo de salida: recorrer las cajas de nivel superior, copiar `ftyp`/`free`/`mdat` **sin materializar `mdat`** y escribir el `moov` saneado y rellenado. Hasta que exista esto no hay un solo MP4 limpio producido por la herramienta, y los criterios 4, 5 y 6 solo están probados a nivel de caja. Solo después de eso tiene sentido `ISO-1.6` (fMP4), que es el mismo motor sobre `moof`/`traf`.
 
 ## Justificación de cambios aceptados
 
