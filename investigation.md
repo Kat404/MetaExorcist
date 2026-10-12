@@ -138,11 +138,33 @@ Nota de la release 1.5.0-alpha19 (2026-05-06): *«Revert MaterialShapes and Load
 
 ---
 
-### ⚠️ B9 — H3.b (fuga por miniatura IFD1): plausible pero NO verificada
+### ✅ B9 — CONFIRMADO: IFD1 es un contenedor de metadata autónomo
 
-El informe afirma que IFD1 contiene *«un bloque TIFF/EXIF completo e independiente con GPS»*. **No está verificado** y hay razón para dudar: en EXIF estándar el thumbnail de IFD1 es un JPEG comprimido vía `JPEGInterchangeFormat`, no necesariamente con EXIF anidado. algunas cámaras sí lo hacen. some cámaras sí lo hacen.
+**Estado original:** plausible pero NO verificado. Es la única afirmación del informe que no podía darse por cierta sin un test empírico.
 
-**Acción:** es la única afirmación del informe que **no se puede accepting sin test empírico**. Construí un test que tome un JPEG real de cámara, corrá el stripper, y grepee bytes `GPS` en crudo sobre el archivo de salida. Si el reporte tiene razón, el output tiene el leak.
+**Estado actual (2026-10-12): CONFIRMADO.** Fixture `gps-ifd1-thumbnail.jpg`, verificado extrayendo el thumbnail y corredores sobre el archivo extraído:
+
+```
+$E -b -ThumbnailImage gps-ifd1-thumbnail.jpg > thumb.jpg   # 3.573 bytes, JPEG válido
+$E -s3 -n -GPSLatitude -GPSLongitude -Make -Model -Orientation thumb.jpg
+  48.8566        ← París
+  2.3522
+  MetaExorcistInner
+  IFD1-Leak
+  6
+```
+
+El thumbnail embebido en IFD1 es **un contenedor de metadata completo y autónomo con su propio GPS IFD**, su propio IFD0, su propio Make/Model y su propio Orientation. No es un blob pasivo.
+
+**Por qué el outer usa coordenadas distintas:** el JPEG exterior lleva `19.0760 / -99.4172` (CDMX) y el interior `48.8566 / 2.3522` (París). Así, tras limpiar IFD0, cualquier coordenada remanente solo puede provenir de IFD1. Sin esa separación el test no distingue "leak del thumbnail" de "fallo del stripper".
+
+**Mecanismo:** `exiftool -ThumbnailImage<=archivo.jpg` incrusta el JPEG origen **verbatim**, con su bloque EXIF incluido.
+
+**Verificación:** exiftool **no puede leer metadata dentro de un thumbnail**. Hay que extraerlo con `-b -ThumbnailImage` y correr exiftool sobre el archivo extraído. Intentar verificarlo in situ da un falso negativo.
+
+**Consecuencia de diseño:** `ExifInterface` limpiando IFD0 deja el leak intacto. El motor de imágenes debe tratar IFD1 explícitamente.
+
+**Lo que sigue pendiente:** el fixture existe y está verificado, pero la prueba de que **`ExifInterface` efectivamente deja el leak** requiere el SDK de Android y el módulo `:app`. Hasta entonces está confirmado que *el archivo contiene el leak*, no que *nuestra stripper loroduzca*.
 
 ---
 ---

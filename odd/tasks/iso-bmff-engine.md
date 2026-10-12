@@ -77,7 +77,7 @@ Nada fuera de esta lista. Cualquier escritura adicional requiere autorización e
 |---|---|---|
 | `ISO-0.1` | Repo, `LICENSE` (Apache-2.0), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
 | `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | 🔴 **BLOQUEADO — requiere permiso de instalación** |
-| `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ⏸ Depende de `ISO-0.2` |
+| `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ✅ **Hecho 2026-10-12 — 5 fixtures, auto-verificados** |
 | `ISO-0.4` | Bootstrap del build Gradle verificable (`:data-iso` verde, JVM 21) | ✅ Hecho 2026-10-11 |
 
 ### Verificaciones empíricas del spike — no negociables
@@ -86,7 +86,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 | ID | Verificación | Si falla |
 |---|---|---|
-| **`V1`** | **IFD1**: JPEG sintético con GPS en IFD0 → stripper → `grep -c "GPS"` sobre el **archivo de salida** en crudo | El leak del thumbnail embebido es real → hay que escribir IFD1 explícitamente |
+| **`V1`** | **IFD1**: JPEG sintético con GPS en IFD0 → stripper → `grep -c "GPS"` sobre el **archivo de salida** en crudo | 🟡 Fixture construido y **B9 CONFIRMADO**. Falta la mitad con `ExifInterface`, que necesita el SDK |
 | **`V2`** | **SEI**: MP4 con NAL SEI inyectado y `stsz` coherente → eliminarlo → reproducir con `ffprobe` **y** con el decoder de Android | El supuesto A.2 se rompe → **cae la Fase 3** |
 | **`V3`** | **Round-trip**: escribir una caja → releerla → igualdad byte a byte | Sin esto no hay TDD en `data/iso` (E4 queda sin fundamento) |
 
@@ -284,3 +284,30 @@ DETECTADO EN EL ENTORNO — verificado contra pacman, 2026-10-11
 ## Justificación de cambios aceptados
 
 Ninguno aún. Este documento es el primer write.
+
+### Work unit 0 — 2026-10-12 · `ISO-0.3` completada
+
+**Fixtures generados** en `data-iso/src/test/resources/generated/` (gitignored, verificado con `git check-ignore`):
+
+| Fixture | Bytes | Para qué sirve |
+|---|---|---|
+| `gps-ifd0.jpg` | 11 262 | Baseline V1 — GPS en IFD0, Orientation 6, sin IFD1 |
+| `gps-ifd1-thumbnail.jpg` | 14 800 | **V1 — IFD1 es un contenedor de metadata autónomo** |
+| `sei-h264-gps.mp4` | 4 029 | V2 — NAL SEI real con GPGGA dentro de `mdat` |
+| `moov-metadata.mp4` | 4 602 | `moov/meta` con `©xyz` GPS + `moov/udta` |
+| `moov-after-mdat.mp4` | 4 070 | Layout de cámara real: `moov` después de `mdat` |
+
+**Resultado: B9 CONFIRMADO.** El thumbnail de IFD1 lleva su propio GPS IFD (París), su Make/Model y su Orientation. El outer lleva coordenadas distintas (CDMX) a propósito, para que tras limpiar IFD0 cualquier remanente solo pueda venir de IFD1.
+
+**Resultado: V2 construido.** ffmpeg 9.0.2 **no tiene** bsf `sei`. El camino real es `h264_metadata=sei_user_data`, que exige un UUID de exactamente 32 dígitos hex seguidos de `+`, con cada coma del payload escapada como `\,`. Ni comillas simples ni `\:` funcionan.
+
+**Auto-verificación:** el script verifica cada fixture y sale con código 1 si algo no cuadra. Se comprobó con una prueba negativa: quitar el `-bsf:v` produce `[FAIL] SEI payload located in file`.
+
+**Determinismo:** dos corridas consecutivas dan md5 idéntico, incluso ejecutando desde `/tmp`. Se logra con `-fflags +bitexact -flags:v +bitexact -bitexact`, que además pone `creation_time` en 0 en `mvhd`/`tkhd`/`mdhd`.
+
+**Trampas descubiertas y documentadas en el script:**
+- `ffprobe -v trace` usa dos convenciones de offset distintas: absoluta para boxes top-level, relativa al header del padre para anidados, y ninguna de las dos se sostiene bajo `moov > udta > meta`.
+- Un `exit` de awk o grep dentro de un pipe bajo `set -o pipefail` mata al productor por SIGPIPE y hace que un helper reporte falsamente que falta un box.
+- Promover `meta` a hijo directo de `moov` requiere cirugía de bytes y solo es seguro con `moov` después de `mdat`; con el orden inverso los `stco` quedan desalineados y el archivo se corrompe en silencio. El script aborta con `die` en esa variante.
+
+**Pendiente por verificación cruzada:** los fixtures se validan con exiftool y ffprobe, **no** contra el parser propio de `:data-iso`. El primer test que los consuma debería ser el que cierra esa brecha.
