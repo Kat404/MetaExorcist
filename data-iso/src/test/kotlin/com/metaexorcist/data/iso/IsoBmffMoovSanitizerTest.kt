@@ -87,6 +87,161 @@ class IsoBmffMoovSanitizerTest {
                 (it.type in IsoBmffTreeReader.CONTAINER_TYPES && containsType(it, type))
         }
 
+    private fun be32(value: Int): ByteArray =
+        byteArrayOf(
+            (value ushr 24).toByte(),
+            (value ushr 16).toByte(),
+            (value ushr 8).toByte(),
+            value.toByte(),
+        )
+
+    /** Where the sample entries start inside an `stsd` payload: version/flags(4) + entry_count(4). */
+    private fun be16(value: Int): ByteArray = byteArrayOf((value ushr 8).toByte(), value.toByte())
+
+    /** The `compressorname` of the sample entry stored at [entryOffset] inside an `stsd` payload. */
+    private fun compressorNameOf(
+        stsd: IsoBmffBox,
+        entryOffset: Int,
+    ): ByteArray {
+        val start = STSD_ENTRIES_OFFSET + entryOffset + 8 + COMPRESSOR_NAME_OFFSET
+        return stsd.payload.copyOfRange(start, start + COMPRESSOR_NAME_LENGTH)
+    }
+
+    private fun findDeep(
+        box: IsoBmffBox,
+        type: String,
+    ): IsoBmffBox? {
+        val children = childrenOf(box)
+        children.firstOrNull { it.type == type }?.let { return it }
+        return children.firstNotNullOfOrNull {
+            if (it.type in IsoBmffTreeReader.CONTAINER_TYPES) findDeep(it, type) else null
+        }
+    }
+
+    /**
+     * One ISO/IEC 14496-12 VisualSampleEntry, whose `compressorname` sits at payload offset 42 as a
+     * fixed 32-byte Pascal string. That offset is verified against a real file, not assumed: the same
+     * layout predicts width 160 and height 120 for the generated fixture, which `ffprobe` reports.
+     */
+    private fun visualSampleEntry(
+        type: String,
+        compressorName: String,
+    ): ByteArray {
+        val name = ByteArray(COMPRESSOR_NAME_LENGTH)
+        val text = compressorName.toByteArray(Charsets.ISO_8859_1)
+        name[0] = text.size.toByte()
+        text.copyInto(name, 1)
+        val payload =
+            concat(
+                ByteArray(6), // reserved[6]                     payload 0..5
+                be16(1), // data_reference_index            payload 6..7
+                ByteArray(16), // pre_defined, reserved, pre_defined[3]  payload 8..23
+                be16(160),
+                be16(120), // width, height                 payload 24..27
+                ByteArray(8), // horiz, vert resolution     payload 28..35
+                ByteArray(4), // reserved                   payload 36..39
+                be16(1), // frame_count                    payload 40..41
+                name, // compressorname[32]             payload 42..73
+            )
+        return concat(be32(8 + payload.size), type.toByteArray(Charsets.US_ASCII), payload)
+    }
+
+    /** An audio sample entry, whose payload has NO compressorname: blanking bytes 42..73 would corrupt it. */
+    private fun audioSampleEntry(type: String): ByteArray {
+        val payload =
+            concat(
+                ByteArray(8), // reserved[6] + data_reference_index(2)  payload 0..7
+                be16(2), // channel count              payload 8..9
+                be16(16), // sample size               payload 10..11
+                be16(0),
+                be16(0), // pre_defined, reserved      payload 12..15
+                be32(0xAC440000.toInt()), // sample rate          payload 16..19
+                ByteArray(64), // stands in for whatever extension boxes follow
+            )
+        return concat(be32(8 + payload.size), type.toByteArray(Charsets.US_ASCII), payload)
+    }
+
+    private fun moovWithStsd(vararg entries: ByteArray): IsoBmffBox {
+        val stsd = wireOf("stsd", concat(byteArrayOf(0, 0, 0, 0), be32(entries.size), concat(*entries)))
+        val trak = wireOf("trak", wireOf("mdia", wireOf("minf", wireOf("stbl", stsd))))
+        return moovOf(wireOf("mvhd", ByteArray(20)), trak)
+    }
+
+    @Nested
+    inner class EncoderNames {
+        @Test
+        fun `blanks the compressor name of a visual sample entry`() {
+            val entry = visualSampleEntry("avc1", "Lavc libx264")
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(entry))
+
+            val stsd = requireNotNull(findDeep(result, "stsd"))
+            assertArrayEquals(ByteArray(COMPRESSOR_NAME_LENGTH), compressorNameOf(stsd, 0), "compressorname must be blanked to 32 zero bytes")
+        }
+
+        @Test
+        fun `leaves the rest of a visual sample entry byte identical`() {
+            val entry = visualSampleEntry("hev1", "Lavc hevc")
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(entry))
+
+            val stsd = requireNotNull(findDeep(result, "stsd"))
+            assertArrayEquals(
+                entry.copyOfRange(0, 8 + COMPRESSOR_NAME_OFFSET),
+                stsd.payload.copyOfRange(STSD_ENTRIES_OFFSET, STSD_ENTRIES_OFFSET + 8 + COMPRESSOR_NAME_OFFSET),
+                "the entry header and every field before compressorname must survive untouched",
+            )
+        }
+
+        @Test
+        fun `never touches an audio sample entry`() {
+            val audio = audioSampleEntry("mp4a")
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(audio))
+
+            val stsd = requireNotNull(findDeep(result, "stsd"))
+            assertArrayEquals(audio, stsd.payload.copyOfRange(8, 8 + audio.size))
+        }
+
+        @Test
+        fun `never touches a sample entry type it does not recognise`() {
+            val unknown = visualSampleEntry("zzzz", "SomeVendorEncoder 2.1")
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(unknown))
+
+            val stsd = requireNotNull(findDeep(result, "stsd"))
+            assertArrayEquals(unknown, stsd.payload.copyOfRange(8, 8 + unknown.size))
+        }
+
+        @Test
+        fun `blanks only the visual entry when a track carries several`() {
+            val video = visualSampleEntry("avc1", "Lavc libx264")
+            val audio = audioSampleEntry("mp4a")
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(video, audio))
+
+            val stsd = requireNotNull(findDeep(result, "stsd"))
+            assertEquals("avc1", stsd.payload.copyOfRange(STSD_ENTRIES_OFFSET + 4, STSD_ENTRIES_OFFSET + 8).toString(Charsets.ISO_8859_1))
+            assertArrayEquals(ByteArray(COMPRESSOR_NAME_LENGTH), compressorNameOf(stsd, 0))
+            assertArrayEquals(audio, stsd.payload.copyOfRange(STSD_ENTRIES_OFFSET + video.size, STSD_ENTRIES_OFFSET + video.size + audio.size))
+        }
+
+        @Test
+        fun `survives a stsd whose entries do not add up`() {
+            val stsd = wireOf("stsd", concat(byteArrayOf(0, 0, 0, 0), be32(2), visualSampleEntry("avc1", "Lavc libx264")))
+            val trak = wireOf("trak", wireOf("mdia", wireOf("minf", wireOf("stbl", stsd))))
+
+            val result = IsoBmffMoovSanitizer.sanitize(moovOf(wireOf("mvhd", ByteArray(20)), trak))
+
+            val found = requireNotNull(findDeep(result, "stsd"))
+            assertArrayEquals(
+                ByteArray(COMPRESSOR_NAME_LENGTH),
+                compressorNameOf(found, 0),
+                "a truncated entry list must still blank the entry that is there",
+            )
+        }
+    }
+
     private fun moovOfFixture(name: String): Pair<IsoBmffBox, IsoBmffBox> {
         val file = fixture(name)
         assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
@@ -270,6 +425,14 @@ class IsoBmffMoovSanitizerTest {
         /** Both header boxes carry these two so a zeroed field is recognizable by value, not by position. */
         const val CREATION = 0x11223344L
         const val MODIFICATION = 0x55667788L
+
+        /** Where the sample entries start inside an `stsd` payload: version/flags(4) + entry_count(4). */
+        const val STSD_ENTRIES_OFFSET = 8
+
+        /** `compressorname` sits at this offset in a VisualSampleEntry payload, verified against a real file. */
+        const val COMPRESSOR_NAME_OFFSET = 42
+
+        const val COMPRESSOR_NAME_LENGTH = 32
 
         fun indexOf(
             haystack: ByteArray,

@@ -6,7 +6,7 @@ import okio.Buffer
  * Strips the metadata out of a `moov` box and zeroes the timestamps that say when and where a video
  * was recorded.
  *
- * Two passes, both recursive, both driven by box type rather than by path:
+ * Three passes, all driven by box type rather than by path:
  *
  * - **Removal.** Every `meta` and every `udta` is dropped wherever it appears — directly under `moov`,
  *   under a `trak`, at any depth. These are the boxes that carry the GPS trail, the device name and
@@ -16,6 +16,10 @@ import okio.Buffer
  *   overwritten with zeros, and nothing else. `timescale`, `duration`, `track_ID` and `language` sit
  *   right next to those fields and must survive, because rewriting them is what turns a playable file
  *   into a broken one.
+ * - **Encoder name.** Every visual sample entry in an `stsd` gets its 32-byte `compressorname` blanked.
+ *   It names the encoder that produced the track — `Lavc libx264` — which is an authoring-tool
+ *   fingerprint and not a metadata box, so the two passes above are structurally unable to reach it.
+ *   See [blankEncoderNames] for why the type list that guards it is closed on purpose.
  *
  * ## Timestamp layout, and how much of it is verified
  *
@@ -80,6 +84,48 @@ object IsoBmffMoovSanitizer {
     private const val VERSION_0_WIDTH = 4
     private const val VERSION_1_WIDTH = 8
 
+    /** The sample description box: a version/flags header followed by the sample entries themselves. */
+    private const val TYPE_STSD = "stsd"
+
+    /** `version/flags`(4) + `entry_count`(4): where the sample entries start inside an `stsd` payload. */
+    private const val STSD_ENTRIES_OFFSET = 8
+
+    /** Where `compressorname` sits in a VisualSampleEntry payload, in bytes before that fixed field. */
+    private const val SAMPLE_ENTRY_FIXED_FIELDS = 42
+
+    /** `compressorname` is a fixed-width field: one Pascal length byte plus 31 bytes of string and padding. */
+    private const val COMPRESSOR_NAME_LENGTH = 32
+
+    /** The smallest a sample entry can be and still contain the whole `compressorname` field. */
+    private const val MIN_SAMPLE_ENTRY_SIZE = 8 + SAMPLE_ENTRY_FIXED_FIELDS + COMPRESSOR_NAME_LENGTH
+
+    /**
+     * Sample entry types whose payload is an ISO/IEC 14496-12 VisualSampleEntry, and therefore carries
+     * `compressorname` at [SAMPLE_ENTRY_FIXED_FIELDS].
+     *
+     * The list is closed on purpose, and **only** these types are ever blanked. An AudioSampleEntry has
+     * no `compressorname`: its fixed fields end at payload byte 20 and everything after that belongs to
+     * its extension boxes, so blanking bytes 42 to 73 of an `mp4a` entry would land inside `esds` and
+     * destroy the audio configuration. A type nobody has classified here is left untouched, which means
+     * the failure mode of an incomplete list is "we missed cleaning a field", never "we corrupted the
+     * file".
+     */
+    private val VISUAL_SAMPLE_ENTRY_TYPES =
+        setOf(
+            // ISO/IEC 14496-15 AVC and its revisions
+            "avc1", "avc2", "avc3", "avc4",
+            // ISO/IEC 14496-12 MPEG-4 visual
+            "mp4v",
+            // HEVC, per ISO/IEC 23008-2
+            "hev1", "hvc1", "hvm1",
+            // VP8, VP9 and AV1
+            "vp08", "vp09", "av01", "av1f",
+            // Dolby Vision
+            "dvav", "dva1", "dvh1", "dvhe",
+            // Multiview and encrypted visual entries
+            "mvc1", "mvc2", "encv",
+        )
+
     /** Boxes that only ever carry metadata about the file or the device that made it. */
     private val REMOVED_TYPES = setOf("meta", "udta")
 
@@ -114,6 +160,7 @@ object IsoBmffMoovSanitizer {
             when {
                 child.type in REMOVED_TYPES -> Unit
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
+                child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
                     kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload))))
                 else -> kept.add(child)
@@ -150,6 +197,38 @@ object IsoBmffMoovSanitizer {
             )
         }
         return box.payload.copyOf().apply { fill(0, TIMESTAMP_OFFSET, timestampsEnd) }
+    }
+
+    /**
+     * Blanks the `compressorname` field of every visual sample entry inside an [TYPE_STSD] payload.
+     *
+     * The field names the tool that encoded the track — `Lavc libx264` and friends — and it is the
+     * authoring-tool fingerprint this product exists to remove. It is **not** in any metadata box, so
+     * dropping `meta` and `udta` can never reach it; it lives in the sample description, at payload
+     * offset 42 of a VisualSampleEntry, as a fixed 32-byte field whose first byte is a Pascal length.
+     *
+     * That offset is verified against a real file rather than taken from memory: reading the generated
+     * fixture field by field, this layout predicts `width` 160 and `height` 120 for the `avc1` entry,
+     * and `ffprobe` independently reports exactly 160 by 120. [VISUAL_SAMPLE_ENTRY_TYPES] is what keeps
+     * the same offset safe to apply, because audio entries have no such field.
+     *
+     * An entry whose declared size does not fit the payload ends the walk rather than throwing: a
+     * truncated `stsd` should still get the entries that are readable cleaned, not fail outright.
+     */
+    private fun blankEncoderNames(stsd: IsoBmffBox): ByteArray {
+        val payload = stsd.payload.copyOf()
+        var offset = STSD_ENTRIES_OFFSET
+        while (offset + IsoBmffBox.HEADER_SIZE <= payload.size) {
+            val size = payload.copyOfRange(offset, offset + 4).toBigEndianLong()
+            if (size < IsoBmffBox.HEADER_SIZE || size > payload.size - offset) break
+            val type = payload.copyOfRange(offset + 4, offset + IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
+            if (type in VISUAL_SAMPLE_ENTRY_TYPES && size >= MIN_SAMPLE_ENTRY_SIZE) {
+                val start = offset + IsoBmffBox.HEADER_SIZE + SAMPLE_ENTRY_FIXED_FIELDS
+                payload.fill(0, start, start + COMPRESSOR_NAME_LENGTH)
+            }
+            offset += size.toInt()
+        }
+        return payload
     }
 
     private fun payloadOf(boxes: List<IsoBmffBox>): ByteArray =

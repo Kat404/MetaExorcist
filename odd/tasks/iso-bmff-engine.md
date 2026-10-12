@@ -98,6 +98,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | ✅ **Hecho 2026-10-11 — 37/37 verde** |
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | ✅ **Hecho 2026-10-12 — 47/47 verde** |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | ✅ **Hecho 2026-10-12 — 67/67 verde** |
+| `ISO-1.4b` | Regla de `stsd`: borrar el `compressorname` del SampleEntry visual (huello a mat2) | ✅ **Hecho 2026-10-12 — 96/96 verde** |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | ✅ **Hecho 2026-10-12 — 80/80 verde** |
 | `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | ✅ **Hecho 2026-10-12 — 90/90 verde** |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
@@ -404,6 +405,51 @@ Los tests comprueban además que el fixture **sin sanear** todavía contiene las
 | 1 | `sink` recibe bytes según se producen: un fallo a mitad deja un archivo parcial. El KDoc dice que hay que escribir a temporal y mover. No hay aún una API de archivo con semántica atómica. |
 | 2 | Un archivo sin `moov` se copia byte a byte. Es correcto y no un atajo: un MP4 solo-`mdat` no tiene nada que limpiar aquí. Pero significa que un fMP4, cuyo metadata vive en `moof`, pasa intacto. |
 | 3 | La rama de `largesize` en `peekShape` no tiene test: ningún fixture usa `size == 1`. Existe para que un `mdat` grande con cabecera de 64 bits se copie correctamente en vez de truncarse. |
+
+### Work unit 1 — 2026-10-12 · `ISO-1.4b` completada — hueco encontrado por mat2
+
+**Cómo apareció el defecto.** `mat2 -s` sobre nuestra salida de `ISO-1.5b` reportó `CompressorName: Lavc libx264`, campo que mat2 sí borra y nosotros no. No lo hunted deliberadamente: salió de comparar el campo a campo la salida de dos implementaciones independientes.
+
+**Descriptor verificado contra archivo real antes de escribir código.** `moov/trak/mdia/minf/stbl/stsd` → SampleEntry `avc1`, payload decodificado campo a campo:
+
+| offset de payload | campo | valor leído |
+|---|---|---|
+| 0..5 | `reserved[6]` | `00 00 00 00 00 00` |
+| 6..7 | `data_reference_index` | 1 |
+| 8..23 | `pre_defined`, `reserved`, `pre_defined[3]` | ceros |
+| 24..25 | `width` | **160** |
+| 26..27 | `height` | **120** |
+| 28..35 | `horiz`/`vert`resolution | `0x00480000` |
+| 36..39 | `reserved` | ceros |
+| 40..41 | `frame_count` | 1 |
+| **42..73** | **`compressorname[32]`** | `0c` + `"Lavc libx264"` + relleno cero |
+
+**Eso es verificación y no ajuste:** el layout predice `width` 160 y `height` 120, y `ffprobe` reporta 160×120 de forma independiente. Además `mat2` borra los 32 bytes **enteros** (longitud 0 y cadena vacía), que es exactamente el comportamiento implementado.
+
+**Por qué la lista de tipos es cerrada — y esto es lo importante.** `AudioSampleEntry` **no tiene `compressorname`**: sus campos fijos terminan en el byte 20 del payload y todo lo posterior son cajas de extensión. Poner ceros en los bytes 42..73 de una entrada `mp4a` caería dentro de `esds` y destruiría la configuración de audio. Por eso solo se intervene sobre una lista explícita de SampleEntries visuales (`avc1`/`avc2`/`avc3`/`avc4`, `mp4v`, `hev1`/`hvc1`/`hvm1`, `vp08`/`vp09`/`av01`/`av1f`, `dvav`/`dva1`/`dvh1`/`dvhe`, `mvc1`/`mvc2`/`encv`). Un tipo no clasificado se deja intacto, así que **el modo de fallo de una lista incompleta es "no limpiamos un campo", nunca "corrompemos el archivo"**. Hay dos tests que fijan exactamente eso: una entrada `mp4a` y una entrada de tipo desconocido quedan byte a byte iguales.
+
+**RED:** contaminated al principio por un error mío — construí el SampleEntry con campos de 4 bytes donde el spec tiene de 2 (`data_reference_index`, `width`, `height`, `frame_count`), así que la entrada quedó desalineada y los fallos no significaban nada. Corregido el helper, el RED quedó limpio: `array contents differ at index [0], expected: <0> but was: <12>`, donde 12 es el byte de longitud Pascal de `"Lavc libx264"` — es decir, el test encuentra el campo exacto y lo ve sin borrar.
+
+**GREEN:** **96/96 `PASSED`** (90 previas + 6 nuevas).
+
+**Veredicto externo sobre los cuatro archivos:**
+
+| archivo | `CompressorName` | frames decodificados | decode | dimensiones | `stco` |
+|---|---|---|---|---|---|
+| `moov-metadata.mp4` | **0** | `d9d4abafedbd` = original | exit 0 | 160×120 | idéntico |
+| `moov-after-mdat.mp4` | **0** | `d9d4abafedbd` = original | exit 0 | 160×120 | idéntico |
+| `sei-h264-gps.mp4` | **0** | `d9d4abafedbd` = original | exit 0 | 160×120 | idéntico |
+| `moov-first.mp4` (`moov` antes de `mdat`) | **0** | `d9d4abafedbd` = original | exit 0 | 160×120 | idéntico |
+
+Las dimensiones 160×120 son la prueba de que la SampleEntry no se dañó: los campos que quedan **después** de `compressorname` se leen igual que antes. Filtrando de `mat2 -s` los campos estructurales que el formato exige (`MajorBrand`, `TimeScale`, `TrackID`, dimensiones, resolución…), **no queda ningún campo identificativo en nuestra salida**.
+
+**Límites y riesgos:**
+
+| # | Observación |
+|---|---|
+| 1 | La lista de tipos visuales es una decisión de diseño, no un exhaustivo. Un códec de video poco común quedará sin limpiar. Preferido a lo contrario: adivinar el offset sobre un tipo no clasificado rompe audio. |
+| 2 | No hay fixture con audio en el repo, así que el test de "no tocar `mp4a`" usa una SampleEntry construida a mano. La protección existe y está probada, pero contra un archivo real queda pendiente. |
+| 3 | Sigue en pie el hueco de `ISO-1.9`: el GPS dentro de un SEI de `mdat` sobrevive, porque `mdat` se copia verbatim a propósito. `mat2` es ciego a eso y no puede servir de oráculo ahí. |
 
 ## Próximo paso
 
