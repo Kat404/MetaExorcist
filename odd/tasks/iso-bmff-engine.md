@@ -97,7 +97,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | ✅ **Hecho 2026-10-11 — 21/21 verde** |
 | `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | ✅ **Hecho 2026-10-11 — 37/37 verde** |
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | ✅ **Hecho 2026-10-12 — 47/47 verde** |
-| `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | `ISO-1.3` |
+| `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | ✅ **Hecho 2026-10-12 — 67/67 verde** |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | `ISO-1.4` |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
 | `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
@@ -311,11 +311,48 @@ DETECTADO EN EL ENTORNO — verificado contra pacman, 2026-10-11
     Verificacion de humo: `./gradlew --version` debe reportar JVM 21.
 ```
 
+### Work unit 1 — 2026-10-12 · `ISO-1.4` completada
+
+> El intento de delegar esta unidad a un subagente fue **denegado por permisos** (`permission.rejected: subagent`). Se ejecutó en línea en el worktree del padre; el RED y el GREEN los observó el propio padre, no un reporte de terceros.
+
+**RED:** `compileTestKotlin FAILED` · `Unresolved reference 'IsoBmffMoovSanitizer'` × 11, más dos errores **propios del test**: `regionMatches` no existe en `ByteArray`, y `HEADER_SIZE + payload.size` es `Int` donde `size` es `Long`. Los tres se corrigieron antes de escribir la implementación. Ninguno de los 11 errores era de otro tipo que el símbolo ausente.
+
+**GREEN:** **67/67 `PASSED`** — las 47 de `ISO-1.1`–`ISO-1.3` siguen verdes, 20 nuevas (`Removal` 5 · `Timestamps` 12 · `Fixtures` 4, nueve de ellas parametrizadas).
+
+**El layout de tiempos se VERIFICÓ contra archivo real antes de escribir una línea.** Se parseó `moov-metadata.mp4` por offset absoluto: `mvhd` en 3153, `version = 0`, y los bytes 4..20 de su payload leen `00 00 00 00 00 00 00 00 00 00 03 e8 00 00 03 e8` — creation y modification en cero, seguidas de un `timescale` de 1000 que la duración del propio fixture confirma. Eso fija la fila de version 0 de la tabla del KDoc con evidencia, no con memoria.
+
+> ⚠️ **La fila de version 1 NO está verificada.** Sale de la especificación y **ningún fixture del repo la tiene**: el generador corre con `-bitexact`. Se implementó con la misma regla uniforme (ancho 8) y hay test, pero ese test codifica una premisa, no una evidencia. Queda como supuesto declarado.
+
+**El fixture no puede demostrar el borrado de tiempos**, porque `-bitexact` ya deja `creation_time` y `modification_time` en cero. Entonces el cero de tiempos se probó con cajas de cabecera **construidas a mano** con valores conocidos (`0x11223344` y `0x55667788`) en anchos 4 y 8, para `mvhd`, `tkhd` y `mdhd`. La eliminación de cajas sí se probó contra archivo real.
+
+**Comportamiento sobre fixture real:**
+
+| Fixture | `moov` antes | Qué se elimina | Resultado |
+|---|---|---|---|
+| `moov-metadata.mp4` | 1 457 B | `meta` (346 B) + `udta` (354 B) | **700 B más pequeño**; la clave iTunes de GPS `©xyz` (`0xA9 78 79 7A`) no aparece en el payload resultante; `timescale` intacto en 1000 |
+| `moov-after-mdat.mp4` | 925 B | `udta` (168 B) | más pequeño, `udta` ausente a cualquier profundidad |
+
+Los tests comprueban además que el fixture **sin sanear** todavía contiene las cajas, para que la aserción no pueda pasar en vacío.
+
+**Tipos creados:** `IsoBmffMoovSanitizer` (`object`, una sola función pública `sanitize(moov): IsoBmffBox`). Eliminación y cero de tiempos **por profundidad**, no por ruta. La recursión solo entra por `IsoBmffTreeReader.CONTAINER_TYPES`, así que `mdat` es estructuralmente inalcanzable desde aquí.
+
+**Rechazos** — todos `IsoBmffParseException` nombrando la caja culpable: hijo con `size == 0` dentro de `moov`, `version > 1`, payload más corto que lo que su versión exige, y payload vacío. El primero es exactamente `R3-004` de la revisión de `ISO-1.3`, resuelto donde de verdad muerde.
+
+**Límites y riesgos:**
+
+| # | Observación |
+|---|---|
+| 1 | **El resultado es deliberadamente más pequeño, y eso por sí solo no lo hace seguro.** Reinsertarlo en un archivo cuyo `mdat` viene **después** de `moov` desliza todos los bytes siguientes y deja `stco`/`co64` apuntando a muestras equivocadas: corrupción silenciosa, sin error de ningún decoder que se fíe de su índice. El relleno con `free` que lo corrige es `ISO-1.5`. Este objeto no ensambla archivos. |
+| 2 | La fila de version 1 de la tabla de tiempos es un supuesto de especificación, sin fixture que la respalde. |
+| 3 | `moov` se sostiene entero en memoria: es la región acotada que permiten D6 y el criterio de aceptación 8. `mdat` nunca se lee. |
+| 4 | La rama que preserva la forma de cabecera `largesize` al reemitir una caja **no tiene test**: ningún contenedor real usa esa forma. Existe para no cambiar la forma del cable de una caja que nadie pidió cambiar. |
+
 ## Próximo paso
 
 1. **Owner instala** el Android SDK (comandos en el bloque de arriba). Es lo único de `ISO-0.2` que sigue abierto; JDK 21 y Gradle ya operan y `:data-iso` corre tests sin SDK.
 2. `ISO-1.3` — completada 2026-10-12: 47/47 verde, verificación `V3` probada por fin contra los tres MP4 generados, no solo contra exiftool y ffprobe.
-3. `ISO-1.4` — sanitizador de `moov`: `meta` y `udta` fuera, `mvhd`/`tkhd`/`mdhd` con tiempo cero. Es la primera unidad que necesita la recursión en contenedores y `IsoBmffBoxSequence` sobre el payload de `moov`. El relleno con `free` que compensa el tamaño perdido NO es de esta unidad: es `ISO-1.5`.
+3. `ISO-1.4` — completada 2026-10-12: `meta`/`udta` fuera a cualquier profundidad y tiempos de `mvhd`/`tkhd`/`mdhd` en cero, 67/67 verde. Layout de version 0 verificado contra archivo real; el de version 1 sigue siendo supuesto.
+4. `ISO-1.5` — **siguiente.** Relleno con caja `free` hasta devolver a `moov` su tamaño original, para que `stco`/`co64` sigan apuntando a las mismas muestras. Es la unidad que hace seguro el archivo de salida: hoy `IsoBmffMoovSanitizer` devuelve un `moov` más pequeño y solo es correcto si `mdat` va antes de `moov`. Después toca `ISO-1.6` (fMP4).
 
 ## Justificación de cambios aceptados
 
