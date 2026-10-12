@@ -96,7 +96,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 |---|---|---|
 | `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | ✅ **Hecho 2026-10-11 — 21/21 verde** |
 | `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | ✅ **Hecho 2026-10-11 — 37/37 verde** |
-| `ISO-1.3` | Escritor + prueba de round-trip byte-exact | `ISO-1.2` |
+| `ISO-1.3` | Escritor + prueba de round-trip byte-exact | ✅ **Hecho 2026-10-12 — 47/47 verde** |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | `ISO-1.3` |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | `ISO-1.4` |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
@@ -130,7 +130,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 ./tools/generate-fixtures.sh
 ./gradlew :test --tests 'com.metaexorcist.data.iso.Ifd1LeakSpec'
 ./gradlew :test --tests 'com.metaexorcist.data.iso.SeiRemovalSpec'
-./gradlew :test --tests 'com.metaexorcist.data.iso.BoxRoundTripSpec'
+./gradlew :data-iso:test --tests 'com.metaexorcist.data.iso.IsoBmffBoxSequenceTest'
 ```
 
 > ⚠️ **POLÍTICA TDD — no negociable**
@@ -171,7 +171,26 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 **Hecho:** `ISO-0.1` completo.
 
-**Pendiente por bloqueo de toolchain:** `ISO-0.3` (fixtures). `ISO-0.2` cerrado parcialmente: JDK 21 y Gradle 9.8.1 operativos; **Android SDK sigue roto** (paquete AUR `android-sdk 26.1.1-2`, de 2018, con `sdkmanager` que no arranca por `javax.xml/bind` eliminado del JDK en Java 11).
+**Pendiente por bloqueo de toolchain:** el Android SDK. `ISO-0.3` (fixtures) quedó cerrado el 2026-10-12 y `ISO-0.4` también. `ISO-0.2` cerrado parcialmente: JDK 21 y Gradle 9.8.1 operativos; **Android SDK sigue roto** (paquete AUR `android-sdk 26.1.1-2`, de 2018, con `sdkmanager` que no arranca por `javax.xml/bind` eliminado del JDK en Java 11).
+
+### Work unit 1 — 2026-10-12 · `ISO-1.3` completada
+
+**RED:** `compileTestKotlin FAILED` · `Unresolved reference 'IsoBmffBoxSequence'`. La primera corrida dio 2 errores del propio helper de test (una función de la clase exterior llamada dentro de `Buffer.apply` no resuelve el receptor); se corrigió y se volvió a correr hasta obtener un RED limpio: 22 errores de compilación, **los 22 derivados del símbolo ausente**, ninguno por otra causa.
+
+**GREEN:** **47/47 `PASSED`** — las 37 de `ISO-1.1` + `ISO-1.2` siguen verdes, 10 nuevas (`RoundTrip` 4 · `Fixtures` 6).
+
+**Brecha cerrada: `V3` contra un archivo real por primera vez.** Los tres MP4 de `data-iso/src/test/resources/generated/` se leen y se reescriben byte a byte con el parser propio: `moov-after-mdat.mp4` (4 070 B), `moov-metadata.mp4` (4 602 B) y `sei-h264-gps.mp4` (4 029 B). Hasta esta unidad solo se habían validado con exiftool y ffprobe. El test comprueba además que el primer box de nivel superior es `ftyp`, que `mdat` va antes que `moov`, y que cada box cae en el offset exacto que marcan los bytes crudos (tipo de `mdat` en 44, tipo de `moov` en 3149 en los dos primeros y 3215 en el tercero) — o sea que el parser y el archivo coinciden sobre dónde empieza cada caja.
+
+**Tipos creados:** `IsoBmffBoxSequence` (`object`, `readAll` / `writeAll`, recorrido plano; cada caja se delega en `IsoBmffBox.read` / `IsoBmffBox.write`). La recursión en contenedores es trabajo de `ISO-1.4`, no de aquí.
+
+**Riesgo residual y límites:**
+
+| # | Observación |
+|---|---|
+| 1 | `readAll` materializa cada payload en memoria: solo para regiones acotadas (el payload de `moov`) o archivos pequeños, **nunca** para un `mdat` de gigabytes. La restricción D6 y el criterio de aceptación 8 siguen vigentes y sin cubrir por un test de memoria. |
+| 2 | Los `.jpg` de la misma carpeta (`gps-ifd0.jpg`, `gps-ifd1-thumbnail.jpg`) **no** son ISO-BMFF: son entrada de la verificación `V1`. Este test no los toca. |
+| 3 | La guarda que exige que el fixture exista (falla ruidosamente nombrando `./tools/generate-fixtures.sh`, sin `Assumptions` ni `@Disabled`) **no se ejercitó de forma observable**: los fixtures estaban presentes en disco durante la corrida. Su ruta de fallo no se verificó. |
+| 4 | `ktlintCheck` y `detekt` **no existen** en este build (`Task 'ktlintCheck' not found in root project 'MetaExorcist' and its subprojects`). No se añadieron los plugins: quedan fuera de la superficie autorizada de esta unidad. |
 
 ### Work unit 1 — 2026-10-11 · `ISO-1.2` completada
 
@@ -276,10 +295,9 @@ DETECTADO EN EL ENTORNO — verificado contra pacman, 2026-10-11
 
 ## Próximo paso
 
-1. **Owner instala** JDK 21, Gradle y Android SDK (comandos en el bloque de arriba).
-2. `ISO-0.3` — script de fixtures sintéticos.
-3. `ISO-0.4` — build Gradle verde.
-4. `ISO-1.1` en **RED**: el primer test de round-trip falla, recién entonces se escribe el parser.
+1. **Owner instala** el Android SDK (comandos en el bloque de arriba). Es lo único de `ISO-0.2` que sigue abierto; JDK 21 y Gradle ya operan y `:data-iso` corre tests sin SDK.
+2. `ISO-1.3` — completada 2026-10-12: 47/47 verde, verificación `V3` probada por fin contra los tres MP4 generados, no solo contra exiftool y ffprobe.
+3. `ISO-1.4` — sanitizador de `moov`: `meta` y `udta` fuera, `mvhd`/`tkhd`/`mdhd` con tiempo cero. Es la primera unidad que necesita la recursión en contenedores y `IsoBmffBoxSequence` sobre el payload de `moov`. El relleno con `free` que compensa el tamaño perdido NO es de esta unidad: es `ISO-1.5`.
 
 ## Justificación de cambios aceptados
 
