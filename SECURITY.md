@@ -1,8 +1,8 @@
-# Política de Seguridad — Metaghost
+# Política de Seguridad — MetaExorcist
 
 ## Alcance
 
-Metaghost procesa archivos multimedia que pueden contener datos personales
+MetaExorcist procesa archivos multimedia que pueden contener datos personales
 sensibles: ubicación GPS, dispositivo, momento de captura y técnica de、软件.
 
 Vulnerabilidades de privacidad tienen mayor severidad que las de otro tipo de
@@ -20,7 +20,7 @@ intermedio **es el fallo principal del producto**, no un bug colateral.
 | Media | Un formato no soportado se procesa a medias sin avisar | 30 días |
 | Baja | Regresión visual o de accesibilidad | 60 días |
 
-Un archivo que sale de Metaghost **todavía** conteniendo GPS es un bug crítico,
+Un archivo que sale de MetaExorcist **todavía** conteniendo GPS es un bug crítico,
 aunque el usuario lo haya elegido compartir. Ese es el contrato del producto.
 
 ## Qué NO aceptamos por diseño
@@ -39,7 +39,7 @@ vulnerability*), no un issue público.
 Incluí:
 
 1. Formato del archivo y su tamaño.
-2. Versión de Metaghost y de Android.
+2. Versión de MetaExorcist y de Android.
 3. **Los bytes exactos** quefagaron la sanitización, si podés compartirlos.
 4. Qué esperabas y qué obtuviste.
 

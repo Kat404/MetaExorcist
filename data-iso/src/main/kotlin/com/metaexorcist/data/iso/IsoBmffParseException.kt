@@ -1,4 +1,4 @@
-package com.metaghost.data.iso
+package com.metaexorcist.data.iso
 
 /**
  * Signals that a byte stream does not contain a well-formed ISO/IEC 14496-12 box header.

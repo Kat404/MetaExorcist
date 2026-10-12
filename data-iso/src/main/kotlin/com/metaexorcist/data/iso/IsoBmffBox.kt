@@ -1,4 +1,4 @@
-package com.metaghost.data.iso
+package com.metaexorcist.data.iso
 
 import okio.BufferedSink
 import okio.BufferedSource

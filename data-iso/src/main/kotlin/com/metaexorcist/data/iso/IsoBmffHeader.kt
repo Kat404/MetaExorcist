@@ -1,4 +1,4 @@
-package com.metaghost.data.iso
+package com.metaexorcist.data.iso
 
 import okio.BufferedSource
 import java.io.EOFException

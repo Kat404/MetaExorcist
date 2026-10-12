@@ -1,4 +1,4 @@
-package com.metaghost.data.iso
+package com.metaexorcist.data.iso
 
 /**
  * One box met while streaming a file with [IsoBmffTreeReader]: its identity, its place in the walk,

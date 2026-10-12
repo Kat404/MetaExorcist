@@ -1,4 +1,4 @@
-rootProject.name = "Metaghost"
+rootProject.name = "MetaExorcist"
 
 include(":data-iso")
 

@@ -23,5 +23,5 @@ antes de `1.0.0`.
 
 Sin releases todavía. La aplicación no compila todavía: falta el toolchain.
 
-[Unreleased]: https://github.com/josel/Metaghost/compare/v0.0.0...HEAD
-[0.0.0]: https://github.com/josel/Metaghost/releases/tag/v0.0.0
+[Unreleased]: https://github.com/josel/MetaExorcist/compare/v0.0.0...HEAD
+[0.0.0]: https://github.com/josel/MetaExorcist/releases/tag/v0.0.0

@@ -59,9 +59,8 @@ gradle/libs.versions.toml
 settings.gradle.kts
 build.gradle.kts
 gradle.properties
-src/main/kotlin/com/metaghost/data/iso/**
-src/test/kotlin/com/metaghost/data/iso/**
-src/test/resources/**
+data-iso/src/main/kotlin/com/metaexorcist/data/iso/**
+data-iso/src/test/kotlin/com/metaexorcist/data/iso/**
 tools/generate-fixtures.sh
 tools/
 ```
@@ -96,7 +95,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | ID | Tarea | Depende |
 |---|---|---|
 | `ISO-1.1` | `IsoBmffBox`: header de 8 bytes + `largesize` (64-bit) + variante `uuid` | ✅ **Hecho 2026-10-11 — 21/21 verde** |
-| `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | `ISO-1.1` |
+| `ISO-1.2` | Lector de árbol: nivel superior iterativo + recursión en contenedores | ✅ **Hecho 2026-10-11 — 37/37 verde** |
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | `ISO-1.2` |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | `ISO-1.3` |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | `ISO-1.4` |
@@ -122,16 +121,16 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 ```bash
 # Test suite (TDD estricto — ISO-1.x)
-./gradlew :test --tests 'com.metaghost.data.iso.*'
+./gradlew :test --tests 'com.metaexorcist.data.iso.*'
 
 # Lint + formato
 ./gradlew ktlintCheck detekt
 
 # Las tres verificaciones empíricas, por separado
 ./tools/generate-fixtures.sh
-./gradlew :test --tests 'com.metaghost.data.iso.Ifd1LeakSpec'
-./gradlew :test --tests 'com.metaghost.data.iso.SeiRemovalSpec'
-./gradlew :test --tests 'com.metaghost.data.iso.BoxRoundTripSpec'
+./gradlew :test --tests 'com.metaexorcist.data.iso.Ifd1LeakSpec'
+./gradlew :test --tests 'com.metaexorcist.data.iso.SeiRemovalSpec'
+./gradlew :test --tests 'com.metaexorcist.data.iso.BoxRoundTripSpec'
 ```
 
 > ⚠️ **POLÍTICA TDD — no negociable**
@@ -162,6 +161,9 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | B4 — FIXME | `stsz`/`stz2` entra al alcance de `ISO-1.9` aunque el informe original no lo mencionara (corrección B4) |
 | **D3b — módulo JVM puro** | `:data-iso` es un módulo Gradle **separado**, no un paquete dentro de `:app`. Extensión de D3 aprobada por el owner el 2026-10-11 para desbloquear TDD sin Android SDK. Consecuencia: importar `android.*` en el parser deja de depender de Konsist y es **estructuralmente imposible**. |
 | **ISO-8859-1, no US-ASCII** | El `type` de una caja se decodifica en ISO-8859-1. Las claves iTunes de `ilst` llevan prefijo de copyright (`0xA9` + `nam`); US-ASCII las corrompe en silencio y eso rompería la purga de metadata, que es el producto. Cubierto por un test. |
+| **`mdat` nunca se desciende** | No está en `CONTAINER_TYPES` y su payload nunca se lee. Puede ser de varios gigabytes; cargarlo es la diferencia entre una herramienta que funciona y un `OutOfMemoryError` con un vídeo de 1 GB. Test dedicado con payload señuelo que es una cabecera válida. |
+| **`size == 0` resuelve contra el contenedor, nunca contra el stream** | Errorneo, una caja `size==0` se traga a sus hermanos. Tiene test dedicado. El frame raíz necesita `source.exhausted()` explícito. |
+| **Límite de profundidad 32** | Un archivo malicioso puede anidar contenedores sin fin y reventar la pila. Falla con `IsoBmffParseException`. |
 
 ## Progreso
 
@@ -170,6 +172,27 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 **Hecho:** `ISO-0.1` completo.
 
 **Pendiente por bloqueo de toolchain:** `ISO-0.3` (fixtures). `ISO-0.2` cerrado parcialmente: JDK 21 y Gradle 9.8.1 operativos; **Android SDK sigue roto** (paquete AUR `android-sdk 26.1.1-2`, de 2018, con `sdkmanager` que no arranca por `javax.xml/bind` eliminado del JDK en Java 11).
+
+### Work unit 1 — 2026-10-11 · `ISO-1.2` completada
+
+**RED:** `compileTestKotlin FAILED` · `Unresolved reference 'IsoBmffTreeReader'` · `Unresolved reference 'IsoBmffBoxNode'` · `Unresolved reference 'IsoBmffHeader'`
+
+**GREEN:** **37/37 `PASSED`** — las 21 de ISO-1.1 siguen verdes, 16 nuevas (`Containers` 3 · `DepthLimit` 2 · `MalformedInput` 6 · `TopLevel` 5).
+
+**Spot check del padre:** `:data-iso:test --rerun-tasks` → 37 PASSED, 0 FAILED · cero imports de Android · superficie tocada = 4 archivos nuevos + 1 modificado, todos autorizados.
+
+**Tipos creados:**
+
+| Tipo | Qué posee |
+|---|---|
+| `IsoBmffTreeReader` | Pila explícita de contenedores abiertos, `CONTAINER_TYPES` (16 tipos), `DEFAULT_MAX_DEPTH = 32`. `walk(): Iterator<IsoBmffBoxNode>` |
+| `IsoBmffBoxNode` | Identidad y posición de una caja. **Nunca contiene payload.** |
+| `IsoBmffHeader` (internal) | Decodificado previo al payload. Fuente única de verdad del formato de cabecera |
+| `Frame` / `Walk` (privados) | Contenedor abierto · iterador explícito, una caja por llamada |
+
+**Bug latente corregido:** `IsoBmffBox.read` delegaba en `IsoBmffHeader` para que los dos lectores no divergan sobre `largesize` y `uuid`. Al hacerlo apareció un hueco heredado de ISO-1.1: la validación `declaredSize >= headerSize` se omitía cuando `size == 0`, así que una caja `uuid` o `largesize` con tamaño cero dentro de un contenedor corto resolvía a un payload **negativo** y se tragaba en silencio. Ahora `headerSize > remaining` se comprueba aparte. API pública intacta.
+
+**Riesgo residual declarado por el writer (aceptado):** todo se validó contra fixtures sintetizados, **no contra un MP4 real**. La primera prueba con un archivo real debe ser `ISO-0.3` (fixtures) + `V3`/`V2`. Un contenedor top-level con `size == 0` se trata como no acotado, correcto para `mdat` pero sin test dedicado.
 
 ### Work unit 1 — 2026-10-11 · `ISO-1.1` completada
 

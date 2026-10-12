@@ -1,4 +1,4 @@
-# Metaghost — Informe de Investigación Técnica
+# MetaExorcist — Informe de Investigación Técnica
 
 > **Estado:** verificado contra fuentes primarias y formateado el 2026-10-10.
 > **Origen:** Deep Research, a partir del brief ODD de `init.md`.
@@ -425,7 +425,7 @@ El único caso donde un reescritor puro no puede limpiar todo es SEI dentro de `
 
 Se puede garantizar la separación ("sin `android.*` en `domain/`") en un solo `:app` mediante **Konsist**, un analizador estático nativo de Kotlin que corre como tests JUnit.
 
-**Estructura:** un módulo `:app` con paquetes `com.metaghost.domain`, `com.metaghost.data`, `com.metaghost.ui`, más tests Konsist que verifiquen la regla.
+**Estructura:** un módulo `:app` con paquetes `com.metaexorcist.domain`, `com.metaexorcist.data`, `com.metaexorcist.ui`, más tests Konsist que verifiquen la regla.
 
 > **⚠️ Riesgo asumido por el informe (A.4):** un dev puede no correr los tests y dejar entrar violaciones de arquitectura. Mitigación barata: `check` de Gradle atado a `pre-commit` y a CI.
 
@@ -458,7 +458,7 @@ Valores confirmados por el fact-check:
 
 | Criterio | (i) SAF Tree (`OPEN_DOCUMENT_TREE`) | (ii) MediaStore directo (`IS_PENDING`) |
 |---|---|---|
-| UX | Obliga a elegir carpeta | Transparente; guarda en `Pictures/Metaghost` |
+| UX | Obliga a elegir carpeta | Transparente; guarda en `Pictures/MetaExorcist` |
 | Permisos | Cero en manifiesto; depende del grant del árbol | Cero permisos de escritura en API 29+ |
 | Persistencia | Requiere `takePersistableUriPermission()` | Nativa del sistema, sin revocación |
 | Complejidad | Elevada; navegar `DocumentFile`, resolver colisiones de nombres | Mínima; transacciones SQL con `ContentResolver` |
@@ -554,7 +554,7 @@ Para trabajo >1GB o en background:
 **D.1 — Requisitos de F-Droid.**
 Pin-ear AGP y Kotlin explícitamente, sin sintaxis flotante (`+`). `versionCode` monotónico incremental.
 
-> **🔴 Corregido (B3):** *«se prohíbe rotundamente incluir .so, .jar o .aar precompilados»* es **falso**. Dependencias de Maven Central y Google Maven están explícitamente autorizadas. El control real es de licencia/procedencia, más reproducibilidad. Metaghost no usa ninguna de las libs prohibidas (Play Services, Firebase, Crashlytics), así que el riesgo de inclusión es bajo.
+> **🔴 Corregido (B3):** *«se prohíbe rotundamente incluir .so, .jar o .aar precompilados»* es **falso**. Dependencias de Maven Central y Google Maven están explícitamente autorizadas. El control real es de licencia/procedencia, más reproducibilidad. MetaExorcist no usa ninguna de las libs prohibidas (Play Services, Firebase, Crashlytics), así que el riesgo de inclusión es bajo.
 
 **D.2 — Checklist de privacidad.**
 `android:allowBackup="false"` · sin `INTERNET` · `FileProvider` + `FLAG_GRANT_READ_URI_PERMISSION` para compartir · `android:exported="false"` en todos los componentes salvo la actividad principal · cleanup de `IS_PENDING=1` huérfanos en `onDestroy` y en el service · sin `Log` en release vía reglas R8 · R8 `-keepnames` para clases de dominio usadas por reflexión.
@@ -590,7 +590,7 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 **4. In-place vs copia no destructiva.**
 *Recomendación:* **copia no destructiva exclusivamente.** Previene pérdida irreversible de datos ante corte de luz.
 
-**5. Licencia de Metaghost.**
+**5. Licencia de MetaExorcist.**
 *Opciones:* Apache-2.0 vs GPL-3.0 vs MPL-2.0.
 *Recomendación:* **Apache-2.0**, compatible con `exif-interface-extended`.
 
@@ -649,7 +649,7 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 
 | Ítem | Pregunta | Decisión | Estado |
 |---|---|---|---|
-| A1 | Application ID | **`com.metaghost`** | ✅ Cerrado |
+| A1 | Application ID | **`com.metaexorcist`** — antes `com.metaghost`, renombrado 2026-10-12 | ✅ Cerrado |
 | A2 | Custodia de la clave de firma | **Clave propia para GitHub Releases + Obtainium.** F-Droid compila y firma con su propia clave. | ✅ Cerrado |
 | A3 | Canales de distribución | **Ambos, escalonados**: GitHub Releases desde pre-v1 · F-Droid al llegar a v1 | ✅ Cerrado |
 | B1 | JDK de build | **JDK 21 (LTS)** · `jvmTarget` / `sourceCompatibility` **17** | ✅ Cerrado (premisa corregida) |
@@ -697,9 +697,29 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 
 ## Decisiones en detalle
 
-### ✅ A1 — Application ID: `com.metaghost`
+### ✅ A1 — Application ID: `com.metaexorcist`
 
-Sin cambios respecto a lo propuesto. Sugerencia no bloqueante: comprobar disponibilidad de `metaghost.dev` / `.app` / `.org` para que la URL del README sea estable. Sin Play Store no hay riesgo de *squatting* de paquete.
+**Renombrado el 2026-10-12 desde `com.metaghost`.** Tres rondas de cribado de nombre:
+
+| Candidata | Motivo del descarte |
+|---|---|
+| `Metaghost` | Marca USPTO viva (serial 97292820, Class 009) + `metaghost.io` es un producto comercial vivo que compite en búsquedas de metadata-cleaning + `hackops-academy/MetaGhost` con el mismo nombre y propósito |
+| `Sigil` desnudo | `Sigil-Ebook/Sigil` 6.986★ activo, `sigil.com` desde 2004, los cuatro registries ocupados, y un crypt suite Android del mismo nombre |
+| `Sigilskin` | `.com` libre pero no convence al owner; además `sigiskin.com` (sin la i) es una empresa viva |
+| Genéricos (`Metadata Cleaner`, `EXIF Remover`, `Photo Cleaner`…) | Saturados. `Metadata Remover` está **en F-Droid y Play** con el mismo propósito |
+| `Exuvia` | Recomendación de un subagente, **desmentida con RDAP**: `exuvia.com` registrado y con DNS resolviendo |
+| `Exif Exorcist` | `exifexorcist.com` es una herramienta web viva que hace exactamente este trabajo, más `crispi62/EXIF_Exorcist` en GitHub |
+| **`MetaExorcist`** | **Elegida.** Cero colisión verificable en Play, F-Droid, GitHub, npm, crates.io y Maven. `metaexorcist.com` libre (RDAP 404). Verificado por el owner con RDAP |
+
+**`metaexorcist.com` está libre y queda pendiente de registrar** (el owner lo adquiere). `.org`, `.app` y `.dev` están registrados pero sin tráfico.
+
+**Coste aceptado conscientemente:** el nombre **no contiene "EXIF" ni "metadata"**, así que sin descriptor la app es invisible a esas búsquedas en F-Droid. Se compensa con el campo `summary` de F-Droid, que debe ir desde v1:
+
+> Exorcise GPS, EXIF and metadata from photos and videos. Fully offline, no network permission.
+
+**Excepción consciente a la regla D2:** `exorcist` es una palabra de **acción** en el set D2, y la regla decía que el nombre del producto no debería serlo. Se rompe a propósito para ganar descubribilidad, y por eso el `summary` se apoya en la voz ocultista ("Exorcise") en vez de "Strip".
+
+**Sin Play Store no hay riesgo de *squatting* de paquete.** Un ID genérico como `com.metaghost` habría sido reclamable por otro en Play en el futuro; `com.metaexorcist` es menos predecible.
 
 ### ✅ A2 — Firma propia para GitHub Releases, F-Droid firma aparte
 

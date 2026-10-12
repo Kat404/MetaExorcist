@@ -1,4 +1,4 @@
-package com.metaghost.data.iso
+package com.metaexorcist.data.iso
 
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
