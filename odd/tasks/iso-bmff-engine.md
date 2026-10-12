@@ -121,15 +121,15 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 ```bash
 # Test suite (TDD estricto — ISO-1.x)
-./gradlew :test --tests 'com.metaexorcist.data.iso.*'
+./gradlew :data-iso:test --tests 'com.metaexorcist.data.iso.*'
 
 # Lint + formato
 ./gradlew ktlintCheck detekt
 
 # Las tres verificaciones empíricas, por separado
 ./tools/generate-fixtures.sh
-./gradlew :test --tests 'com.metaexorcist.data.iso.Ifd1LeakSpec'
-./gradlew :test --tests 'com.metaexorcist.data.iso.SeiRemovalSpec'
+./gradlew :data-iso:test --tests 'com.metaexorcist.data.iso.Ifd1LeakSpec'
+./gradlew :data-iso:test --tests 'com.metaexorcist.data.iso.SeiRemovalSpec'
 ./gradlew :data-iso:test --tests 'com.metaexorcist.data.iso.IsoBmffBoxSequenceTest'
 ```
 
@@ -144,8 +144,11 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 |---|---|
 | Pronóstico | ~1.200 líneas authored (parser ~700 + tests ~500) |
 | Heurística de slice | ~400 líneas → **el pronóstico la excede 3×** |
-| Estrategia | **`ask-on-risk` — pendiente de decisión del owner** |
-| Riesgo de delivery | Con un solo APK y sin ABI splits, el corte natural es por **work unit** (0, luego 1.1–1.5, luego 1.6–1.9) |
+| Ejecutado real | **2 782 líneas authored acumuladas** en `cf5e6d5..2b6e12c` (2 735 altas + 47 bajas, 27 archivos). Ya se superó el pronóstico. |
+| Estrategia | **`ask-on-risk` — BLOQUEADA, no pendiente de preferencia** |
+| Por qué está bloqueada | **No hay remoto.** `git remote -v` está vacío, así que no hay dónde empujar ni dónde abrir PR. Una cadena de PRs apilados exige un repositorio remoto que hoy no existe. `gh` sí está autenticado como `Kat404`, así que la precondición está a una decisión de distancia: crear el remoto y empujar. Eso es una acción de publicación y requiere autorización explícita del owner; el agente no la toma por su cuenta. |
+| Corte natural | Por **work unit**: (0) cimientos+fixtures, (1.1–1.3) parser en verde, (1.4–1.5) sanitizer+padding, (1.6–1.9) fMP4, HEIC, seekable, SEI. Los tres primeros cortes ya existen como commits. |
+| Riesgo de delivery | Con un solo APK y sin ABI splits, cortar por work unit mantiene cada revisión enfocada. Mientras no haya remoto, esto es theory: nada sale de esta máquina. |
 
 ## Decisiones aplicadas en este feature
 
@@ -179,7 +182,9 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 **GREEN:** **47/47 `PASSED`** — las 37 de `ISO-1.1` + `ISO-1.2` siguen verdes, 10 nuevas (`RoundTrip` 4 · `Fixtures` 6).
 
-**Brecha cerrada: `V3` contra un archivo real por primera vez.** Los tres MP4 de `data-iso/src/test/resources/generated/` se leen y se reescriben byte a byte con el parser propio: `moov-after-mdat.mp4` (4 070 B), `moov-metadata.mp4` (4 602 B) y `sei-h264-gps.mp4` (4 029 B). Hasta esta unidad solo se habían validado con exiftool y ffprobe. El test comprueba además que el primer box de nivel superior es `ftyp`, que `mdat` va antes que `moov`, y que cada box cae en el offset exacto que marcan los bytes crudos (tipo de `mdat` en 44, tipo de `moov` en 3149 en los dos primeros y 3215 en el tercero) — o sea que el parser y el archivo coinciden sobre dónde empieza cada caja.
+**Brecha cerrada: `V3` contra un archivo real por primera vez.** Los tres MP4 de `data-iso/src/test/resources/generated/` se leen y se reescriben byte a byte con el parser propio: `moov-after-mdat.mp4` (4 070 B), `moov-metadata.mp4` (4 602 B) y `sei-h264-gps.mp4` (4 029 B). Hasta esta unidad solo se habían validado con exiftool y ffprobe. El test comprueba además que el primer box de nivel superior es `ftyp`, que `mdat` va antes que `moov`, y que el archivo se consume entero.
+
+> ⚠️ **Límite honesto de esa aserción (señalado por la revisión nativa como `R3-003`).** El test avanza el cursor sumando los tamaños *declarados que devolvió el propio parser* y luego lee el tipo esperado en esos offsets acumulados. Ambas puntas de la igualdad salen de la misma fuente: eso detecta un `size` mal leído, pero **no ata los offsets absolutos** (tipo de `mdat` en 44, tipo de `moov` en 3149 en los dos primeros y 3215 en el tercero). Esos números se verificaron a mano con `grep -abo` al construir el test, **no** con una aserción. Untilar la aserción es deuda pendiente, no evidencia lograda.
 
 **Tipos creados:** `IsoBmffBoxSequence` (`object`, `readAll` / `writeAll`, recorrido plano; cada caja se delega en `IsoBmffBox.read` / `IsoBmffBox.write`). La recursión en contenedores es trabajo de `ISO-1.4`, no de aquí.
 
@@ -191,6 +196,19 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | 2 | Los `.jpg` de la misma carpeta (`gps-ifd0.jpg`, `gps-ifd1-thumbnail.jpg`) **no** son ISO-BMFF: son entrada de la verificación `V1`. Este test no los toca. |
 | 3 | La guarda que exige que el fixture exista (falla ruidosamente nombrando `./tools/generate-fixtures.sh`, sin `Assumptions` ni `@Disabled`) **no se ejercitó de forma observable**: los fixtures estaban presentes en disco durante la corrida. Su ruta de fallo no se verificó. |
 | 4 | `ktlintCheck` y `detekt` **no existen** en este build (`Task 'ktlintCheck' not found in root project 'MetaExorcist' and its subprojects`). No se añadieron los plugins: quedan fuera de la superficie autorizada de esta unidad. |
+
+**Revisión nativa (RDD):** `gentle-ai review assess` con el árbol sucio devuelve riesgo `high` por `unassessable` —los archivos sin seguimiento exigen declaración explícita—, así que el orden correcto es **commitear antes de revisar**. Con el commit `2b6e12c` ya hecho y `--base-ref 16593cb --committed-only` (el commit padre), el candidato quedó acotado a esta unidad de trabajo y no a la rama entera. Lineage `review-712012b0e7654187`, riesgo `medium`, una sola lente (`review-reliability`): **APROBADA, 0 bloqueos**, y el acknowledgement quemó la autoridad (`gentle-ai.review-acknowledged/v1`, `authority: burned`).
+
+**Deuda que dejó la lente** — los seis hallazgos son informativos y el propio recibo dice que **nunca** deben usarse para re-revisar este candidato:
+
+| ID | Sev | Qué queda pendiente |
+|---|---|---|
+| `R3-001` | WARNING | Los 6 casos de fixture no son herméticos: resuelven la ruta con `File` relativo, o sea que dependen del cwd del JVM de test, y los fixtures no están en el manifiesto del candidato. Un checkout sin `./tools/generate-fixtures.sh` se pondría rojo por una razón ambiental. Anclaje por classpath pendiente. |
+| `R3-002` | WARNING | El KDoc anuncia dos throws y solo se ejercita la cabecera truncada. Falta un caso con un `size` declarado mayor que los bytes restantes: una regresión ahí pasaría verde. |
+| `R3-003` | WARNING | La aserción de offsets deriva del propio parser. El registro ya está corregido arriba; **atar los números** sigue pendiente. |
+| `R3-004` | SUGGESTION | `size == 0` **no último** traga a los hermanos. Documentado como no resuelto y sin test: es exactamente la frontera de la que depende `ISO-1.4`. |
+| `R3-005` | SUGGESTION | El builder a mano siempre escribe `size` de 32 bits, así que ninguna corrida mezcla variantes (`largesize`, `uuid`). |
+| `R3-006` | SUGGESTION | El loop de offsets copia 4 bytes sin acotar el cursor: un `size` desbordado sale como excepción opaca en vez del fallo etiquetado que el código construye a su alrededor. |
 
 ### Work unit 1 — 2026-10-11 · `ISO-1.2` completada
 
