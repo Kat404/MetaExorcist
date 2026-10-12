@@ -1,0 +1,157 @@
+package com.metaexorcist.data.iso
+
+import okio.BufferedSink
+import okio.BufferedSource
+import java.io.EOFException
+
+/**
+ * Rewrites a whole MP4 so that every byte outside its `moov` lands on exactly the offset it started
+ * at, while the `moov` itself loses its metadata and its timestamps.
+ *
+ * ## The one invariant this class exists to hold
+ *
+ * `stco` and `co64` hold **absolute file offsets** into `mdat`. If sanitizing made `moov` shorter,
+ * every byte after it would slide backwards and those offsets would name the wrong bytes — silently,
+ * because a decoder that trusts its own index plays the wrong samples instead of failing.
+ *
+ * So the geometry is fixed before anything is written. [IsoBmffMoovSanitizer] shrinks `moov` and
+ * [IsoBmffMoovPadder] puts the missing bytes back as a `free` box, which means `moov` leaves this
+ * class at exactly the length it arrived with. Everything else is then copied verbatim: the same
+ * bytes, at the same offsets, in the same order. A `moov` sitting *before* `mdat` is therefore
+ * exactly as safe as one sitting after it — which is the whole reason for padding rather than for
+ * adjusting chunk offsets.
+ *
+ * ## `mdat` is streamed, never held
+ *
+ * `mdat` is the media and it can be several gigabytes. Every box that is not `moov` is copied through
+ * a fixed 64 KiB buffer, so peak memory is one chunk plus the whole of `moov` — never the file.
+ * Constraint D6 and acceptance criterion 8 are the reason this loop is written by hand instead of
+ * reading the file into a `ByteArray`: with the fixtures at 4 KB that shortcut passes, and with a
+ * real 1 GB video it is an `OutOfMemoryError`.
+ *
+ * Copying non-`moov` boxes verbatim rather than decoding and re-encoding them also means their header
+ * form survives untouched, including the 64-bit `largesize` a large `mdat` uses.
+ *
+ * ## What it does not do
+ *
+ * A file with no `moov` is copied byte for byte. That is correct rather than a shortcut: an
+ * `mdat`-only file, or a fragmented one whose metadata lives in `moof`, has nothing this pass knows
+ * how to clean, and inventing a policy for it here would be guessing. Fragmented MP4 is `ISO-1.6`,
+ * HEIC is `ISO-1.7`, and a `moov` whose size cannot be padded is refused by [IsoBmffMoovPadder]
+ * rather than worked around.
+ *
+ * ## Failures
+ *
+ * Every rejection is an [IsoBmffParseException]: a truncated header, a payload the file does not
+ * actually contain, or whatever the sanitizer and the padder refuse. Mapping those onto a
+ * user-facing error is the use case's job, never this layer's.
+ */
+object IsoBmffFileSanitizer {
+    /** The one box rewritten; every other box is copied through. */
+    private const val TYPE_MOOV = "moov"
+
+    /** Where the four type bytes sit inside a header. */
+    private const val TYPE_FIELD_OFFSET = 4
+
+    /** The window every verbatim copy runs through. */
+    private const val COPY_CHUNK_BYTES = 64 * 1024
+
+    /** Bytes an 8-byte `largesize` occupies after the fixed header. */
+    private const val LARGESIZE_BYTES = 8
+
+    /** A byte count that means "until the source is spent", matching the tree reader's own convention. */
+    private const val UNBOUNDED = Long.MAX_VALUE
+
+    /**
+     * Reads one MP4 from [source] and writes the sanitized one to [sink].
+     *
+     * [sink] receives bytes as they are produced, so a file that fails halfway leaves a partial file
+     * behind. Write to a temporary file and move it into place only on success.
+     *
+     * @throws IsoBmffParseException if a top-level header or payload is truncated, or if `moov`
+     *   cannot be sanitized and padded.
+     */
+    fun sanitize(
+        source: BufferedSource,
+        sink: BufferedSink,
+    ) {
+        while (!source.exhausted()) {
+            val box = peekShape(source)
+            when {
+                // A `size == 0` box at the top level runs to the end of the file, so it consumes the
+                // rest of the stream and there is nothing left to walk.
+                box.declaredSize == IsoBmffHeader.SIZE_TO_END -> {
+                    copyPayload(source, sink, UNBOUNDED)
+                    return
+                }
+
+                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
+
+                else -> copyPayload(source, sink, box.declaredSize)
+            }
+        }
+    }
+
+    /**
+     * Runs the two `moov` passes in the order that matters: sanitize first, because only a sanitized
+     * `moov` is short, and pad against the original, because the original's length is the only thing
+     * worth preserving.
+     */
+    private fun sanitizedMoov(moov: IsoBmffBox): IsoBmffBox = IsoBmffMoovPadder.pad(moov, IsoBmffMoovSanitizer.sanitize(moov))
+
+    /** What the next top-level box says about itself, read without consuming anything. */
+    private fun peekShape(source: BufferedSource): Shape {
+        val peek = source.peek()
+        return try {
+            peek.request(IsoBmffBox.HEADER_SIZE.toLong())
+            val head = peek.readByteArray(IsoBmffBox.HEADER_SIZE.toLong())
+            val type = head.copyOfRange(TYPE_FIELD_OFFSET, IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
+            val declared = head.copyOfRange(0, TYPE_FIELD_OFFSET).toBigEndianLong()
+            if (declared != IsoBmffHeader.LARGESIZE_MARKER) {
+                Shape(declared, type)
+            } else {
+                // `size == 1` defers the real length to a 64-bit `largesize` eight bytes further on.
+                peek.request((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
+                val wide = peek.readByteArray((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
+                Shape(wide.copyOfRange(IsoBmffBox.HEADER_SIZE, IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toBigEndianLong(), type)
+            }
+        } catch (_: EOFException) {
+            throw IsoBmffParseException(
+                "Truncated box: fewer than ${IsoBmffBox.HEADER_SIZE} bytes are left to hold a header",
+            )
+        }
+    }
+
+    /**
+     * Copies exactly [byteCount] bytes from [source] to [sink] through a fixed-size buffer, or until
+     * the source is spent when [byteCount] is [UNBOUNDED].
+     */
+    private fun copyPayload(
+        source: BufferedSource,
+        sink: BufferedSink,
+        byteCount: Long,
+    ) {
+        val chunk = ByteArray(COPY_CHUNK_BYTES)
+        var remaining = byteCount
+        while (remaining > 0L) {
+            val wanted =
+                if (remaining == UNBOUNDED) {
+                    COPY_CHUNK_BYTES
+                } else {
+                    minOf(remaining, COPY_CHUNK_BYTES.toLong()).toInt()
+                }
+            val read = source.read(chunk, 0, wanted)
+            if (read == -1) {
+                if (remaining == UNBOUNDED) return
+                throw IsoBmffParseException("Truncated file: $remaining more bytes were promised but the source ended")
+            }
+            sink.write(chunk, 0, read)
+            if (remaining != UNBOUNDED) remaining -= read
+        }
+    }
+
+    private data class Shape(
+        val declaredSize: Long,
+        val type: String,
+    )
+}

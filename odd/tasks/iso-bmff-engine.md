@@ -99,7 +99,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.3` | Escritor + prueba de round-trip byte-exact | ✅ **Hecho 2026-10-12 — 47/47 verde** |
 | `ISO-1.4` | `moov` sanitizer: `meta`/`udta` fuera, tiempos a cero | ✅ **Hecho 2026-10-12 — 67/67 verde** |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | ✅ **Hecho 2026-10-12 — 80/80 verde** |
-| `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | `ISO-1.5` |
+| `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | ✅ **Hecho 2026-10-12 — 90/90 verde** |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
 | `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
 | `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` |
@@ -372,13 +372,47 @@ Los tests comprueban además que el fixture **sin sanear** todavía contiene las
 | 2 | Por eso nace `ISO-1.5b`. Ensamblar el archivo es lo que convierte "el parser acierta" en "la herramienta funciona", y es lo que falta antes de poder afirmar nada sobre reproducción. |
 | 3 | La rama que rechaza `moov` con `largesize` **no tiene test**: el caso es inalcanzable en la práctica, y el rechazo existe para no emitir una cabecera que no sobreviviría el round trip. |
 
+### Work unit 1 — 2026-10-12 · `ISO-1.5b` completada — PRIMER ARCHIVO LIMPIO PRODUCIDO
+
+**RED:** `compileTestKotlin FAILED` · `Unresolved reference 'IsoBmffFileSanitizer'`. Después dos errores míos: `peek.request` y `peek.readByteArray` de okio toman `Long` y no `Int`, y un `skip()` mal encadenado en el test que devolvía `Long` en lugar del source.
+
+**GREEN:** **90/90 `PASSED`** — las 80 previas siguen verdes, 10 nuevas.
+
+**Qué hace:** recorre las cajas de nivel superior y copia **todo verbatim** salvo `moov`, que se sanea y se rellena. Copiar verbatim en vez de decodificar y reemitir preserva también la forma de la cabecera, incluido el `largesize` de 64 bits que usa un `mdat` grande.
+
+**`mdat` se copia en bloques de 64 KiB, nunca materializado.** Con fixtures de 4 KB el atajo de leer el archivo entero pasaría sin quejarse; con un vídeo de 1 GB sería un `OutOfMemoryError`. Hay un test con un `mdat` de 200 KB para que la copia tenga que dar varias vueltas al búfer.
+
+**El invariante, probado en los DOS órdenes.** `moov` antes de `mdat` y `mdat` antes de `moov` dan el mismo resultado, porque el relleno devuelve a `moov` su longitud exacta. Hay un test dedicado al caso `moov`-primero: es el que importa, porque sin relleno ese orden corrompería silenciosamente.
+
+**Verificación end-to-end con herramientas externas — el primer archivo limpio de verdad.** Se generaron los tres MP4 saneados y se juzgaron con `ffprobe`, `ffmpeg` y `exiftool`, que están instalados en la máquina:
+
+| Comprobación | Resultado |
+|---|---|
+| `ffprobe` sobre el saneado | `h264`, 160×120, `nb_frames=5`, `duration=1.000000` — idéntico al original |
+| `ffmpeg -f null -` (decodifica todo) | **exit 0, cero errores** en los tres |
+| **md5 de los frames decodificados** | `d9d4abaf…` en original **y** en saneado, en los tres → **el medio no cambió ni un bit** |
+| `exiftool -Make -Model` | original `MetaExorcist / FixtureCam X1` → **saneado vacío** |
+| clave iTunes `©xyz` (`0xA9 78 79 7A`) | original **2 apariciones** → **saneado 0** |
+| Tamaño del archivo | idéntico byte a byte: 4 070 / 4 602 / 4 029 |
+
+**⚠️ LIMITACIÓN QUE DEBE QUEDAR ESCRITA: el GPS dentro de un SEI de `mdat` SOBREVIVE a esta herramienta.** En `sei-h264-gps.mp4` la cadena `GPGGA` aparece **1 vez en el original y 1 vez en el saneado**. No es un fallo del ensamblador: `mdat` se copia verbatim *a propósito*, porque tocar el medio es justo lo que esta herramienta no debe hacer. Pero significa que hoy la herramienta **no borra el GPS de un MP4 que lo lleva dentro de un NAL SEI**, y eso es un agujero real del producto, no una nota al pie. Se cierra con `ISO-1.9` (cirugía SEI + recálculo de `stsz`/`stz2`), que es por eso el siguiente paso y no `ISO-1.6`.
+
+**Límites y riesgos:**
+
+| # | Observación |
+|---|---|
+| 1 | `sink` recibe bytes según se producen: un fallo a mitad deja un archivo parcial. El KDoc dice que hay que escribir a temporal y mover. No hay aún una API de archivo con semántica atómica. |
+| 2 | Un archivo sin `moov` se copia byte a byte. Es correcto y no un atajo: un MP4 solo-`mdat` no tiene nada que limpiar aquí. Pero significa que un fMP4, cuyo metadata vive en `moof`, pasa intacto. |
+| 3 | La rama de `largesize` en `peekShape` no tiene test: ningún fixture usa `size == 1`. Existe para que un `mdat` grande con cabecera de 64 bits se copie correctamente en vez de truncarse. |
+
 ## Próximo paso
 
 1. **Owner instala** el Android SDK (comandos en el bloque de arriba). Es lo único de `ISO-0.2` que sigue abierto; JDK 21 y Gradle ya operan y `:data-iso` corre tests sin SDK.
 2. `ISO-1.3` — completada 2026-10-12: 47/47 verde, verificación `V3` probada por fin contra los tres MP4 generados, no solo contra exiftool y ffprobe.
 3. `ISO-1.4` — completada 2026-10-12: `meta`/`udta` fuera a cualquier profundidad y tiempos de `mvhd`/`tkhd`/`mdhd` en cero, 67/67 verde. Layout de version 0 verificado contra archivo real; el de version 1 sigue siendo supuesto.
 4. `ISO-1.5` — completada 2026-10-12: `moov` rellenado con una caja `free` hasta recuperar su longitud original, 80/80 verde. `stco` verificado byte a byte idéntico sobre el fixture real.
-5. `ISO-1.5b` — **siguiente, y bloquea todo lo demás.** Ensamblar el archivo de salida: recorrer las cajas de nivel superior, copiar `ftyp`/`free`/`mdat` **sin materializar `mdat`** y escribir el `moov` saneado y rellenado. Hasta que exista esto no hay un solo MP4 limpio producido por la herramienta, y los criterios 4, 5 y 6 solo están probados a nivel de caja. Solo después de eso tiene sentido `ISO-1.6` (fMP4), que es el mismo motor sobre `moof`/`traf`.
+5. `ISO-1.5b` — completada 2026-10-12: **primer MP4 limpio producido por la herramienta**, 90/90 verde. Verificado con `ffmpeg`, `ffprobe` y `exiftool`: decodifica con exit 0, los frames decodificados son **bit a bit idénticos** al original, `Make`/`Model` desaparecen y la clave `©xyz` pasa de 2 apariciones a 0.
+6. `ISO-1.9` — **siguiente, por agujero de producto y no por orden de lista.** El GPS que viaja dentro de un NAL SEI en `mdat` **sobrevive hoy** a la herramienta (la cadena `GPGGA` sigue 1 vez en el archivo saneado). Es lo único que separa "borra metadatos" de "borra metadatos, incluidos los escondidos en el medio". Requiere cirugía SEI en `mdat` con recálculo de `stsz`/`stz2`, y es la verificación `V2`: si el supuesto A.2 falla, cae la Fase 3 entera. Después de eso, `ISO-1.6` (fMP4: `moof`/`traf`/`mfra`), que es el mismo motor sobre más tipos de caja.
 
 ## Justificación de cambios aceptados
 
