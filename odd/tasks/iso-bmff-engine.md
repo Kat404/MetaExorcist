@@ -12,7 +12,7 @@ Construir el motor ISO-BMFF en Kotlin puro que reescribe contenedores MP4/MOV/HE
 
 ## Problema
 
-Una app que borra metadatos de vídeo no puede hacerlo con un parser de cajas si la información viaja dentro de `mdat`. Si la única forma de limpiarla es re-encodificar, el producto es inservible: un archivo de 1 GB tardaría horas y perdería calidad. `init.md` resolvía esto con un binario FFmpeg vía NDK,路线 que la investigación descartó por licencias LGPL-2.1 §6 y complejidad de build.
+Una app que borra metadatos de vídeo no puede hacerlo con un parser de cajas si la información viaja dentro de `mdat`. Si la única forma de limpiarla es re-encodificar, el producto es inservible: un archivo de 1 GB tardaría horas y perdería calidad. `init.md` resolvía esto con un binario FFmpeg vía NDK, ruta que la investigación descartó por licencias LGPL-2.1 §6 y complejidad de build.
 
 ## Por qué
 

@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Acceptance matrix for MetaExorcist: which criterion is actually PROVEN, and which is not.
+
+Every row names the command that proves it, and the recipe RUNS those that can be run. A criterion
+with no working proof is printed `NO PROBADO` with the reason, never silently dropped and never
+assumed green. An acceptance list that cannot say "not proven" is a wish list.
+
+Byte-level checks read `build/qa`, which `just qa-files` populates with both sides of every fixture.
+"""
+
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+# QA_DIR lo exporta el justfile como ruta ABSOLUTA (justfile_directory() / "build" / "qa"), y las
+# recetas la prefieren así porque Gradle corre los tests con el directorio del MÓDULO como cwd, donde
+# un `build/qa` relativo acaba en data-iso/build/qa. Sin QA_DIR —una corrida a mano, por ejemplo— el
+# relativo sigue siendo correcto desde la raíz del repo, que es donde vive este script.
+QA = Path(os.environ.get("QA_DIR") or "build/qa")
+CONTAINERS = {"moov", "trak", "mdia", "minf", "stbl", "dinf", "udta", "edts", "mvex"}
+
+
+def boxes(buf, off, end):
+    while off + 8 <= end:
+        size = int.from_bytes(buf[off : off + 4], "big")
+        typ = buf[off + 4 : off + 8].decode("latin1")
+        header = 8
+        if size == 1:
+            size = int.from_bytes(buf[off + 8 : off + 16], "big")
+            header = 16
+        elif size == 0:
+            size = end - off
+        yield off, size, typ, header
+        off += size
+
+
+def deep(buf, off, end, wanted):
+    """Every occurrence of `wanted` at any depth, as (offset, size) inside buf."""
+    found = []
+    stack = [(off, end)]
+    while stack:
+        start, stop = stack.pop()
+        for o, size, typ, header in boxes(buf, start, stop):
+            if typ == wanted:
+                found.append((o, size))
+            if typ in CONTAINERS:
+                stack.append((o + header, o + size))
+    return found
+
+
+def criterion_4_moov_never_grows():
+    """The resulting moov must never be larger than the original one."""
+    for orig in sorted(QA.glob("orig-*.mp4")):
+        clean = orig.with_name(orig.name.replace("orig-", "clean-"))
+        if not clean.exists():
+            continue
+        before = deep(orig.read_bytes(), 0, orig.stat().st_size, "moov")
+        after = deep(clean.read_bytes(), 0, clean.stat().st_size, "moov")
+        if not before or not after:
+            return False, "no moov found"
+        if after[0][1] > before[0][1]:
+            return False, f"{clean.name}: moov grew {before[0][1]} -> {after[0][1]}"
+    return True, "moov never grew"
+
+
+def criterion_5_chunk_offsets_identical():
+    """stco / co64 must be byte-identical between the original and the sanitized file."""
+    checked = 0
+    for orig in sorted(QA.glob("orig-*.mp4")):
+        clean = orig.with_name(orig.name.replace("orig-", "clean-"))
+        if not clean.exists():
+            continue
+        a, b = orig.read_bytes(), clean.read_bytes()
+        for tag in (b"stco", b"co64"):
+            for off, size in deep(a, 0, len(a), tag.decode()):
+                if a[off : off + size] != b[off : off + size]:
+                    return False, f"{clean.name}: {tag.decode()} changed"
+                checked += 1
+    if not checked:
+        return False, "no stco/co64 found in any fixture"
+    return True, f"{checked} chunk offset tables byte-identical"
+
+
+def criterion_6_mdat_copied_verbatim():
+    """A mdat carrying no SEI must be copied byte for byte; a hash proves it."""
+    for orig in sorted(QA.glob("orig-*.mp4")):
+        clean = orig.with_name(orig.name.replace("orig-", "clean-"))
+        if not clean.exists():
+            continue
+        a, b = orig.read_bytes(), clean.read_bytes()
+        for off, size in deep(a, 0, len(a), "mdat"):
+            if b"GPGGA" in a[off : off + size]:
+                continue  # the SEI fixture carries GPS inside mdat on purpose; see criterion 3
+            if a[off : off + size] != b[off : off + size]:
+                return False, f"{clean.name}: mdat differs"
+    return True, "every SEI-free mdat is byte-identical"
+
+
+def criterion_1_byte_exact_roundtrip():
+    """The writer must reproduce the reader's bytes; the box suites are that proof."""
+    proc = subprocess.run(
+        [
+            "./gradlew",
+            ":data-iso:test",
+            "--rerun-tasks",
+            "--console=plain",
+            "--tests",
+            "com.metaexorcist.data.iso.IsoBmffBoxTest",
+            "--tests",
+            "com.metaexorcist.data.iso.IsoBmffBoxSequenceTest",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    failed = "FAILED" in proc.stdout
+    passed = proc.stdout.count("PASSED")
+    return (not failed and passed > 0), f"{passed} round-trip tests passed"
+
+
+MATRIX = [
+    (
+        "1",
+        "byte-exact round-trip de caja ISO-BMFF",
+        "V3",
+        criterion_1_byte_exact_roundtrip,
+    ),
+    ("2", "el archivo de salida no contiene GPS en crudo", "V1", None),
+    ("3", "el MP4 resultante se reproduce y stsz es coherente", "V2", None),
+    (
+        "4",
+        "el moov resultante nunca es más grande que el original",
+        "-",
+        criterion_4_moov_never_grows,
+    ),
+    (
+        "5",
+        "stco/co64 bit-idénticos al original",
+        "-",
+        criterion_5_chunk_offsets_identical,
+    ),
+    (
+        "6",
+        "un mdat sin SEI se copia byte a byte",
+        "-",
+        criterion_6_mdat_copied_verbatim,
+    ),
+    ("7", "fuentes no seekable dan resultado idéntico al camino seekable", "-", None),
+    ("8", "cero OutOfMemoryError con un archivo de 1 GB", "-", None),
+]
+
+REASONS = {
+    "2": "NO PROBADO — el motor de imágenes no existe; la verificación V1 además necesita ExifInterface (ISO-0.2).",
+    "3": "PARCIAL — la reproducción se prueba en `just qa-playback`; la coherencia de stsz tras cirugía SEI es ISO-1.9.",
+    "7": "NO PROBADO — es ISO-1.8 (lectura seekable + fallback no seekable).",
+    "8": "NO PROBADO — no hay fixture de 1 GB; el límite se documenta en KDoc pero no se mide.",
+}
+
+
+def main():
+    if not QA.exists() or not list(QA.glob("clean-*.mp4")):
+        print(f"✗ sin archivos en {QA} — corre `just qa-files` primero")
+        return 2
+
+    print("Criterios de aceptación — `odd/tasks/iso-bmff-engine.md` §Criterios\n")
+    failures = 0
+    unproven = 0
+    for number, text, verification, check in MATRIX:
+        if check is None:
+            unproven += 1
+            state, note = "NO PROBADO", REASONS[number]
+        else:
+            ok, note = check()
+            state = "PASS" if ok else "FAIL"
+            if not ok:
+                failures += 1
+        tag = f"({verification})" if verification != "-" else ""
+        print(f"  {state:<11} criterio {number} {tag}")
+        print(f"              {text}")
+        print(f"              → {note}")
+
+    print(
+        f"\n  {len(MATRIX) - unproven - failures} PASS · {failures} FAIL · {unproven} NO PROBADO"
+    )
+    if failures:
+        print(
+            "  Un criterio FAIL es un defecto. Uno NO PROBADO es una deuda, y está escrita."
+        )
+        return 1
+    print("  Ningún FAIL. Los NO PROBADO son deuda declarada, no verde disfrazado.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

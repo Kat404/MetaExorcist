@@ -1,0 +1,158 @@
+# QA y CI — cerrar la cobertura de código, funcionalidad y propósito
+
+> Rama `feat/iso-bmff-engine`. Este documento es un **work unit independiente** del feature
+> `iso-bmff-engine.md`: no toca el motor ISO-BMFF, toca cómo se demuestra que el motor está bien.
+
+## Objetivo
+
+Que `just qa` responda las tres preguntas que este producto tiene que poder responder, y que ese gate
+corra **fuera de la máquina del owner**. Hoy el gate depende de ffmpeg, exiftool y mat2 instalados en
+el host, así que solo una persona en una máquina puede ejecutarlo.
+
+## Problema
+
+El QA actual cubre bien **el MP4** y casi nada más:
+
+1. **No hay lint.** El documento de features lleva `ktlintCheck detekt` como check aplicable desde
+   ISO-0.2 y **ninguno de los dos existe en el build**. Hay 11 archivos `.kt` y nada comprueba estilo
+   ni detects smell. `.editorconfig` ya trae reglas de ktlint que nunca se ejecutaron.
+2. **No hay cobertura medida.** 96 tests, pero nadie sabe qué fraction del motor cubren.
+3. **La mitad del producto no tiene QA.** Las verificaciones `V1` (fuga IFD1 en JPEG) y parte de `V2`
+   no tienen ni una receta. `qa-*` solo juzga MP4.
+4. **La puerta diferencial se puede desincronizar en silencio.** La allowlist `STRUCTURAL` de
+   `qa-oracle` está calibrada contra los nombres de campo que mat2 reporta hoy. Si mat2 los renombra,
+   la puerta empieza a filtrar residuo o a bloquear de más sin avisar.
+5. **No hay CI.** `Containerfile.ci` no existe, así que el gate no es reproducible.
+
+## Specs
+
+- **S1** · `:data-iso` compila y corre tests **sin Android SDK**, y eso se puede demostrar en una
+  imagen limpia.
+- **S2** · `just lint` ejecuta ktlint y detekt sobre el módulo y **sale con código distinto de cero**
+  ante un incumplimiento. Un linter configurado para pasar siempre no vale como linter.
+- **S3** · `just coverage` produce un informe de cobertura ejecutable de `:data-iso`.
+- **S4** · `just qa-acceptance` mapea **cada** criterio de aceptación de `iso-bmff-engine.md` y **cada**
+  verificación `V1`/`V2`/`V3` al comando que lo demuestra, y reporta `PASS`, `FAIL` o `NO PROBADO` sin
+  inventarse un verde. Un criterio sin comando que lo respalde se declara `NO PROBADO`, no se omite.
+- **S5** · `just qa-oracle-fields` falla si mat2 expone un campo que la allowlist no clasifica, para
+  que la deriva de nombres sea visible en vez de deducirse.
+- **S6** · `just qa-image` mide el estado de la mitad JPEG del producto y reporta el hueco sin fallar,
+  con el mismo criterio que `qa-sei`.
+- **S7** · `Containerfile.ci` construye una imagen con JDK 21 y las tres herramientas de QA, y
+  `just ci` corre el gate completo dentro con el repo bind-mounted.
+- **S8** · El gate corre **sin red**, aparte de la resolución de dependencias de Gradle que ocurre en
+  la construcción de la imagen.
+- **S9** · RDD (receipt-driven development) queda **desactivado**. Ninguna receta ni documento lo
+  vuelve a invocar como gate.
+
+## Fuera de alcance (explícitamente)
+
+- Escribir el motor de imágenes. `qa-image` es un **medidor de hueco**, no un QA de algo que existe.
+- `ISO-1.9` (cirugía SEI), que es la única forma de cerrar el hueco que `qa-sei` reporta.
+- `ISO-0.2`, la instalación del SDK de Android: sigue siendo una decisión del owner.
+- Cambiar `:data-iso/build.gradle.kts` más allá de añadir lint y cobertura. **Amplía** la superficie
+  de edición autorizada de `iso-bmff-engine.md`, que hasta hoy excluía ese archivo.
+
+## Superficie de edición autorizada
+
+```
+odd/tasks/qa-and-ci.md
+Containerfile.ci
+justfile
+AGENTS.md
+tools/**
+data-iso/build.gradle.kts      ← ampliación explícita, ver "Fuera de alcance"
+gradle/libs.versions.toml
+gradle/wrapper/gradle-wrapper.properties   (solo si el CI lo necesita)
+```
+
+Nada fuera de esta lista. En particular **no** se toca código del motor: si un linter falla, se arregla
+el código del motor, y eso se registra como work unit aparte con su evidencia RED/GREEN.
+
+## Criterios de aceptación
+
+1. `just lint` pasa sobre el árbol actual, y se demuestra que **falla** ante un incumplimiento.
+2. `just coverage` emite informe sin error.
+3. `just qa-acceptance` lista los 8 criterios y las 3 verificaciones, y marca `NO PROBADO` al menos a
+   `V1` mientras el motor de imágenes no exista.
+4. `just qa-oracle-fields` pasa hoy y falla si se añade un campo no clasificado.
+5. `Containerfile.ci` construye y `just ci` corre el gate dentro del contenedor.
+6. Ninguna receta invoca RDD: `just --list` no contiene ninguna que arranque una revisión nativa.
+
+## Checks aplicables
+
+```bash
+just doctor          # toolchain
+just lint            # ktlint + detekt
+just coverage        # jacoco
+just qa              # suite + framemd5 + oráculo + build
+just qa-acceptance   # matriz de criterios
+just qa-oracle-fields
+just ci              # todo lo anterior dentro del contenedor
+```
+
+## Progreso
+
+### Work unit 1 — 2026-10-12 · CI en Alpine + cinco capas de QA
+
+**Resultado por spec:**
+
+| Spec | Estado | Evidencia |
+|---|---|---|
+| S1 | ✅ | `just ci` compila y corre `:data-iso` en Alpine sin SDK Android: `BUILD SUCCESSFUL` |
+| S2 | 🔴 **NO CUMPLIDA** | ver abajo |
+| S3 | ✅ | `just coverage` → **88% instrucciones, 82% ramas** sobre 207/1827 y 34/199 |
+| S4 | ✅ | `just qa-acceptance` → **4 PASS · 0 FAIL · 4 NO PROBADO** |
+| S5 | ✅ | `just qa-oracle-fields` → inventario clasificado en los 3 fixtures |
+| S6 | ✅ | `just qa-image` → 13 y 7 campos GPS presentes en los fixtures de V1 |
+| S7 | ✅ | `Containerfile.ci` construye; `just ci` → `✓ gate completo en contenedor`, exit 0 |
+| S8 | ✅ | el gate corre sin red; solo el build de la imagen la necesita |
+| S9 | ✅ | `gentle-ai review mode disable` global; `review-status` eliminada del justfile |
+
+**S2 no cumplida, y no se maquilla.** ktlint no pudo descargar `kotlin-compiler-embeddable` (60 MB)
+dentro de una ventana de 8m30s. detekt sí descargó, pero deriva `--jvm-target` del JDK que corre
+Gradle —aquí el 27, un valor que rechaza— y el override a nivel de tarea no sobrevive a la
+configuración del plugin de Kotlin bajo Gradle 9. Ambos están declarados en el catálogo de versiones y
+**no aplicados**, con el motivo escrito en `data-iso/build.gradle.kts`. `just lint` no finge que pasó:
+explica por qué no corrió y a dónde correrlo. La imagen de CI fija **JDK 21**, que detekt sí acepta,
+así que el lint tiene su sitio natural allí; queda pendiente cablearlo y probarlo dentro.
+
+**Veredicto sobre Alpine: viable.** musl noPreheat — Gradle y el compilador de Kotlin son JVM y
+funcionaron sin ajustes. Los tres fueron reales, no hipotéticos:
+
+1. `pip install mat2` a pelo pide compilar cairo. La salida es usar los paquetes del sistema: Alpine
+   trae casi toda la pila de PyGobject (`py3-gobject3`, `py3-cairo`, `py3-mutagen`, …) y mat2 entra
+   con `--no-deps`. Faltaban tres typelibs: `gdk-pixbuf`, `librsvg`, `poppler-glib`.
+2. Alpine empaqueta **`just` 1.26**, que no conoce `[group]` ni `[doc]` y hace fallar el justfile
+   entero con `Unknown attribute 'group'`. La imagen instala la release oficial pineada 1.58.0, la
+   misma que el host.
+3. `SHELL bash` declararlo **antes** del RUN que instala bash rompe ese RUN. Va después.
+
+**Un hallazgo que no se previó y que casi cuesta un disgusto:** los bytes de un fixture son función
+del toolchain que lo generó. La imagen trae ffmpeg 6.1.1 y exiftool 12.80; el host, 9.0.2 y 13.55. La
+primera corrida del gate regeneró los fixtures dentro del contenedor y, con el repo bind-mounted,
+**sobrescribió los del host**: `©xyz` y el payload SEI desaparecieron y la autoverificación del script
+falló. Restaurados con las herramientas del host. `ci-gate` ahora solo genera si faltan, y avisa de
+por qué. El propio script, autoverificándose, fue lo que lo cazó — que es exactamente para lo que
+existe.
+
+**Una trampa de `just` que costó dos corridas:** un backtick dentro de un `echo` de una receta
+**interpola, es decir ejecuta la receta**. Un mensaje de documentación que decía `` `just clean` ``
+ejecutaba `clean` de verdad y borraba `build/qa` mientras anunciaba que no lo haría. Corregido en las
+cuatro apariciones y documentado en `AGENTS.md`.
+
+**Deuda que queda declarada, no escondida:**
+
+| # | Deuda |
+|---|---|
+| 1 | **S2 sin cumplir.** No hay lint ejecutable en el host. La imagen tiene JDK 21 y debería aceptar detekt; falta probarlo y cablearlo al gate. |
+| 2 | Criterios 2, 3, 7 y 8 `NO PROBADO`: el motor de imágenes no existe, la coherencia de `stsz` es ISO-1.9, seekable es ISO-1.8 y no hay fixture de 1 GB. |
+| 3 | La imagen pesa 1.02 GB por el JDK completo, ffmpeg y la pila de PyGobject. Aceptable para una imagen de QA, caro si alguien la cachea en un registry. |
+| 4 | `qa-oracle` depende de `qa-files`, que siempre regenera: no puede detectar una regresión en un artefacto commiteado. Hoy no hay ninguno. |
+| 5 | La allowlist `STRUCTURAL` sigue calibrada contra los nombres que mat2 reporta hoy. `qa-oracle-fields` hace la deriva visible, pero no la evita. |
+
+## Próximo paso
+
+`ISO-1.9` (cirugía SEI) sigue siendo la deuda de producto que más pesa: es la que separa "borra
+metadatos" de "borra metadatos incluidos los escondidos en el medio", y el criterio 3 de la matriz
+pasa de `NO PROBADO` a `PARCIAL` cuando exista.

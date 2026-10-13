@@ -1,0 +1,523 @@
+# MetaExorcist — Metadata Anonymisation Toolkit (Android, FOSS, zero permissions)
+# Kotlin/JVM ISO-BMFF engine in :data-iso, plus the Android app that will consume it.
+# Run `just` (or `just help`) to list recipes.
+
+# `-eu -o pipefail` matters more than usual here: several recipes pipe ffmpeg,
+# ffprobe and `rg` into `head`, and without pipefail the SIGPIPE from `head`
+# looks like success while the upstream tool died mid-check.
+set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+
+# Absolute on purpose. Gradle runs tests with the MODULE directory as the working
+# directory, so a relative path here would land in data-iso/build/qa while the
+# recipes that read it looked in the repo root. The two never met, and an empty
+# directory was then reported by the QA layers as if it were a verdict.
+export QA_DIR := justfile_directory() / "build" / "qa"
+
+# Fixtures are gitignored (`.gitignore` line 43) and regenerable, but they are
+# also the ONLY input the test suite has. Losing them turns every test red for a
+# reason that has nothing to do with the code.
+export FIXTURES := "data-iso/src/test/resources/generated"
+
+# Show all available recipes
+default:
+    @just --list --unsorted
+
+# ===== Estado =====
+
+# Show where the ODD feature record says the project stands
+[group('estado')]
+[doc('Print the checklist and the next step from the ODD feature record.')]
+odd:
+    @echo "── Checklist ──"
+    @rg '^\| `ISO-' odd/tasks/*.md
+    @echo ""
+    @echo "── Próximo paso ──"
+    @awk '/^## Próximo paso/{f=1;next} /^## /{f=0} f' odd/tasks/*.md
+
+# Codegraph index state. Read before trusting any symbol lookup
+[group('estado')]
+[doc('Show Codegraph index state. Re-read the re-index warning if it names an older engine.')]
+codegraph:
+    @codegraph status 2>&1 | head -20
+
+# ===== Entorno =====
+
+# Verify the toolchain this project's QA depends on, and say what is missing
+#
+# The dependencies are not decorative. exiftool is not on PATH on this machine
+# (it lives at /usr/bin/vendor_perl/exiftool), and `mat2 --check-dependencies`
+# reports its optional Exiftool and Ffmpeg backends. A QA layer whose oracle is
+# silently missing still answers — it just answers about much less than it looks
+# like it does, which is worse than not answering at all.
+[group('entorno')]
+[doc('Verify the toolchain and every external QA oracle. Exits non-zero on a missing hard dependency.')]
+doctor:
+    @fail=0; \
+    ok() { printf '  ✓ %-10s %s\n' "$1" "$2"; }; \
+    missing() { printf '  ✗ %-10s FALTA — %s\n' "$1" "$2"; fail=1; }; \
+    echo "── JDK y Gradle ──"; \
+    if command -v java >/dev/null; then ok java "$(java -version 2>&1 | head -1)"; else missing java "instala jdk21-openjdk"; fi; \
+    if [ -x ./gradlew ]; then ok gradlew "wrapper presente"; else missing gradlew "falta ./gradlew"; fi; \
+    echo "── Generadores y oráculos ──"; \
+    if command -v ffmpeg >/dev/null; then ok ffmpeg "$(ffmpeg -version 2>&1 | head -1)"; else missing ffmpeg "lo necesitan generate-fixtures.sh y qa-playback"; fi; \
+    if command -v ffprobe >/dev/null; then ok ffprobe "presente"; else missing ffprobe "lo necesita qa-playback"; fi; \
+    if [ -x /usr/bin/vendor_perl/exiftool ]; then ok exiftool "$(/usr/bin/vendor_perl/exiftool -ver) (ruta de vendor, NO en PATH)"; \
+    elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
+    else missing exiftool "NO está en PATH en esta máquina; está en /usr/bin/vendor_perl/exiftool"; fi; \
+    if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "lo necesita qa-oracle; sin él no hay oráculo diferencial"; fi; \
+    echo "── Android SDK (bloqueo conocido, no es un fallo de esta caja) ──"; \
+    if [ -n "${ANDROID_HOME:-}" ] || [ -d "$HOME/Android/Sdk" ]; then ok sdk "presente"; \
+    else echo "  · sdk        AUSENTE — bloquea ExifInterface, la verificación V1 y todo :app"; fi; \
+    echo ""; \
+    if [ $fail -ne 0 ]; then echo "QA degradado: falta toolchain dura."; exit 1; fi; \
+    echo "Toolchain completo. El SDK ausente no impide el QA del motor :data-iso."
+
+# Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
+#
+# The script verifies every fixture it builds and exits non-zero if one does not
+# add up, so a green run is evidence and not just an exit code. Two consecutive
+# runs produce byte-identical files, which is what makes a fixture usable as an
+# oracle at all. It costs real time (ffmpeg + exiftool), which is why it is NOT
+# made a dependency of `test`.
+[group('entorno')]
+[doc('Generate the synthetic fixtures. Deterministic and self-verifying. Costs real time.')]
+fixtures:
+    @./tools/generate-fixtures.sh
+
+# Assert the fixtures are present, without regenerating them
+#
+# Separate from `fixtures` on purpose: making every `just test` pay for ffmpeg
+# would train the reader to avoid testing. This gate is a second tall, so a
+# missing fixture fails with "run `just fixtures`" instead of a parse error from
+# deep inside JUnit.
+[group('entorno')]
+[doc('Fail loudly when the generated fixtures are missing. Fast; a dependency of `test`.')]
+fixtures-check:
+    @if [ ! -d "$FIXTURES" ] || [ -z "$(ls -A $FIXTURES 2>/dev/null)" ]; then \
+      echo "✗ fixtures ausentes — corre 'just fixtures'"; exit 1; \
+    fi; \
+    printf '  ✓ %s fixtures presentes\n' "$(ls $FIXTURES | wc -l)"
+
+# ===== Build & Check =====
+
+# Assemble and test :data-iso
+[group('check')]
+[doc('Assemble and test :data-iso.')]
+build:
+    @./gradlew :data-iso:build
+
+# Every Gradle check in the module
+[group('check')]
+[doc('Every Gradle check in :data-iso.')]
+check:
+    @./gradlew :data-iso:check
+
+# Clean build artifacts
+#
+# Deliberately NOT the fixtures: they are regenerable but they are also the test
+# suite's only input, and wiping them here would make `just clean` break
+# `just test` for a reason that has nothing to do with the build. That is what
+# `clean-fixtures` is for, and keeping them apart is the whole point.
+[group('check')]
+[doc('Delete build artifacts. Leaves the fixtures alone.')]
+clean:
+    @rm -rf build .gradle data-iso/build
+    @echo "✓ artefactos fuera · fixtures intactas"
+
+# Remove the generated fixtures — the suite goes red until `just fixtures`
+[group('check')]
+[doc('Delete the generated fixtures. `just test` fails afterwards until `just fixtures` regenera them.')]
+clean-fixtures:
+    @echo "⚠  borrando fixtures generadas..."
+    @rm -rf $FIXTURES
+    @echo "  'just test' now fails loudly until 'just fixtures' regenera them."
+
+# ===== Tests =====
+
+# The JVM test suite for :data-iso
+#
+# This module is pure Kotlin/JVM by design (decision D3b), so the suite runs with
+# no Android SDK at all. That is what kept the entire ISO-BMFF engine testable
+# while the SDK was unavailable, and it is why a red suite here means the parser
+# is wrong, not that the machine is missing something.
+[group('test')]
+[doc('Run the :data-iso JVM suite. Needs the fixtures; no Android SDK required.')]
+test: fixtures-check
+    @./gradlew :data-iso:test --console=plain
+
+# Re-run the suite with no cached result
+#
+# Gradle reports UP-TO-DATE for a test task whose inputs did not change, and in
+# the log that is indistinguishable from "the tests ran and passed". Every QA
+# layer below re-runs, so a stale green can never be read as a fresh one.
+[group('test')]
+[doc('Re-run the :data-iso suite with --rerun-tasks, so no cached result can be reported as evidence.')]
+test-fresh: fixtures-check
+    @./gradlew :data-iso:test --rerun-tasks --console=plain
+
+# One test class, fresh
+[group('test')]
+[doc('One test class, re-run. Usage: just test-one IsoBmffMoovSanitizerTest')]
+test-one class: fixtures-check
+    @./gradlew :data-iso:test --rerun-tasks --console=plain --tests "com.metaexorcist.data.iso.{{class}}"
+
+# ===== QA externo =====
+
+# Produce original + sanitized copies for the external layers to judge
+#
+# The engine is a library, not a CLI: there is no `metaexorcist clean` to shell out
+# to. This copies a probe into the test source set, lets the JVM do the sanitizing,
+# and removes the probe again, so nothing test-shaped survives. The module's own
+# build file is left alone on purpose — a QA recipe has no business adding a Gradle
+# task to the module it exists to test.
+#
+# Writes BOTH sides into $QA_DIR as `orig-*` and `clean-*`, so every layer below
+# compares inside one directory instead of hunting for the original elsewhere.
+[group('qa')]
+[doc('Write orig-*/clean-* copies of every MP4 fixture into $QA_DIR for the external QA layers.')]
+qa-files: fixtures-check
+    @if [ -n "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ] \
+       && [ -z "$(find data-iso/src/main data-iso/src/test "$QA_DIR" tools/qa-probe.kt \
+                          -newer "$(ls "$QA_DIR"/clean-*.mp4 | head -1)" -print -quit 2>/dev/null)" ]; then \
+      echo "  ✓ QA al día (usa 'just clean' para forzar la regeneración)"; exit 0; \
+    fi; \
+    mkdir -p "$QA_DIR"; \
+    rm -f "$QA_DIR"/orig-*.mp4 "$QA_DIR"/clean-*.mp4; \
+    PROBE=data-iso/src/test/kotlin/com/metaexorcist/data/iso/QaProbe.kt; \
+    trap 'rm -f "$PROBE"' EXIT; \
+    cp tools/qa-probe.kt "$PROBE"; \
+    out=$(./gradlew :data-iso:test --rerun-tasks --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
+    if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
+    if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
+      echo "✗ el probe no produjo archivos en $QA_DIR — el veredicto sería vacío, no limpio"; \
+      echo "$out" | tail -12; exit 1; \
+    fi; \
+    ls -l "$QA_DIR" | awk 'NR>1 {printf "  %-28s %8s bytes\n", $9, $5}'
+
+# Do the sanitized files still decode, frame by frame?
+#
+# The strongest single signal this project has, and the one nothing else can
+# substitute for. `framemd5` is an independent implementation: if our output hashes
+# to the same per-frame digests as the original, the MEDIA did not change by one
+# bit. A round-trip test only proves our code agrees with itself; this proves the
+# file agrees with a decoder nobody here wrote.
+#
+# Answers: "did sanitizing damage the video?" — no other layer answers that.
+[group('qa')]
+[doc('Compare framemd5 of orig-* vs clean-*: the decoded media must be bit-identical.')]
+qa-playback: qa-files
+    @fail=0; \
+    for clean in $QA_DIR/clean-*.mp4; do \
+      [ -e "$clean" ] || continue; \
+      orig=${clean/clean-/orig-}; \
+      [ -e "$orig" ] || { printf '  ? %s sin original de referencia\n' "$(basename $clean)"; continue; }; \
+      a=$(ffmpeg -v error -i "$orig"  -f framemd5 - 2>/dev/null | rg -v '^#|^$' | md5sum | cut -d' ' -f1); \
+      b=$(ffmpeg -v error -i "$clean" -f framemd5 - 2>/dev/null | rg -v '^#|^$' | md5sum | cut -d' ' -f1); \
+      err=$(ffmpeg -v error -i "$clean" -f null - 2>&1 | head -1); \
+      if [ -n "$a" ] && [ "$a" = "$b" ] && [ -z "$err" ]; then \
+        printf '  ✓ %-24s frames idénticos al original (%s)\n' "$(basename $clean)" "${b:0:12}"; \
+      else \
+        printf '  ✗ %-24s %s\n' "$(basename $clean)" "${err:-los frames difieren: el medio cambió}"; fail=1; \
+      fi; \
+    done; exit $fail
+
+# Does an independent metadata reader still find anything identifying?
+#
+# exiftool is a separate implementation from ours, so what it reports is evidence
+# rather than a restatement. It lives at a vendor path, not on PATH, which is why
+# the path is spelled out instead of assumed.
+[group('qa')]
+[doc('exiftool view of every clean-* file: which identity fields are gone.')]
+qa-metadata: qa-files
+    @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
+    for clean in $QA_DIR/clean-*.mp4; do \
+      [ -e "$clean" ] || continue; \
+      printf '  ── %s\n' "$(basename $clean)"; \
+      out=$($EXIFTOOL -s -G1 -Make -Model -CreateDate -Title -Comment -GPS:all "$clean" 2>/dev/null); \
+      if [ -z "$out" ]; then echo "     (exiftool no reporta campos de identidad)"; else echo "$out" | sed 's/^/     /'; fi; \
+    done
+
+# Differential oracle: what does mat2 remove that we still keep?
+#
+# This is the layer that found the `CompressorName` defect. `mat2 -s` reads the file
+# without modifying it and lists what it considers harmful; the residue in OUR
+# output is what we still expose. A tool that cannot survive a field-by-field
+# comparison with another anonymiser has no business claiming to anonymise.
+#
+# The structural fields the format mandates (brands, timescale, track ID, frame
+# dimensions) are filtered out of the verdict: the spec requires them and they
+# identify nothing. `CompressorName` is deliberately NOT in that list — it is the
+# encoder that made the file, it is exactly what ISO-1.4b exists to remove, and
+# putting it on the allowlist would bless the defect this gate was built to catch.
+# The residue is the INTERSECTION of both field sets minus that allowlist: what the
+# original had and we still have. Computing it the other way round, as fields only
+# in ours, yields an empty set for a completely unsanitized file and passes it.
+# The gate fails loudly if mat2 lost its Exiftool backend, because then its verdict
+# covers far less than it appears to.
+#
+# Answers: "what did we miss?" — no other layer can.
+#
+# It is BLIND to one thing on purpose: GPS inside an mdat SEI NAL. mat2 does not
+# report it at all, so it cannot be the oracle for ISO-1.9. `qa-sei` is that one.
+[group('qa')]
+[doc('Differential oracle: field-by-field mat2 -s diff of orig-* vs clean-*. Needs mat2 + exiftool.')]
+qa-oracle: qa-files
+    @command -v mat2 >/dev/null || { echo "  ✗ mat2 ausente: sin oráculo diferencial"; exit 1; }; \
+    mat2 --check-dependencies | rg -q 'Exiftool:[[:space:]]+yes' \
+      || { echo "  ✗ mat2 sin backend Exiftool: su veredicto cubre menos de lo que aparenta"; exit 1; }; \
+    res=0; \
+    STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
+    for clean in $QA_DIR/clean-*.mp4; do \
+      [ -e "$clean" ] || continue; \
+      orig=${clean/clean-/orig-}; \
+      [ -e "$orig" ] || continue; \
+      before=$(mat2 -s "$orig"  2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
+      after=$(mat2 -s "$clean" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
+      left=$(comm -12 <(echo "$before") <(echo "$after") | rg -v "$STRUCTURAL" || true); \
+      if [ -z "$left" ]; then printf '  ✓ %-24s sin campo identificativo\n' "$(basename $clean)"; \
+      else printf '  ✗ %-24s aún expone: %s\n' "$(basename $clean)" "$(echo $left | tr '\n' ' ')"; res=1; fi; \
+    done; exit $res
+
+# Does the SEI GPS survive? mat2 is blind here, so this is the only oracle
+#
+# `mdat` is copied verbatim on purpose, so a GPS payload inside an H.264 SEI NAL is
+# EXPECTED to survive until ISO-1.9 does the surgery. This recipe exists so that
+# expectation is measured on every run instead of assumed: a hit here means the gap
+# is still open, which is information, not a broken build. It reports and never
+# fails the pipeline — the gate is `qa-oracle`.
+[group('qa')]
+[doc('Gap meter: does GPS inside an mdat SEI NAL survive? Reports; does not fail.')]
+qa-sei: qa-files
+    @if grep -q 'GPGGA' $QA_DIR/clean-*.mp4 2>/dev/null; then \
+      echo "  ⚠ el GPS dentro de un SEI de mdat SOBREVIVE — hueco abierto, ISO-1.9 pendiente"; \
+      grep -c 'GPGGA' $QA_DIR/clean-*.mp4 2>/dev/null | sed 's/^/     /'; \
+    else \
+      echo "  ✓ ningún GPGGA sobrevive en la salida"; \
+    fi
+
+# Coverage of :data-iso, per class and total
+#
+# The report task needs --rerun-tasks too, not just `test`: with a stale exec on disk Gradle
+# considers the report up to date and skips it, which reads as "no measurement" rather than "no
+# report". The number comes from the HTML footer because JaCoCo's default output has no CSV and
+# asking Gradle 9 for one does not resolve.
+[group('qa')]
+[doc('Instruction and branch coverage of :data-iso, per class and total. Needs the fixtures.')]
+coverage: fixtures-check
+    @./gradlew :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
+    @python3 tools/coverage.py
+
+# Which acceptance criteria are actually proven right now
+#
+# A criterion with no working proof prints NO PROBADO with its reason. It is never dropped and
+# never assumed green: an acceptance list that cannot say "not proven" is a wish list. Exit code is
+# non-zero only on a real FAIL, because a declared debt is not a broken build.
+[group('qa')]
+[doc('Map every acceptance criterion to the command that proves it: PASS, FAIL or NO PROBADO with its reason.')]
+qa-acceptance: qa-files
+    @python3 tools/acceptance.py
+
+# Drift guard for the differential oracle's field allowlist
+#
+# qa-oracle filters out the fields the format mandates. If mat2 renames one of them, or starts
+# reporting a new identifying field, the gate silently starts filtering residue or blocking noise.
+# This recipe takes the inventory and fails on any field that is neither structural nor one the
+# sanitizer is expected to have removed, which is what makes the rename visible instead of inferred.
+[group('qa')]
+[doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
+qa-oracle-fields: qa-files
+    @STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
+    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData)$'; \
+    unclassified=0; \
+    for orig in "$QA_DIR"/orig-*.mp4; do \
+      [ -e "$orig" ] || continue; \
+      fields=$(mat2 -s "$orig" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
+      rest=$(echo "$fields" | rg -v "$STRUCTURAL" | rg -v "$EXPECTED" || true); \
+      if [ -n "$rest" ]; then \
+        printf '  ✗ %-24s campos sin clasificar: %s\n' "$(basename $orig)" "$(echo $rest | tr '\n' ' ')"; \
+        unclassified=1; \
+      else \
+        printf '  ✓ %-24s inventario clasificado\n' "$(basename $orig)"; \
+      fi; \
+    done; \
+    if [ $unclassified -ne 0 ]; then \
+      echo ""; echo "  Clasifica esos campos en qa-oracle (STRUCTURAL) o en el sanitizer."; \
+      echo "  Sin eso la puerta puede filtrar residuo o bloquear ruido sin avisar."; exit 1; \
+    fi
+
+# The image half of the product: a gap meter, not a gate
+#
+# No image engine exists yet, so there is nothing to prove about a sanitized JPEG. What this CAN
+# prove is that the fixtures still carry what verification V1 will need, which is the thing that
+# silently rots: a fixture regenerated without its IFD1 thumbnail would make V1 untestable and
+# nothing else would notice. Reports; never fails the pipeline.
+[group('qa')]
+[doc('Gap meter for the JPEG half: asserts the V1 fixtures still carry their GPS, and reports the missing engine.')]
+qa-image: fixtures-check
+    @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
+    fail=0; \
+    for jpg in "$FIXTURES"/gps-*.jpg; do \
+      [ -e "$jpg" ] || continue; \
+      gps=$("$EXIFTOOL" -s -G1 -GPS:all "$jpg" 2>/dev/null | wc -l); \
+      printf '  ── %s\n' "$(basename $jpg)"; \
+      if [ "$gps" -gt 0 ]; then printf '     ✓ %s campos GPS presentes para V1\n' "$gps"; \
+      else printf '     ✗ sin GPS — la verificación V1 no tiene contra qué probarse\n'; fail=1; fi; \
+    done; \
+    echo ""; \
+    echo "  · motor de imágenes: NO EXISTE. No hay nada que anonimizar todavía."; \
+    echo "  · V1 (fuga de IFD1) además necesita ExifInterface → bloqueado por ISO-0.2."; \
+    if [ $fail -ne 0 ]; then echo "  · regenera fixtures: 'just fixtures'"; exit 1; fi
+
+# Lint. Reports honestly why it cannot run here instead of pretending it passed
+#
+# detekt derives --jvm-target from the JVM running Gradle. `java` on this host is 27, a value detekt
+# rejects, and the task-level override does not survive the Kotlin plugin's own configuration under
+# Gradle 9. ktlint additionally could not fetch kotlin-compiler-embeddable (60 MB) inside a 8m30s
+# window. Both run in the CI image, which pins JDK 21 — a target detekt accepts.
+[group('qa')]
+[doc('Run detekt. Explains itself if the host JVM is a target detekt rejects. The CI image runs it for real.')]
+lint:
+    @if ! ./gradlew :data-iso:tasks --all --console=plain 2>/dev/null | rg -q '^data-iso:detekt '; then \
+      echo "⚠ detekt NO está aplicado en este build, así que aquí no hay lint que correr."; \
+      echo ""; \
+      echo "  Está declarado en gradle/libs.versions.toml pero no aplicado, y el motivo está"; \
+      echo "  escrito en data-iso/build.gradle.kts: detekt deriva --jvm-target del JDK que"; \
+      echo "  corre Gradle, que en esta máquina es 27, un valor que detekt rechaza, y el override"; \
+      echo "  a nivel de tarea no sobrevive a la configuración del plugin de Kotlin bajo Gradle 9."; \
+      echo "  ktlint, además, no pudo descargar kotlin-compiler-embeddable (60 MB) en 8m30s."; \
+      echo ""; \
+      echo "  El lint real corre en la imagen de CI, que fija JDK 21 — un objetivo que detekt"; \
+      echo "  acepta. Ahí dentro un fallo de lint sí es un fallo y no una excusa de entorno."; \
+      exit 0; \
+    fi; \
+    @./gradlew :data-iso:detekt --console=plain
+
+# ===== Pipelines =====
+
+# Fast pre-commit gate: the JVM suite plus the external playback check
+#
+# This is the recipe that actually answers "is the media intact". `test` alone
+# cannot: a round-trip test passes just as happily on a file no decoder can read.
+[group('pipeline')]
+[doc('Pre-commit gate: `test` + `qa-playback`. Proves the suite passes AND the media is intact.')]
+qa-fast: test qa-playback
+    @echo ""
+    @echo "✓ suite verde y medio intacto — listo para commitear"
+
+# Full pre-push gate: qa-fast plus the differential oracle and the build
+[group('pipeline')]
+[doc('Pre-push gate: `qa-fast` + `qa-oracle` + `build`.')]
+qa: qa-fast qa-oracle build
+    @echo ""
+    @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
+
+# Everything, including the SEI gap meters (informative, not a gate)
+[group('pipeline')]
+[doc('`qa` plus `qa-sei` and `qa-image`, which report rather than fail.')]
+qa-all: qa
+    @echo ""
+    @just qa-sei
+    @echo ""
+    @just qa-image
+
+# ===== CI (Podman) =====
+
+# Build the QA image from Containerfile.ci
+#
+# `--userns=keep-id` on the run side is what keeps the bind-mounted artifacts owned by the caller
+# instead of root. `-e HOME=/tmp` because the kept host UID may not exist inside the image's
+# /etc/passwd, and Gradle and pip both need a HOME.
+[group('ci')]
+[doc('Build the metaexorcist-ci image. Needs network.')]
+ci-build:
+    @podman build -f Containerfile.ci -t metaexorcist-ci:latest .
+
+# The gate, inside the image, on a clean state
+#
+# `clean-fixtures` first: the fixtures are gitignored, so a bind-mounted working tree carries
+# whatever the host had, and a stale set would make the gate report on inputs that no longer match
+# the code. Regenerating them inside the container is also the honest thing: they come from the
+# script, not from a cache the runner happened to have.
+[group('ci')]
+[doc('Build the image, then run the whole gate inside it from clean fixtures. Needs network.')]
+ci: ci-build
+    @podman run --rm \
+        --userns=keep-id \
+        -v "$(pwd)":/repo \
+        -w /repo \
+        -e HOME=/tmp \
+        metaexorcist-ci:latest \
+        just ci-gate
+
+# The gate the container runs: no network needed from here on
+[group('ci')]
+[doc('The in-container gate: doctor, fixtures, suite, playback, oracle, acceptance, coverage. No network.')]
+ci-gate:
+    @just doctor
+    @if [ -z "$(ls "$FIXTURES"/*.mp4 2>/dev/null)" ]; then \
+      echo "· sin fixtures: se generan dentro del contenedor"; \
+      just fixtures; \
+    else \
+      echo "· fixtures presentes: NO se regeneran."; \
+      echo "  Los bytes de un fixture son función del toolchain que lo generó, y este NO es el del"; \
+      echo "  host: la imagen trae ffmpeg $(ffmpeg -version 2>&1 | head -1 | cut -d' ' -f3) y exiftool"; \
+      echo "  $(exiftool -ver 2>/dev/null || /usr/bin/vendor_perl/exiftool -ver). Regenerar aquí"; \
+      echo "  produciría archivos distintos y, con el repo bind-mounted, SOBRESCRIBIRÍA los"; \
+      echo "  fixtures de quien lanzó el contenedor. Observado, no hipotético."; \
+    fi
+    @just test-fresh
+    @just qa-playback
+    @just qa-oracle-fields
+    @just qa-oracle
+    @just qa-acceptance
+    @just coverage
+    @just build
+    @echo ""
+    @just qa-sei
+    @echo ""
+    @just qa-image
+    @echo ""
+    @echo "✓ gate completo en contenedor"
+
+# Interactive shell inside the image. For debugging a gate failure
+[group('ci')]
+[doc('Interactive bash shell inside metaexorcist-ci.')]
+ci-shell: ci-build
+    @podman run --rm -it \
+        --userns=keep-id \
+        -v "$(pwd)":/repo \
+        -w /repo \
+        -e HOME=/tmp \
+        metaexorcist-ci:latest \
+        bash
+
+# List what the image actually contains, so "it worked in CI" is checkable
+[group('ci')]
+[doc('Show the tool versions inside the image. Proves the oracles are the ones the gate needs.')]
+ci-verify: ci-build
+    @podman run --rm --userns=keep-id -v "$(pwd)":/repo -w /repo -e HOME=/tmp \
+        metaexorcist-ci:latest \
+        bash -lc 'java -version 2>&1 | head -1; ffmpeg -version | head -1; /usr/bin/vendor_perl/exiftool -ver 2>/dev/null || exiftool -ver; mat2 --version; mat2 --check-dependencies'
+
+# Remove the CI image
+[group('ci')]
+[doc('Remove the metaexorcist-ci image.')]
+ci-clean:
+    @podman rmi metaexorcist-ci:latest
+
+# ===== Remote (prohibido sin autorización) =====
+
+# There is NO git remote configured on this repository
+#
+# metaexorcist.com is the intended home and `gh` is authenticated as Kat404, so
+# creating the remote is one owner decision away — but it publishes the code, so it
+# needs explicit authorisation every single time, not once per plan. This recipe
+# deliberately does not push: it reports state and prints the command.
+[group('remote')]
+[doc('⚠ PUBLISHING. Shows the remote state and the exact create-and-push command. Never pushes on its own.')]
+push:
+    @echo "⚠  esto publica el código en GitHub. Autorización explícita del owner, cada vez."
+    @echo "   remoto actual: '$(git remote)'"
+    @echo "   vacío = no hay remoto todavía"
+    @echo "   crear:  gh repo create metaexorcist --public --source=. --push"
+    @git remote -v

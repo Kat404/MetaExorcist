@@ -1,0 +1,126 @@
+# MetaExorcist — imagen de QA reproducible sobre Alpine
+#
+# El gate (`just qa`) depende de ffmpeg, exiftool y mat2. En la máquina del owner eso lo limita a
+# una persona en un host. Esta imagen existe para que el gate corra en cualquier parte, y para que
+# "pasó en mi máquina" deje de ser una frase posible.
+#
+# Base Alpine y no una imagen de JDK: el host ya tiene `alpine:latest` en su store, y partir de
+# ahí evita el pull de la capa base. Lo que se descarga sigue siendo lo mismo (los paquetes apk), así
+# que esto ahorra una capa, no la red.
+#
+# Decisión que sí importa: **JDK 21, no el JDK del host.** detekt deriva `--jvm-target` del JVM que
+# corre Gradle, y en la máquina del owner ese es el 27, un valor que detekt rechaza. Fijar 21 dentro
+# de la imagen convierte un problema de entorno en un hecho del build.
+#
+# Riesgo conocido de Alpine: es musl, no glibc. Gradle y el compilador de Kotlin son JVM, así que en
+# principio no les afecta, pero es la razón por la que mucha gente evita Alpine. Si este build
+# resultara frágil, la salida es una imagen glibc, no renunciar al lint.
+#
+# Construir:  just ci-build     Correr:  just ci     Depurar:  just ci-shell
+
+FROM alpine:latest
+
+# Alpine no trae shell bash ni coreutils con nombres habituales, y el wrapper de Gradle y `just`
+# asumen un entorno con las dos cosas.
+RUN set -eux; \
+    apk add --no-cache \
+        bash \
+        curl \
+        git \
+        jq \
+        musl-locales \
+        python3 \
+        py3-pip \
+        ripgrep \
+        shadow \
+        openjdk21 \
+    ; \
+    update-ca-certificates
+
+# Alpine ejecuta cada RUN con /bin/sh de busybox, y el wrapper de Gradle y varias recetas asumen
+# bash con `pipefail`. Se declara DESPUÉS de instalar bash a propósito: declararlo antes rompe el
+# propio RUN que lo instala, porque /bin/bash todavía no existe.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# ffmpeg: genera los fixtures y es el oráculo de decodificación (framemd5).
+# exiftool: el lector independiente de metadatos. En Alpine cae en /usr/bin/exiftool, no en la ruta
+#   de vendor que tiene la máquina del owner — y las recetas resuelven ese fallback en vez de asumir
+#   una ruta, así que las dos imágenes ejercitan caminos distintos de propósito.
+#
+# `just` viene de apk, no de un binario descargado a mano: el paquete existe en Alpine, y una release
+# que lo retire produce un error de resolución claro en vez de un 404 en mitad del build.
+RUN set -eux; \
+    apk add --no-cache ffmpeg exiftool
+
+# `just` NO va de apk. Alpine empaqueta la 1.26.0, que no conoce los atributos [group] y [doc], y el
+# justfile entero está organizado con ellos: con esa versión cada receta falla con
+# "Unknown attribute `group`". Se instala la release oficial, pineada y verificada, para que la
+# imagen y la máquina del owner usen exactamente el mismo binario y el mismo comportamiento.
+RUN set -eux; \
+    JUST_VERSION=1.58.0; \
+    curl -fsSL -o /tmp/just.tar.gz \
+      "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/just.tar.gz -C /usr/local/bin just; \
+    chmod 0755 /usr/local/bin/just; \
+    rm -f /tmp/just.tar.gz; \
+    just --version | rg -q "${JUST_VERSION}"
+
+# mat2: el oráculo diferencial. Encontró el defecto de CompressorName, y depende de sus backends
+# opcionales de exiftool y ffmpeg: sin ellos sigue respondiendo, pero sobre mucho menos de lo que
+# aparenta. El build falla aquí si algo falta, que es donde tiene que fallar.
+#
+# El camino que funciona en Alpine es el de paquetes del sistema, no el de `pip install mat2` a pelo:
+# mat2 arrastra PyGobject, que necesita cairo y gobject-introspection, y compilar eso desde fuente en
+# una imagen minimalista es una cadena de toolchain que no compensa. Alpine ya trae casi toda la
+# pila empaquetada, así que se instala desde ahí y mat2 entra sin dependencias.
+RUN set -eux; \
+    apk add --no-cache \
+        py3-gobject3 \
+        py3-cairo \
+        py3-mutagen \
+        py3-pillow \
+        py3-lxml \
+        py3-defusedxml \
+        py3-pdfminer \
+        py3-pikepdf \
+        py3-xmltodict \
+        gdk-pixbuf \
+        gobject-introspection \
+        librsvg \
+        poppler-glib \
+    ; \
+    pip3 install --break-system-packages --no-cache-dir --no-deps mat2==0.15.0; \
+    mat2 --check-dependencies
+
+# Usuario no root. `--userns=keep-id` en el `podman run` mapea el UID del host, para que los
+# artefactos que escribe el gate (build/, caché de Gradle) queden del propietario y no de root.
+RUN set -eux; \
+    adduser -D -u 1000 -h /home/builder -s /bin/bash builder
+
+# El WORKDIR va ANTES de los COPY: la ruta de destino de un COPY es relativa al WORKDIR vigente, así
+# que declarar el directorio después copia todo a / y deja /repo vacío. El síntoma es
+# "./gradlew: No such file or directory" en una capa donde el fichero está delante de tus ojos.
+WORKDIR /repo
+
+COPY --chown=builder:builder gradle/ gradle/
+COPY --chown=builder:builder gradlew gradlew
+COPY --chown=builder:builder settings.gradle.kts build.gradle.kts gradle.properties ./
+# El módulo entra también en la capa de calentamiento porque settings.gradle.kts lo incluye: sin
+# este directorio, Gradle aborta en la configuración antes de compilar nada. Al correr el gate el
+# bind-mount lo tapa con el código real; lo que sobrevive del calentamiento es el caché de Gradle,
+# que vive en GRADLE_USER_HOME y no dentro de /repo.
+COPY --chown=builder:builder data-iso/ data-iso/
+
+USER builder
+
+# Alpine no trae locales generadas, y Kotlin/Gradle avisan o fallan con un LANG vacío. Esto es lo que
+# convierte "musl" en un detalle y no en un problema.
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
+ENV GRADLE_USER_HOME=/home/builder/.gradle
+
+# El caché de Gradle se calienta en tiempo de construcción para que el gate no dependa de la red.
+RUN set -eux; \
+    ./gradlew --no-daemon :data-iso:compileKotlin :data-iso:compileTestKotlin
+
+CMD ["just", "ci-gate"]

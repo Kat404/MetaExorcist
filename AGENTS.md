@@ -1,0 +1,194 @@
+# AGENTS.md — Bitácora de Ejecución
+
+## Contexto
+
+Repositorio todo-en-uno **MetaExorcist**: herramienta FOSS de anonimización de metadatos para Android,
+cero permisos en runtime. Un solo mantenedor; los agentes no deben adivinar el tooling ni el alcance.
+
+**Stack:** Kotlin 2.4.21 · Gradle 9.8.1 · okio · JUnit 5 · **módulo `:data-iso` en Kotlin/JVM puro**
+(`minSdk 29`, JDK 21 con `jvmTarget` 17) · fixtures sintéticos generados por script · Codegraph ·
+revisión nativa gentle-ai (RDD) · registro ODD en `odd/tasks/`.
+
+**El hecho arquitectónico que decide todo lo demás:** `:data-iso` es un módulo JVM **separado**, no un
+paquete dentro de `:app` (decisión D3b). Por eso la suite corre sin Android SDK. Cuando la suite se
+pone roja, el parser está mal — no le falta algo a la máquina. `:app` todavía no existe; ninguna
+receta o tarea puede asumir que sí.
+
+## Búsqueda e indexado de código
+
+- **Codegraph es el método principal.** Una llamada devuelve el código fuente con el camino de llamada
+  y el radio de impacto entre los símbolos, algo que un `grep` + `Read` no da. Úsalo antes de leer.
+- **Al empezar, `just codegraph`.** Si el aviso dice que el índice lo construyó una versión anterior
+  del motor, pide autorización al owner para reindexar (`codegraph index`, o `codegraph sync` si el
+  propio aviso lo sugiere) y **espera su respuesta**. La indexación es suya.
+- **Un resultado vacío no significa que el código no exista.** El índice de este repo estuvo vacío
+  hasta el 2026-10-12, con `.codegraph/` presente y cero símbolos. Si una consulta no devuelve nada,
+  comprueba `just codegraph` antes de concluir nada sobre el código.
+- Para búsquedas estrechas y de alcance acotado, `rg`. Como último recurso, `grep`.
+- **Un símbolo del que no estés seguro no se sustituye con otro parecido.** Si una búsqueda falla con
+  una sugerencia de "did you mean", usa el nombre que sugiera.
+
+### Puntos donde este repo miente si lees mal
+
+- `IsoBmffTreeReader.CONTAINER_TYPES` es la **única** fuente de verdad sobre qué cajas contienen
+  subcajas, y **incluye `meta` y `udta`**. Añadir un tipo ahí es un acto deliberado, no un descuido:
+  meterse en algo que no lo es significa parsear bytes opacos como cabeceras.
+- `meta` tiene una rareza conocida del formato: QuickTime escribe sus hijos directamente y
+  ISO/IEC 14496-12 escribe antes 4 bytes de versión/flags. El sanitizador es seguro **solo** porque
+  comprueba `REMOVED_TYPES` antes que `CONTAINER_TYPES` y nunca recursa en un `meta`. Reordenar esas
+  dos ramas rompe la garantía en silencio.
+- `IsoBmffHeader` es `internal`: visible desde `main` y desde los tests (módulo asociado), no desde
+  fuera. `IsoBmffBox.HEADER_SIZE` sí es público; para el marcador `largesize` hace falta una constante
+  local con su comentario, no alcanzar lo interno.
+
+## Comandos: usa los que existen
+
+Todo se ejecuta por `just`; `just --list` es la lista real. Una receta que no aparece ahí no existe y
+no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y el `[doc]` completo.
+
+| Receta | Qué hace |
+| --- | --- |
+| `just doctor` | Verifica toolchain y oráculos. Falla fuerte si falta algo duro; el SDK ausente es informativo, no error. |
+| `just fixtures` | Genera los fixtures sintéticos. Determinista y autoverificado. Cuesta tiempo real. |
+| `just fixtures-check` | Second tall: falla ruidosamente si no hay fixtures. Dependencia de `test`. |
+| `just test` | La suite JVM de `:data-iso`. Sin SDK Android. |
+| `just test-fresh` | La misma con `--rerun-tasks`, sin caché. |
+| `just test-one <Clase>` | Una sola clase de test, re-ejecutada. |
+| `just qa-files` | Escribe `orig-*` y `clean-*` en `build/qa` para las capas externas. |
+| `just qa-playback` | **Compara `framemd5` de orig vs clean.** El medio debe salir bit a bit idéntico. |
+| `just qa-metadata` | Vista de `exiftool` sobre la salida: qué campos de identidad desaparecieron. |
+| `just qa-oracle` | **Oráculo diferencial `mat2 -s`** campo a campo. La puerta que encuentra huecos. |
+| `just qa-sei` | Medidor de hueco: ¿sobrevive el GPS dentro de un SEI de `mdat`? Reporta, no falla. |
+| `just qa-image` | Medidor de hueco de la mitad JPEG: ¿los fixtures de V1 siguen trayendo su GPS? |
+| `just qa-acceptance` | Matriz de los 8 criterios: `PASS`, `FAIL` o `NO PROBADO` con su motivo. |
+| `just qa-oracle-fields` | Falla si mat2 expone un campo que la allowlist no clasifica. |
+| `just coverage` | Cobertura de `:data-iso` por clase y total. |
+| `just lint` | Explica por qué el lint no corre en esta máquina en vez de fingir que pasó. |
+| `just qa-fast` | `test` + `qa-playback`. El gate de pre-commit. |
+| `just qa` | Lo anterior + `qa-oracle` + `build`. El gate de pre-push. |
+| `just qa-all` | `qa` + los dos medidores de hueco. |
+| `just odd` | Checklist y próximo paso del registro ODD. |
+| `just codegraph` | Estado del índice. |
+| `just clean` | Artefactos de build. **No toca los fixtures.** |
+| `just clean-fixtures` | Borra los fixtures; `test` se pone rojo hasta `just fixtures`. |
+| `just ci` | Construye la imagen y corre **el gate entero dentro**. |
+| `just ci-gate` | El gate que corre la imagen, sin red. |
+| `just ci-verify` | Versiones de las herramientas dentro de la imagen. |
+| `just ci-shell` | Shell dentro de la imagen, para depurar. |
+| `just push` | Solo informa del remoto e imprime el comando. **Nunca publica por su cuenta.** |
+
+> ⚠ **Nunca pongas backticks dentro de un `echo` de una receta.** En `just`, un backtick dentro del
+> cuerpo **interpola, es decir ejecuta la receta**. Un mensaje de documentación que decía
+> `just clean` ejecutaba `clean` de verdad y borraba `build/qa` mientras anunciaba lo contrario.
+> Usa comillas.
+
+## Las cinco capas de QA no se sustituyen entre sí
+
+Cada capa responde una pregunta distinta. Una verde no dice nada sobre las otras:
+
+1. **`test`** — ¿el código concuerda consigo mismo? Un round-trip pasa igual de contento sobre un
+   archivo que ningún decodificador puede leer.
+2. **`qa-playback`** — ¿el medio quedó intacto? `framemd5` es una implementación independiente: si
+   nuestra salida hashea a los mismos digests por frame, el vídeo no cambió ni un bit.
+3. **`qa-oracle`** — ¿qué nos dejamos? Solo el diff campo a campo contra `mat2` lo responde. Encontró
+   el defecto de `CompressorName`, y ningún test propio lo había visto.
+4. **`qa-acceptance`** — ¿qué criterios están **realmente** probados? Los que no, se imprimen
+   `NO PROBADO` con su motivo. Una lista de aceptación que no puede decir "no probado" es una lista
+   de deseos. Su código de salida solo es distinto de cero ante un `FAIL` real.
+5. **`coverage`** — ¿cuánto del motor exercitan los tests? Hoy 88% de instrucciones, 82% de ramas.
+
+`qa-sei` y `qa-image` no son capas: son **medidores de hueco conocido**, y por eso reportan en vez de
+fallar. Los gates son `qa-oracle` y `qa-acceptance`.
+
+**RDD está desactivado** (global). Ninguna receta lo invoca como gate. Reactivarlo es una decisión
+del owner, no una reparación que haga un agente.
+
+## Verifica contra otros antes de creer que estás bien
+
+- Una herramienta de anonimización que no sobrevive a una comparación campo a campo con otra no tiene
+  negocio diciendo que anonimiza. `mat2 -s` lee sin modificar; el residuo en **nuestra** salida es lo
+  que exponemos.
+- **Un oráculo al que le faltan dependencias sigue respondiendo, solo que sobre mucho menos de lo que
+  aparenta.** Por eso `just qa-oracle` corre `mat2 --check-dependencies` y falla si perdió el backend
+  de Exiftool, y por eso `just doctor` verifica el toolchain antes que nada.
+- `exiftool` **no está en PATH** en esta máquina: vive en `/usr/bin/vendor_perl/exiftool`. Escribe la
+  ruta; no la supongas.
+- `mat2` es ciego a una cosa a propósito: el GPS dentro de un NAL SEI en `mdat`. No lo reporta ni en
+  el original, así que **no puede ser el oráculo de `ISO-1.9`**. Ahí el oráculo es `grep` y `qa-sei`.
+- Nunca corras `mat2 --inplace` sobre los fixtures: son la entrada del suite, y son gitignored.
+
+## Verifica el layout antes de escribir código que lo toque
+
+`ISO/IEC 14496-12` es de pago, así que el archivo real es la única fuente primaria disponible. Se usa
+así:
+
+1. Parsea el fixture **por offset absoluto** y decodifica el campo a campo.
+2. **Cruza el layout con una herramienta independiente.** El layout de `VisualSampleEntry` predice
+   `width` 160 y `height` 120; `ffprobe` reporta 160×120. Eso es verificación. Un layout que solo
+   encaja con lo que ya esperábamos no lo es.
+3. Los fixtures se generan con `-bitexact`, que ya pone `creation_time` y `modification_time` en cero:
+   **no pueden demostrar el borrado de tiempos**. Eso va con cajas construidas a mano. Los fixtures
+   sí sirven para demostrar la eliminación de cajas.
+4. Cuando un offsetdepende del **tipo** de caja, verifícalo con un caso negativo que fije el no-borrado.
+   Una entrada `mp4a` nunca tiene `compressorname`, y poner ceros donde lo tendría la rompe.
+
+## CI: el gate fuera de esta máquina
+
+`just ci` construye `Containerfile.ci` y corre **el gate entero** dentro de un contenedor Alpine,
+con el repo bind-mounted. Es lo que hace que el gate valga para alguien más y en otro host.
+
+Tres cosas que solo se aprenden corriendo la imagen:
+
+- **Alpine empaqueta `just` 1.26, que no conoce `[group]` ni `[doc]`.** Con esa versión el justfile
+  entero falla con `Unknown attribute 'group'`. La imagen instala la release oficial pineada, que es
+  la misma que corre en la máquina del owner.
+- **Los bytes de un fixture son función del toolchain que lo generó.** La imagen trae ffmpeg 6.1.1 y
+  exiftool 12.80; el host tiene 9.0.2 y 13.55. Regenerar dentro del contenedor produce archivos
+  distintos y, con el repo bind-mounted, **sobrescribe los fixtures de quien lanzó el contenedor**.
+  Por eso `ci-gate` solo genera fixtures si faltan, y avisa de por qué. Se observó, no se previó.
+- **El WORKDIR va antes de los COPY.** Si no, todo se copia a `/` y aparece un
+  `./gradlew: No such file or directory` con el fichero delante de tus ojos.
+
+`just ci-verify` imprime las versiones de las herramientas dentro de la imagen. Correrlo es la forma
+barata de comprobar que los oráculos del gate son los que el gate cree.
+
+## Prohibido lo remoto
+
+`just push` informa e imprime el comando, pero **no hay remoto** en este repositorio todavía.
+`metaexorcist.com` es el hogar previsto y `gh` está autenticado, así que crear el remoto está a una
+decisión del owner — y eso **publica el código**, por lo que pide autorización explícita **cada vez**.
+Una autorización de una corrida anterior no autoriza la siguiente, y "el plan lo pedía" tampoco.
+
+## Actualización & seguimiento
+
+- Cualquier cambio de código pasa por `just qa-fast` como mínimo, y por `just qa` antes de dar algo
+  por terminado. Añade la capa que toque lo que cambiaste: si tocaste qué sale del archivo, `qa-playback`;
+  si tocaste qué metadato se quita, `qa-oracle`.
+- Si hay un plan ODD para lo que ejecutaste, actualiza `odd/tasks/` con la evidencia observada. Nada
+  escrito en ese documento que no lo haya visto una corrida.
+- Guarda o actualiza en memoria Engram lo anterior. Este paso es obligatorio haya o no plan ODD.
+
+## Umbral del subagente de auditoría
+
+Lánzalo **después** de que `qa-fast` y las capas que toquen lo cambiado estén verdes, y solo cuando el
+diff toque la lógica del sanitizador (`IsoBmffMoovSanitizer`, `IsoBmffFileSanitizer`,
+`IsoBmffMoovPadder`), cambie el layout de un `SampleEntry`, añada un tipo a `CONTAINER_TYPES`, o
+abarque más de ~400 líneas escritas. El resto no lo amerita.
+
+Los agentes que existen y sirven para eso: `gentle-ai-verify` (verificación técnica de solo lectura) y
+`gentle-ai-explore` (mapeo de solo lectura). Las lentes `review-risk` / `review-resilience` /
+`review-readability` / `review-reliability` **no las lances tú**: las emite y decide la revisión nativa
+según el estado de RDD.
+
+La auditoría debe producir hallazgos con archivo y línea, por qué importa cada uno, y qué se rompió o
+no se rompió con evidencia — no un "se ve bien".
+
+**Si el lanzamiento es denegado por permisos, dilo.** No sigas trabajando en línea como si no hubiera
+pasado: el tier de verificación queda degradado a auto-verificación, y eso es un dato que el reporte
+tiene que llevar, no un detalle que se omite.
+
+## Disclaimer
+
+Ver `README.md` para el propósito del proyecto. `investigation.md` es el registro de investigación con
+sus correcciones; `odd/tasks/` es el estado de ejecución. No son intercambiables: uno dice qué se
+sabía, el otro qué se hizo.
