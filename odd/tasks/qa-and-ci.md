@@ -61,9 +61,10 @@ Containerfile.ci
 justfile
 AGENTS.md
 tools/**
+.editorconfig          ← ampliación: reglas de ktlint, ruta B
+detekt.yml             ← ampliación: reglas de detekt
 data-iso/build.gradle.kts      ← ampliación explícita, ver "Fuera de alcance"
 gradle/libs.versions.toml
-gradle/wrapper/gradle-wrapper.properties   (solo si el CI lo necesita)
 ```
 
 Nada fuera de esta lista. En particular **no** se toca código del motor: si un linter falla, se arregla
@@ -156,3 +157,71 @@ cuatro apariciones y documentado en `AGENTS.md`.
 `ISO-1.9` (cirugía SEI) sigue siendo la deuda de producto que más pesa: es la que separa "borra
 metadatos" de "borra metadatos incluidos los escondidos en el medio", y el criterio 3 de la matriz
 pasa de `NO PROBADO` a `PARCIAL` cuando exista.
+
+## Work unit 2 — RUTA B de ktlint + plan de los 5 de `nextBox` (2026-10-13)
+
+### Medición con la ruta B aplicada
+
+| | Antes | Con ruta B | Queda |
+|---|---|---|---|
+| ktlint | 226 | **58** | 14 newline final · 15 línea larga manual · ~29 auto-corregibles |
+| detekt | 42 | **39** | 17 línea larga · 14 newline final · 3 `MagicNumber` · **5 de `nextBox`** |
+
+Lo que la ruta B desactivó: `function-signature`, `function-expression-body`, `parameter-list-spacing`,
+`argument-list-wrapping`, `chain-method-continuation`. Motivo medido y escrito en `.editorconfig`:
+`ktlintFormat` habría reescrito 14 de 15 archivos (+147/−57 sobre 2610 líneas) para imponer un estilo
+que el código nunca adoptó.
+
+Lo que se conserva: `max-line-length`, `final-newline`, `no-wildcard-imports`, `filename`.
+
+`detekt.yml` añade `0xFF` a `ignoreNumbers`: los seis hallazgos originales eran el mismo
+enmascaramiento de byte escrito de tres formas (`it.code <= 0xFF`, `byte.toLong() and 0xFF`,
+`payload[i].toInt() and 0xFF`). Quedan **3** `MagicNumber`, todos por el `shl 8` del decodificador
+big-endian: ese SÍ es un número sin nombre, y su remedio es una constante, no una configuración.
+
+### Plan para los 5 de `nextBox` — Work unit 3
+
+**Objetivo:** bajar la complejidad de `IsoBmffTreeReader.nextBox` (19, umbral 15) sin subir ningún
+umbral y sin silenciar la regla.
+
+**Por qué extraer y no perdonar.** Esta función ya alojó un bug real —el payload negativo de un
+`size == 0`, documentado en su propio comentario—, es la más crítica del parser, y sus 3 `throws` son
+3 rechazos con mensajes distintos que en un parser valen dinero. Lo que se toca es su **organización**,
+no su comportamiento.
+
+**Paso 0 — RED de preservación.** Antes de mover una línea, comprobar que la suite cubre el caso que
+la extracción pone en riesgo: una cabecera que **cabe** en el frame pero cuyo payload **no**. Si no
+está cubierto, ese test es el RED y se escribe primero. Si ya está, se dice que ya está y no se
+inventa uno.
+
+**Paso 1 — tres costuras, tal como están en el código hoy:**
+
+| Se extrae | Líneas | Qué contiene | Objetivo |
+|---|---|---|---|
+| `advanceFrame(): Frame?` | 80–95 | pops frames agotados, decide si el stream acabó, lanza el truncamiento | 2 returns, 1 throw |
+| `validate(header, frame)` | 97–117 | límite de profundidad + que cabecera y cuerpo caben | 0 returns, 2 throws |
+| `payloadOf(header, frame)` | 119–129 | el `when` de resolución y el decremento del frame | 0 throws |
+
+`nextBox` queda con 2 returns (fin del stream, caja producida), 0 throws y complejidad ~4.
+
+**Paso 2 — GREEN.** La suite de `IsoBmffTreeReader` (16 tests) es la red: verde antes, verde después.
+
+**Paso 3 — el cierre que de verdad importa.** `just qa-playback`: un fallo ahí no es un test rojo, es un
+archivo que ningún decodificador puede leer. Y `just qa-acceptance`, cuyo criterio 6 comprueba que un
+`mdat` sin SEI se copia byte a byte.
+
+**Riesgos declarados**
+
+| # | Riesgo |
+|---|---|
+| 1 | Es la función más sensible del parser. La mitigación es la suite y `qa-playback`, no la confianza. |
+| 2 | Mover 3 `throws` distintos puede leerse como refactor hostil. Por eso los mensajes se trasladan tal cual, sin reescribir. |
+| 3 | Si al final se decide no extraer, la alternativa legítima es un `@Suppress` **con razón escrita en el sitio**, no un baseline: la diferencia es que el siguiente que lo lea se encuentra la explicación. |
+
+### Pendiente de esta unidad
+
+- **Las 15 líneas largas** y los 14 newlines finales: sin decidir. Los newlines son mecánicos; las
+  líneas largas son parte comentario y parte código, y ahí la decisión es de estilo, no técnica.
+- **Los 3 `MagicNumber` restantes**: una constante `BITS_PER_BYTE` en el decodificador big-endian.
+- **Cablear el lint a `check`**: solo cuando lo anterior esté en cero o documentado. Hasta entonces el
+  repo conserva su gate, que vale más que un lint que nadie puede correr.

@@ -49,6 +49,15 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #
 # `just` viene de apk, no de un binario descargado a mano: el paquete existe en Alpine, y una release
 # que lo retire produce un error de resolución claro en vez de un 404 en mitad del build.
+# exiftool: el lector independiente de metadatos. Alpine trae 12.80; el host tiene 13.55.
+#
+# Se llegó a PINEAR exiftool a 13.55 compilándolo desde fuente, y no se mantiene. Motivo medido: con
+# las dos versiones iguales los fixtures SEGUIMEN difiriendo (gps-ifd0.jpg pesa 11262 en el host y
+# 11281 en la imagen), porque los produce ffmpeg, no exiftool. exiftool no decide los bytes: los lee.
+# Pin-earlo costaba una toolchain de Perl en la imagen y no conseguía su objetivo.
+#
+# La lección que queda, y que tools/ci-fresh.sh aplica: los bytes de un fixture son función del
+# toolchain COMPLETO, no de una herramienta. El contenedor no puede regenerarlos, y no debe.
 RUN set -eux; \
     apk add --no-cache ffmpeg exiftool
 
@@ -95,7 +104,9 @@ RUN set -eux; \
 # Usuario no root. `--userns=keep-id` en el `podman run` mapea el UID del host, para que los
 # artefactos que escribe el gate (build/, caché de Gradle) queden del propietario y no de root.
 RUN set -eux; \
-    adduser -D -u 1000 -h /home/builder -s /bin/bash builder
+    adduser -D -u 1000 -h /home/builder -s /bin/bash builder; \
+    mkdir -p /work; \
+    chown builder:builder /work
 
 # El WORKDIR va ANTES de los COPY: la ruta de destino de un COPY es relativa al WORKDIR vigente, así
 # que declarar el directorio después copia todo a / y deja /repo vacío. El síntoma es
@@ -110,6 +121,14 @@ COPY --chown=builder:builder settings.gradle.kts build.gradle.kts gradle.propert
 # bind-mount lo tapa con el código real; lo que sobrevive del calentamiento es el caché de Gradle,
 # que vive en GRADLE_USER_HOME y no dentro de /repo.
 COPY --chown=builder:builder data-iso/ data-iso/
+
+# La ruta de "clon nuevo" vive en la imagen y no en el justfile, porque tiene que ejecutarse ANTES
+# de que exista un justfile en /work: el repo entra de solo lectura en /src, el script lo copia a un
+# directorio escribible y borra todo lo generado. Así queda probada de verdad la ruta que recorre
+# alguien que acaba de clonar —sin fixtures, con el generador como única entrada— y sin que el
+# contenedor pueda escribir sobre los fixtures del host.
+COPY --chown=root:root tools/ci-fresh.sh /usr/local/bin/ci-fresh
+RUN chmod 0755 /usr/local/bin/ci-fresh
 
 USER builder
 

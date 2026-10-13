@@ -2,14 +2,16 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    // Coverage: a number nobody had was worse than no number, because it looked like an oversight
-    // rather than a decision. JaCoCo ships with Gradle, so this costs no extra dependency to resolve.
+    // detekt y ktlint: DECLARADOS, CONFIGURADOS y MEDIDOS, pero NO aplicados. Aplicarlos mete el
+    // lint dentro de `check`, y con hallazgos abiertos eso pone `just qa` en rojo y deja el repo sin
+    // gate. Se cablean cuando lo que queda esté resuelto o documentado, no antes.
+    //
+    // Configuración ya escrita y lista, para cuando se apliquen los plugins: ruta B de ktlint en
+    // .editorconfig y excepciones de detekt en detekt.yml. El bloque detekt { ... } va ACOMPAÑANDO al
+    // plugin, porque sin el alias aplicado el accessor no resuelve y el build script no compila.
+    // Medición del 2026-10-13 con la ruta B aplicada y los plugins activos:
+    //   detekt 42 → 39      ktlint 226 → 58
     id("jacoco")
-    // detekt and ktlint are declared in the version catalog but NOT applied here. detekt derives
-    // --jvm-target from the JVM running Gradle, which on this host is 27, a value it rejects outright,
-    // and its task-level override does not survive the Kotlin plugin's own configuration under
-    // Gradle 9. ktlint additionally failed to fetch kotlin-compiler-embeddable (60 MB) inside a
-    // 8m30s window. Both run in the CI image instead, which pins JDK 21 — a target detekt accepts.
 }
 
 dependencies {

@@ -15,6 +15,22 @@ ij_kotlin_allow_trailing_comma = true
 ij_kotlin_allow_trailing_comma_on_call_site = true
 max_line_length = 120
 
+# Ruta B: estas cuatro reglas se desactivan a propósito, y el motivo está medido.
+#
+# Con el ruleset estándar, ktlint pedía 226 correcciones y `ktlintFormat` reescribía 14 de 15 archivos
+# (+147/-57 sobre 2610 líneas) para imponer un estilo que este código nunca adopto. La densidad aquí
+# es deliberada: llamadas que caben en una línea, y comentarios al lado de la línea que explican el
+# PORQUÉ de una decisión que no se lee sola. Un linter que obliga a 200 líneas de reformateo es un
+# linter que nadie adopta.
+#
+# Lo que se conserva son las reglas que síImportan y que el código cumple hoy: max-line-length,
+# final-newline, no-wildcard-imports y filename.
+ktlint_standard_function-signature = disabled
+ktlint_standard_function-expression-body = disabled
+ktlint_standard_parameter-list-spacing = disabled
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_chain-method-continuation = disabled
+
 [*.{yml,yaml,json,toml}]
 indent_size = 2
 

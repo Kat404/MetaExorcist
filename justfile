@@ -377,20 +377,7 @@ qa-image: fixtures-check
 [group('qa')]
 [doc('Run detekt. Explains itself if the host JVM is a target detekt rejects. The CI image runs it for real.')]
 lint:
-    @if ! ./gradlew :data-iso:tasks --all --console=plain 2>/dev/null | rg -q '^data-iso:detekt '; then \
-      echo "⚠ detekt NO está aplicado en este build, así que aquí no hay lint que correr."; \
-      echo ""; \
-      echo "  Está declarado en gradle/libs.versions.toml pero no aplicado, y el motivo está"; \
-      echo "  escrito en data-iso/build.gradle.kts: detekt deriva --jvm-target del JDK que"; \
-      echo "  corre Gradle, que en esta máquina es 27, un valor que detekt rechaza, y el override"; \
-      echo "  a nivel de tarea no sobrevive a la configuración del plugin de Kotlin bajo Gradle 9."; \
-      echo "  ktlint, además, no pudo descargar kotlin-compiler-embeddable (60 MB) en 8m30s."; \
-      echo ""; \
-      echo "  El lint real corre en la imagen de CI, que fija JDK 21 — un objetivo que detekt"; \
-      echo "  acepta. Ahí dentro un fallo de lint sí es un fallo y no una excusa de entorno."; \
-      exit 0; \
-    fi; \
-    @./gradlew :data-iso:detekt --console=plain
+    @bash tools/lint.sh
 
 # ===== Pipelines =====
 
@@ -497,7 +484,40 @@ ci-shell: ci-build
 ci-verify: ci-build
     @podman run --rm --userns=keep-id -v "$(pwd)":/repo -w /repo -e HOME=/tmp \
         metaexorcist-ci:latest \
-        bash -lc 'java -version 2>&1 | head -1; ffmpeg -version | head -1; /usr/bin/vendor_perl/exiftool -ver 2>/dev/null || exiftool -ver; mat2 --version; mat2 --check-dependencies'
+        bash -lc 'java -version 2>&1 | head -1; ffmpeg -version | head -1; exiftool -ver; mat2 --version; mat2 --check-dependencies'
+
+# The gate from a FRESH CLONE: no fixtures, generator as the only way in
+#
+# `just ci` mounts the working tree and finds the fixtures already generated, which is right — their
+# bytes depend on the toolchain that made them, and regenerating inside the container both produces
+# different files and overwrites the host's. But it leaves the path a new clone actually walks untested.
+#
+# This mounts the repo READ-ONLY in /src; the container copies it to /work, deletes everything
+# generated, and runs the whole gate from there. The host is not written to at all: not the fixtures,
+# not build/, not the Gradle cache. That is the difference between "works on my machine" and "works
+# on a clone", and only this one proves the second.
+[group('ci')]
+[doc('Run the whole gate inside the image from a simulated fresh clone, repo mounted read-only.')]
+ci-fresh: ci-build
+    @podman run --rm \
+        --userns=keep-id \
+        -v "$(pwd)":/src:ro \
+        -w /work \
+        -e HOME=/tmp \
+        metaexorcist-ci:latest \
+        ci-fresh
+
+# Interactive shell in the same simulated-clone setup, for debugging a fresh-clone failure
+[group('ci')]
+[doc('Interactive shell in the image with the repo mounted read-only at /src, for debugging ci-fresh.')]
+ci-fresh-shell: ci-build
+    @podman run --rm -it \
+        --userns=keep-id \
+        -v "$(pwd)":/src:ro \
+        -w /work \
+        -e HOME=/tmp \
+        metaexorcist-ci:latest \
+        bash
 
 # Remove the CI image
 [group('ci')]
