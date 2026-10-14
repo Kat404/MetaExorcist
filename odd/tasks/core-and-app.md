@@ -133,7 +133,7 @@ tools/**
 
 | ID | Tarea | Spec | Ruta | Estado |
 |---|---|---|---|---|
-| `N1` | Detección de formato por bytes mágicos, con rechazo explícito | S1 | inline | ⬜ |
+| `N1` | Detección de formato por bytes mágicos, con rechazo explícito | S1 | inline | ✅ **Hecho 2026-10-14** — módulo `:core`, `FormatDetector`, 10/10 |
 | `N2` | Fachada `sanitize(source, sink)` que despacha y **escribe atómicamente** | S1, S2, S3 | inline | ⬜ |
 | `N3` | Contrato de errores de dominio, sin okio ni excepciones crudas | S4 | inline | ⬜ |
 | `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ⬜ |
@@ -156,10 +156,11 @@ V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 El motor ISO-BMFF está terminado. Esto no es otra capa: es el camino que falta.
 
-1. **`N1` + `N2` + `N3`** — la fachada. Hoy `IsoBmffFileSanitizer` habla `BufferedSource` y asume que
-   el fichero es ISO-BMFF. La app no sabe nada de okio, recibe un `ContentResolver` y necesita saber
-   qué formato le ha llegado. Falta **detección por bytes**, **despacho**, **escritura atómica** y un
-   **contrato de errores propio**. Es una unidad pequeña y es lo que desbloquea todo lo demás.
+1. **`N2` + `N3`** — la fachada. `N1` ya está: `FormatDetector` en el módulo nuevo `:core`, diez
+   pruebas, y separa ISO-BMFF de HEIF leyendo la marca **y** la lista de marcas compatibles, porque
+   las dos son una caja `ftyp` y una HEIC con marca mayor genérica `mif1` se declararía vídeo. Falta
+   **despacho**, **escritura atómica** y el **contrato de errores propio**. Es una unidad pequeña y es
+   lo que desbloquea todo lo demás.
 2. **`V1`** — cerrar la vertical MP4: fichero → `sanitize` → fichero limpio con `framemd5` idéntico.
    Sin esto es una biblioteca; con esto hay un camino.
 3. **`A1` → `A2` → `A3` → `A4`** — módulo `:app`, manifest sin permisos, SAF con los **dos modos**

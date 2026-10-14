@@ -153,16 +153,19 @@ clean-fixtures:
 
 # ===== Tests =====
 
-# The JVM test suite for :data-iso
+# The JVM test suite for :core and :data-iso
 #
-# This module is pure Kotlin/JVM by design (decision D3b), so the suite runs with
+# Both modules are pure Kotlin/JVM by design (decision D3b), so the suite runs with
 # no Android SDK at all. That is what kept the entire ISO-BMFF engine testable
 # while the SDK was unavailable, and it is why a red suite here means the parser
 # is wrong, not that the machine is missing something.
+#
+# Both modules are listed because a new one whose tests the gate never runs is a
+# module with no tests at all, as far as the gate is concerned.
 [group('test')]
-[doc('Run the :data-iso JVM suite. Needs the fixtures; no Android SDK required.')]
+[doc('Run the :core and :data-iso JVM suites. Needs the fixtures; no Android SDK required.')]
 test: fixtures-check
-    @bash tools/gw :data-iso:test --console=plain
+    @bash tools/gw :core:test :data-iso:test --console=plain
 
 # Re-run the suite with no cached result
 #
@@ -170,15 +173,19 @@ test: fixtures-check
 # the log that is indistinguishable from "the tests ran and passed". Every QA
 # layer below re-runs, so a stale green can never be read as a fresh one.
 [group('test')]
-[doc('Re-run the :data-iso suite with --rerun-tasks, so no cached result can be reported as evidence.')]
+[doc('Re-run the JVM suites with --rerun-tasks, so no cached result can be reported as evidence.')]
 test-fresh: fixtures-check
-    @bash tools/gw :data-iso:test --rerun-tasks --console=plain
+    @bash tools/gw :core:test :data-iso:test --rerun-tasks --console=plain
 
 # One test class, fresh
 [group('test')]
-[doc('One test class, re-run. Usage: just test-one IsoBmffMoovSanitizerTest')]
+[doc('One test class in whichever module declares it, re-run. Usage: just test-one FormatDetectorTest')]
 test-one class: fixtures-check
-    @bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "com.metaexorcist.data.iso.{{class}}"
+    @if rg -q "{{class}}" core/src/test 2>/dev/null; then \
+      bash tools/gw :core:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+    elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
+      bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+    else echo "ningún módulo declara la clase {{class}}"; exit 1; fi
 
 # ===== QA externo =====
 
@@ -323,6 +330,7 @@ qa-sei: qa-files
 [group('qa')]
 [doc('Instruction and branch coverage of :data-iso, per class and total. Needs the fixtures.')]
 coverage: fixtures-check
+    @bash tools/gw :core:test :core:jacocoTestReport --rerun-tasks --console=plain >/dev/null
     @bash tools/gw :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
     @python3 tools/coverage.py
 
