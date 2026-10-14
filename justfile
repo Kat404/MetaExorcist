@@ -65,12 +65,25 @@ doctor:
     elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
     else missing exiftool "NO está en PATH en esta máquina; está en /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "lo necesita qa-oracle; sin él no hay oráculo diferencial"; fi; \
-    echo "── Android SDK (bloqueo conocido, no es un fallo de esta caja) ──"; \
-    if [ -n "${ANDROID_HOME:-}" ] || [ -d "$HOME/Android/Sdk" ]; then ok sdk "presente"; \
-    else echo "  · sdk        AUSENTE — bloquea ExifInterface, la verificación V1 y todo :app"; fi; \
+    echo "── Android SDK (devDependency local; no hace falta tocar el PATH) ──"; \
+    sdk=""; \
+    if [ -f local.properties ]; then sdk=$(sed -n 's/^sdk\.dir=//p' local.properties); fi; \
+    if [ -z "$sdk" ]; then sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.local/share/android-sdk}}"; fi; \
+    if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then \
+      ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') en ${sdk#"$HOME"/}"; \
+      for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
+        label=$(printf '%s' "$pkg" | tr '/' '-'); \
+        if [ -d "$sdk/$pkg" ]; then ok "$label" "instalado"; \
+        else echo "  · $label AUSENTE — instálalo con sdkmanager usando ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
+      done; \
+      echo "  · si mueves el SDK, actualiza sdk.dir en local.properties (está gitignorado)"; \
+    else \
+      echo "  · sdk        AUSENTE — bloquea ExifInterface, la verificación V1 y todo :app"; \
+      echo "               instálalo con cmdline-tools y apunta local.properties -> sdk.dir"; \
+    fi; \
     echo ""; \
     if [ $fail -ne 0 ]; then echo "QA degradado: falta toolchain dura."; exit 1; fi; \
-    echo "Toolchain completo. El SDK ausente no impide el QA del motor :data-iso."
+    echo "Toolchain completo. :data-iso corre entero sin el SDK; el SDK es lo que desbloquea :app y la verificación V1."
 
 # Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
 #

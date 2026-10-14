@@ -32,6 +32,11 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+# Android: el SDK se instala fuera del repo y se apunta desde local.properties, que sí se ignora.
+# El ZIP de command-line-tools pesa 181 MB y no tiene ninguna razón de estar en el historial.
+commandlinetools-linux-*.zip
+android-sdk/
+
 # ── Fixtures generados (decisión E1: el script es el fixture, no el archivo) ─
 # Los fixtures se generan con tools/generate-fixtures.sh y NUNCA se commitean.
 # Publicar un JPEG real de cámara en un repo público es publicar la foto.

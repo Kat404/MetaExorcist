@@ -76,7 +76,7 @@ Nada fuera de esta lista. Cualquier escritura adicional requiere autorización e
 | ID | Tarea | Estado |
 |---|---|---|
 | `ISO-0.1` | Repo, `LICENSE` (Apache-2.0), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
-| `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | 🔴 **BLOQUEADO — requiere permiso de instalación** |
+| `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | ✅ **Hecho 2026-10-14** — SDK en devDependency local, `local.properties` → `sdk.dir`, cero cambios en el PATH |
 | `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ✅ **Hecho 2026-10-12 — 5 fixtures, auto-verificados** |
 | `ISO-0.4` | Bootstrap del build Gradle verificable (`:data-iso` verde, JVM 21) | ✅ Hecho 2026-10-11 |
 
@@ -176,7 +176,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 **Hecho:** `ISO-0.1` completo.
 
-**Pendiente por bloqueo de toolchain:** el Android SDK. `ISO-0.3` (fixtures) quedó cerrado el 2026-10-12 y `ISO-0.4` también. `ISO-0.2` cerrado parcialmente: JDK 21 y Gradle 9.8.1 operativos; **Android SDK sigue roto** (paquete AUR `android-sdk 26.1.1-2`, de 2018, con `sdkmanager` que no arranca por `javax.xml/bind` eliminado del JDK en Java 11).
+`ISO-0.2` **cerrado el 2026-10-14.** JDK 21 y Gradle 9.8.1 ya operaban; el Android SDK venía roto por un paquete AUR de 2018 cuyo `sdkmanager` no arranca sin `javax.xml/bind`, eliminado del JDK en Java 11. Resuelto instalando las command-line-tools oficiales del propio Android (cmdline-tools 22.0) en una devDependency local, apuntada desde `local.properties`, que Gradle lee y git ignora. **Sin tocar el PATH.** `just doctor` lo verifica y lo reporta como informativo, igual que antes.
 
 ### Work unit 1 — 2026-10-12 · `ISO-1.3` completada
 
