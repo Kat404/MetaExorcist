@@ -90,7 +90,7 @@ cerrar ese punto sin hardware. Lo que sí puede es no hacerlo peor que hoy.
 |---|---|---|
 | 1 | **Ningún fixture tiene `pic_timing`.** | `qa-sei` no podría detectar la destrucción de timing. Probar ISO-1.9 sin esto es probar en vacío. |
 | 2 | **Ningún fixture usa `stz2`.** | El requisito de B4 de "actualizar `stz2`" queda **sin probar por construcción**, y `stz2` tiene tres anchos de campo (4, 8, 16 bits). |
-| 3 | **Los tres fixtures tienen un solo chunk** (`stsc` 1 entrada, `stco` 1 chunk). | La regla de "los chunks posteriores se desplazan" no se ejercita jamás. |
+| 3 | **Los tres fixtures tienen un solo chunk** (`stsc` 1 entrada, `stco` 1 chunk). | La regla de "los chunks posteriores se desplazan" no se ejercita jamás. **Cerrado** por `sei-multichunk.mp4`. |
 
 **Los tres huecos se cierran ANTES de escribir código de producción**, porque un fixture que falta
 convierte un test verde en decoración.
@@ -177,7 +177,9 @@ just qa                      # gate completo, con lint dentro de check
 
 _(se completa al cerrar cada unidad)_
 
-### Work unit 1 — 2026-10-14 · fixtures que cierran los puntos ciegos: **2 de 3**
+### Work unit 1 — 2026-10-14 · fixtures que cierran los puntos ciegos: **3 de 3**
+
+> Cerrado con el work unit 2, que resolvió el bloqueo de `sei-multichunk.mp4`.
 
 `tools/mp4-fixtures.py`, invocado desde `tools/generate-fixtures.sh`. La codificación sigue siendo de
 FFmpeg, bit a bit reproducible; el script solo hace cirugía de cajas sobre su salida y se autoverifica
@@ -187,37 +189,44 @@ con `ffmpeg -f null -`. Determinismo comprobado: dos corridas completas dan los 
 |---|---|---|
 | `sei-mixed-sei.mp4` (4 032 B) | `pic_timing` **y** GPS en el MISMO NAL SEI | ✅ decodifica |
 | `sei-stz2.mp4` (4 019 B) | `stz2` de 16 bits, que FFmpeg nunca escribe | ✅ decodifica |
-| `sei-multichunk.mp4` | varios chunks, único caso donde `stco` se desplaza | 🔴 **BLOQUEADO** |
+| `sei-multichunk.mp4` (4 045 B) | varios chunks, único caso donde `stco` se desplaza | ✅ decodifica |
 
 **Por qué el mixto obliga a reescribir el NAL y no a borrarlo.** Con `pic_timing` y el GPS en el mismo
 NAL, un borrador que borrase el NAL entero reprobaría los frames y perdería el timing, y nada lo
 detectaría. El fixture convierte esa pérdida en un fallo visible.
 
-### El bloqueo, medido y no resuelto
+### El bloqueo de `stsc`: resuelto, y no era un layout exótico
 
-**`stsc` tiene un layout que el spec no describe.** En el fixture original la caja mide 28 bytes:
+El work unit anterior dejó este tercer fixture bloqueado con esta hipótesis: «`stsc` tiene un layout
+que el spec no describe, 4 bytes obligatorios que FFmpeg escribe y la especificación no». **Es
+falso, y lo resolved midiendo los bytes en vez de leyendo `mov_read_stsc`.**
 
-```
-4 version/flags · 4 entry_count=1 · 8 entrada (first_chunk=1, samples_per_chunk=5) · 4 MÁS
-```
-
-Reconstruirla al tamaño del spec da un archivo 4 bytes más corto que **no decodifica**: esos 4 bytes
-son obligatorios para el demuxer aunque no estén en ISO/IEC 14496-12.
-
-Y escribir 2 entradas tampoco vale: ffmpeg responde
+El `stsc` del fixture original mide 28 bytes, y su payload son 20:
 
 ```
-STSC entry 1 is invalid (first=3 count=0 id=40)
++00  00000000  version/flags
++04  00000001  entry_count = 1
++08  00000001  first_chunk            = 1
++12  00000005  samples_per_chunk     = 5
++16  00000001  sample_description_id = 1     ← los "4 bytes de más"
 ```
 
-es decir leyó la **segunda** entrada 4 bytes tarde — justo el desfase de aquellos 4 bytes. Aislado por
-experimento: con `stco` partido y `stsc` intacto el archivo **decodifica**; el problema es `stsc`.
+8 de cabecera + 20 de payload = 28. **Es exactamente lo que dice ISO/IEC 14496-12**: la lectura
+anterior contaba «8 de entrada + 4 de más» porque nuncaGgnamedó el tercer campo.
 
-**Consecuencia sobre la spec:** **S7 queda sin poder probarse.** Y no es un detalle de fixture: si
-nuestro understanding de `stsc` está incompleto, el código de producción que escriba `stsc` hereda el
-mismo error. Hay que averiguar qué es ese layout — leyendo `mov_write_stsc_tag` / `mov_read_stsc` de
-FFmpeg, o con un archivo real de varios chunks producido por otra herramienta — **antes** de escribir la
-rama de `stco` de ISO-1.9.
+El defecto real estaba en el generador, `tools/mp4-fixtures.py`, que escribía la entrada con
+`struct.pack(">II", ...)`, **dos** uint32 en vez de tres. Con dos entradas eso deja la caja 4 bytes
+por entrada más corta; el demuxer lee la segunda entrada 4 bytes tarde y se le mete dentro de la caja
+vecina. De ahí el `id=40` del error que se había registrado: `0x28` son 40, y son el campo `size` de
+la caja `stsz` siguiente. No era un cuarto campo misterioso — era el vecino.
+
+Medido después del arreglo: `stsc` de 40 bytes con las entradas `(1,2,1)` y `(2,3,1)`, `stco` con los
+chunks 48 y 2554, y el NAL SEI cayendo en `[52, 798)`, dentro del chunk 1 `[48, 2554)`. Esa última
+comprobación es la que hace que el fixture sirva: al encoger el SEI, el segundo chunk se desplaza y
+`stco` está obligado a corregirlo. Sin ella el archivo decodificaría pero no ejercitaría S7.
+
+**Consecuencia sobre la spec: S7 deja de estar sin poder probarse.** Y el riesgo sobre el código de
+producción que escribiera `stsc` era infundado: el layout es el del spec.
 
 ### Lo que este work unit cambió en el diseño
 
@@ -232,3 +241,37 @@ rama de `stco` de ISO-1.9.
   de caja calculado **antes** de un splice que desplaza lo que viene después (era `stsz`, que vive en
   `moov`, detrás de `mdat`); ajustar una caja hija **sin corregir sus contenedores**; y buscar una caja
   por el string de su tipo en vez de parsear la jerarquía.
+- Una cuarta, y la más cara: **contar bytes de un hexdump sin nombrar los campos**. Leídos a ojo, 20
+  bytes de payload se cuentan como «8 de entrada y 4 de más», y ese «de más» se convierte en un layout
+  inexistente que bloquea trabajo entero. Nombrar cada campo contra el spec cuesta un minuto y es lo
+  que distingue un bloqueo real de un error de lectura.
+
+### Work unit 2 — 2026-10-14 · `sei-multichunk.mp4` desbloqueado, y el bloqueo era nuestro
+
+Solo `tools/mp4-fixtures.py` y este documento. Sin tocar ISO-1.9 ni el SDK de Android.
+
+**Verificado en esta corrida:**
+
+| Comprobación | Resultado |
+|---|---|
+| `stsc` del fixture original, payload byte a byte | 20 B: `ver/flags`, `entry_count=1`, `(1, 5, 1)` — los 3 campos del spec |
+| RED: `make_multichunk` con `>II` | 4 037 B, `stsc` de 32 B, `ffmpeg` → `error reading header` |
+| GREEN: entrada con `>III` | 4 045 B, `stsc` de 40 B, entradas `[(1,2,1), (2,3,1)]` |
+| `stco` resultante | 2 chunks: 48 y 2554 (= 48 + 2296 + 210) |
+| NAL SEI dentro del chunk 1 | `[52, 798)` ⊂ `[48, 2554)` |
+| Decodificación | 5 frames, sin errores |
+| Determinismo | dos corridas, mismos md5 |
+| `ruff check` · `ruff format` · `ty check` sobre `tools/*.py` | 0 · 3 formateados · sin errores |
+
+Los tres checks que el generador hace ahora sobre el fixture nuevo no son decorativos: el segundo
+comprueba que `stco` quedó partido de verdad, y el tercero que el SEI cae en el **primer** chunk. Un
+fixture multi-chunk donde el SEI estuviera en el segundo decodificaría igual y dejaría S7 sin probar.
+
+**Lint de Python, que hasta ahora no existía en el gate:** `ruff` y `ty` estaban disponibles en el
+PATH pero nadie los corría. `ruff` encontró 11 hallazgos y los 11 están corregidos: cuatro imports
+muertos en `tools/acceptance.py`, `re.S` → `re.DOTALL` en `tools/coverage.py`, `check=False`
+explícito en dos `subprocess.run`, y cuatro variables sin usar en `tools/mp4-fixtures.py`. `ty` pasó
+limpio la primera vez.
+
+**Lo que este work unit NO hizo, a propósito:** la rama de producción de S7. El fixture ya existe y
+decodifica; escribir el código que encoge el SEI y corrige `stco` es ISO-1.9, que sigue entero.

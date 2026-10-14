@@ -154,7 +154,7 @@ def make_mixed_sei(src: bytes) -> bytes:
     mensaje no decodifica como ff-coded; insertar en cabeza no necesita parsear nada.
     """
     _, _, _, nal_at, nal_len = sei_nal_span(src)
-    stsz_p, sizes, _ = sample_table(src)
+    _, sizes, _ = sample_table(src)
     body = src[nal_at : nal_at + nal_len]
     if not (body[1] == 0x05 and UUID_TEXT in body):
         raise ValueError("el NAL SEI no parece el que carries el fixture UUID")
@@ -186,9 +186,8 @@ def make_stz2(src: bytes) -> bytes:
             f"esto asume que moov es la última caja, y no lo es: {last[0][-1]}"
         )
 
-    stsz_off, stsz_size, stsz_hdr = find(src, "stsz")
+    stsz_off, stsz_size, _ = find(src, "stsz")
     _, sizes, _ = sample_table(src)
-    p = stsz_off + stsz_hdr
     payload = bytearray(struct.pack(">I", 0))  # version/flags
     payload += bytes(
         [0, 0, 0, 16]
@@ -257,8 +256,7 @@ def make_multichunk(src: bytes) -> bytes:
 
     split = 2
     second_offset = chunks[0] + sum(sizes[:split])
-    stco_off, stco_size, stco_h = find(src, "stco")
-    stco_path = path_of(src, "stco")
+    stco_off, stco_size, _ = find(src, "stco")
     stsc_path = path_of(src, "stsc")
     stsc_off, stsc_size, stsc_h = find(src, "stsc")
 
@@ -266,9 +264,13 @@ def make_multichunk(src: bytes) -> bytes:
     stco_payload += struct.pack(">I", chunks[0]) + struct.pack(">I", second_offset)
     stco_box = struct.pack(">I", 8 + len(stco_payload)) + b"stco" + bytes(stco_payload)
 
+    # Una entrada de `stsc` son TRES uint32: first_chunk, samples_per_chunk y
+    # sample_description_id. Escribir solo los dos primeros deja la caja 4 bytes por entrada más
+    # corta, el demuxer lee la entrada siguiente dentro de la caja vecina y el archivo no abre.
+    sample_desc_id = struct.unpack_from(">I", src, stsc_off + stsc_h + 16)[0]
     stsc_payload = bytearray(struct.pack(">I", 0) + struct.pack(">I", 2))
-    stsc_payload += struct.pack(">II", 1, split)
-    stsc_payload += struct.pack(">II", 2, len(sizes) - split)
+    stsc_payload += struct.pack(">III", 1, split, sample_desc_id)
+    stsc_payload += struct.pack(">III", 2, len(sizes) - split, sample_desc_id)
     stsc_box = struct.pack(">I", 8 + len(stsc_payload)) + b"stsc" + bytes(stsc_payload)
 
     out = bytearray(
@@ -299,6 +301,7 @@ def decodes(path: Path) -> None:
         ["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"],
         capture_output=True,
         text=True,
+        check=False,
     )
     check(
         f"{path.name} decodifica sin errores",
@@ -356,27 +359,41 @@ def main() -> int:
     )
     decodes(stz2)
 
-    # 3 · varios chunks — BLOQUEADO, y el motivo está medido.
-    #
-    # El fixture ORIGINAL trae un `stsc` de 28 bytes: 4 de version/flags, 4 de entry_count=1,
-    # 8 de la entrada (1,5) y **4 bytes más que el spec no describe**. Reconstruirlo a mano da un
-    # archivo 4 bytes más corto que no decodifica, así que esos 4 bytes son obligatorios para el
-    # demuxer aunque no estén en la especificación.
-    #
-    # Y con 2 entradas tampoco funciona: ffmpeg responde
-    #   STSC entry 1 is invalid (first=3 count=0 id=40)
-    # es decir leyó la SEGUNDA entrada 4 bytes tarde. Lo que yo tomaba por relleno final es en
-    # realidad el final de la segunda entrada. Sin saber qué es ese layout no se puede escribir un
-    # `stsc` de varias entradas a mano, y adivinarlo produciría un fixture que parece válido y no lo
-    # es. Por eso NO se construye todavía: la spec de ISO-1.9 (S7, el desplazamiento de `stco`)
-    # queda sin poder probarse hasta que se aclare el layout real que escribe ffmpeg.
-    print(
-        "  ⚠ sei-multichunk.mp4 BLOQUEADO: layout de stsc sin aclarar (motivo en el código)"
+    # 3 · varios chunks — el único escenario donde `stco` se desplaza.
+    multichunk = gen / "sei-multichunk.mp4"
+    multichunk.write_bytes(make_multichunk(src))
+    data = multichunk.read_bytes()
+
+    stsc_at, _, stsc_hdr = find(data, "stsc")
+    entries = [
+        struct.unpack_from(">III", data, stsc_at + stsc_hdr + 8 + 12 * i)
+        for i in range(struct.unpack_from(">I", data, stsc_at + stsc_hdr + 4)[0])
+    ]
+    check(
+        "sei-multichunk.mp4: stsc con 2 entradas de 3 campos",
+        entries == [(1, 2, 1), (2, 3, 1)],
+        f"entradas={entries}",
     )
 
-    print(
-        "\nDos derivados listos. El tercero sigue bloqueado y su motivo está escrito arriba."
+    _, sizes, chunks = sample_table(data)
+    check(
+        "sei-multichunk.mp4: stco con 2 chunks y el segundo desplazado",
+        len(chunks) == 2 and chunks[1] == chunks[0] + sum(sizes[:2]),
+        f"chunks={chunks}",
     )
+
+    # La condición que hace que este fixture sirva: el NAL SEI tiene que caer dentro del PRIMER
+    # chunk, porque al encogerlo se desplaza el segundo y `stco` tiene que corregirlo. Sin esto el
+    # fixture decodificaría pero no ejercitaría S7.
+    _, _, _, sei_at, sei_len = sei_nal_span(data)
+    check(
+        "sei-multichunk.mp4: el NAL SEI cae dentro del primer chunk",
+        chunks[0] <= sei_at and sei_at + sei_len <= chunks[1],
+        f"SEI=[{sei_at},{sei_at + sei_len}) chunk1=[{chunks[0]},{chunks[1]})",
+    )
+    decodes(multichunk)
+
+    print("\nTres derivados listos.")
     return 0
 
 
