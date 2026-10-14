@@ -103,6 +103,32 @@ fallar. Los gates son `qa-oracle` y `qa-acceptance`.
 **RDD está desactivado** (global). Ninguna receta lo invoca como gate. Reactivarlo es una decisión
 del owner, no una reparación que haga un agente.
 
+## Todo Python pasa por `ruff` y `ty`
+
+`ruff` y `ty` **ya están en el PATH**: no los instales y no asumas que faltan. Úsalos tal cual.
+
+| Herramienta | Qué responde |
+| --- | --- |
+| `ruff check tools/` | estilo e imports muertos |
+| `ruff format --check tools/` | que el archivo esté formateado |
+| `ty check tools/` | errores de tipos |
+
+Córrelos **siempre que vayas a tocar un `.py` de `tools/`** — al empezar, no solo al cerrar. Los tres
+tienen que responder limpios antes de dar el cambio por terminado, y volver a pasarlos **después** de
+la edición que verifique que el script sigue haciendo su trabajo.
+
+Ojo con dos cosas que se aprenden usando:
+
+- `ruff` marca como *unsafe* los arreglos que pueden alterar comportamiento. No apliques
+  `--unsafe-fixes` a ciegas: revisa ese diff a mano.
+- Cuando una corrección toque un `.py` que participa en el pipeline de QA, hay que **reejecutar la
+  QA real**, no solo el linter. El lint dice que el código es válido; la QA dice que el fixture sigue
+  generándose y decodificando.
+
+Esto **no** está cableado en `just qa`, que sigue siendo Kotlin-only. Es QA a mano y por eso depende
+de que el agente se acuerde. El día que se añadió la regla, `ruff` encontró 11 hallazgos vivos en
+`tools/`. Se observó, no se previó.
+
 ## Todo Gradle pasa por `tools/gw`
 
 `just` no llama a `./gradlew` directamente: llama a `bash tools/gw`, que **elige el JVM** y ejecuta
