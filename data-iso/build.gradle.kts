@@ -2,6 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
     // detekt y ktlint: DECLARADOS, CONFIGURADOS y MEDIDOS, pero NO aplicados. Aplicarlos mete el
     // lint dentro de `check`, y con hallazgos abiertos eso pone `just qa` en rojo y deja el repo sin
     // gate. Se cablean cuando lo que queda esté resuelto o documentado, no antes.
@@ -55,3 +57,8 @@ tasks.test {
 // 17 (Android's ceiling, decision B1), so the analysis has to be pinned to the same target or it
 // analyses a language level nobody ships. See the plugin block: the pinning does not hold under
 // Gradle 9 here, so lint lives in the CI image, which pins JDK 21.
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(files("$rootDir/detekt.yml"))
+}

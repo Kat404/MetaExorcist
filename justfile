@@ -104,13 +104,13 @@ fixtures-check:
 [group('check')]
 [doc('Assemble and test :data-iso.')]
 build:
-    @./gradlew :data-iso:build
+    @bash tools/gw :data-iso:build
 
 # Every Gradle check in the module
 [group('check')]
 [doc('Every Gradle check in :data-iso.')]
 check:
-    @./gradlew :data-iso:check
+    @bash tools/gw :data-iso:check
 
 # Clean build artifacts
 #
@@ -143,7 +143,7 @@ clean-fixtures:
 [group('test')]
 [doc('Run the :data-iso JVM suite. Needs the fixtures; no Android SDK required.')]
 test: fixtures-check
-    @./gradlew :data-iso:test --console=plain
+    @bash tools/gw :data-iso:test --console=plain
 
 # Re-run the suite with no cached result
 #
@@ -153,13 +153,13 @@ test: fixtures-check
 [group('test')]
 [doc('Re-run the :data-iso suite with --rerun-tasks, so no cached result can be reported as evidence.')]
 test-fresh: fixtures-check
-    @./gradlew :data-iso:test --rerun-tasks --console=plain
+    @bash tools/gw :data-iso:test --rerun-tasks --console=plain
 
 # One test class, fresh
 [group('test')]
 [doc('One test class, re-run. Usage: just test-one IsoBmffMoovSanitizerTest')]
 test-one class: fixtures-check
-    @./gradlew :data-iso:test --rerun-tasks --console=plain --tests "com.metaexorcist.data.iso.{{class}}"
+    @bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "com.metaexorcist.data.iso.{{class}}"
 
 # ===== QA externo =====
 
@@ -186,7 +186,7 @@ qa-files: fixtures-check
     PROBE=data-iso/src/test/kotlin/com/metaexorcist/data/iso/QaProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-probe.kt "$PROBE"; \
-    out=$(./gradlew :data-iso:test --rerun-tasks --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
+    out=$(bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
     if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
     if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
       echo "✗ el probe no produjo archivos en $QA_DIR — el veredicto sería vacío, no limpio"; \
@@ -304,7 +304,7 @@ qa-sei: qa-files
 [group('qa')]
 [doc('Instruction and branch coverage of :data-iso, per class and total. Needs the fixtures.')]
 coverage: fixtures-check
-    @./gradlew :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
+    @bash tools/gw :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
     @python3 tools/coverage.py
 
 # Which acceptance criteria are actually proven right now

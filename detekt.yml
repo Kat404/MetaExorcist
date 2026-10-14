@@ -12,7 +12,7 @@ style:
     # 0xFF es la máscara de un byte al decodificar big-endian, no un número sin nombre. Los seis
     # hallazgos que quita eran `it.code <= 0xFF`, `(acc shl 8) or (byte.toLong() and 0xFF)` y
     # `payload[i].toInt() and 0xFF`: el mismo enmascaramiento escrito de tres formas.
-    ignoreNumbers: ['-1', '0', '1', '2', '0xFF', '0xff', '0x7F', '0x7f']
+    ignoreNumbers: ['-1', '0', '1', '2', '0xFF', '0xFFL', '0xff', '0x7F', '0x7f']
 
 complexity:
   # nextBox queda por encima de los umbrales por defecto y eso es una DECISIÓN PENDIENTE, no un

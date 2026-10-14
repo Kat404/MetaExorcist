@@ -11,9 +11,9 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 2
 
+# El JDK lo elige tools/gw, que es el único sitio donde vive ese requisito. Aquí solo se informa.
 major=$(java -version 2>&1 | head -1 | sed 's/.*version "\([0-9][0-9]*\).*/\1/')
-if [ "${major:-0}" -gt 22 ] && [ -x /usr/lib/jvm/java-21-openjdk/bin/java ]; then
-    export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+if [ "${major:-0}" -gt 22 ]; then
     echo "  · JVM por defecto es $major; Gradle corre con JDK 21 para el análisis"
 fi
 
@@ -24,7 +24,7 @@ rc=0
 # qué, en vez de fingir que no hay nada que ver.
 # El nombre de tarea se busca sin prefijo de proyecto: Gradle 9 lista las tareas de un subproyecto por
 # su nombre corto, y un patrón que exija 'data-iso:' da negativo sobre una build que sí lo tiene.
-if ! ./gradlew :data-iso:tasks --all --console=plain 2>/dev/null | grep -qE '(^|[[:space:]])detekt([[:space:]]|$)'; then
+if ! bash tools/gw :data-iso:tasks --all --console=plain 2>/dev/null | grep -qE '(^|[[:space:]])detekt([[:space:]]|$)'; then
     echo "  ⚠ detekt y ktlint NO están aplicados en este build."
     echo ""
     echo "  Se aplicaron solo para MEDIR. La ruta B de ktlint y las excepciones de detekt ya están"
@@ -39,7 +39,7 @@ if ! ./gradlew :data-iso:tasks --all --console=plain 2>/dev/null | grep -qE '(^|
 fi
 
 echo "── detekt ──"
-detekt_out=$(./gradlew :data-iso:detekt --console=plain 2>&1)
+detekt_out=$(bash tools/gw :data-iso:detekt --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else
@@ -55,7 +55,7 @@ fi
 
 echo ""
 echo "── ktlint ──"
-ktlint_out=$(./gradlew :data-iso:ktlintCheck --console=plain 2>&1)
+ktlint_out=$(bash tools/gw :data-iso:ktlintCheck --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else

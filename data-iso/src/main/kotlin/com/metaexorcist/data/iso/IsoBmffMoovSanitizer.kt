@@ -69,7 +69,7 @@ object IsoBmffMoovSanitizer {
     /** The one box this object accepts. */
     private const val TYPE_MOOV = "moov"
 
-    /** `size == 1` defers the real length to the 64-bit `largesize` field. Mirrors `IsoBmffHeader`, which is internal. */
+    /** `size == 1` defers the real length to the 64-bit `largesize` field. Mirrors `IsoBmffHeader`. */
     private const val LARGESIZE_MARKER = 1L
 
     /** `size == 0` means "runs to the end of the enclosing scope", which inside `moov` means absorbing its siblings. */
@@ -86,6 +86,12 @@ object IsoBmffMoovSanitizer {
 
     /** The sample description box: a version/flags header followed by the sample entries themselves. */
     private const val TYPE_STSD = "stsd"
+
+    /** Width of the big-endian `size` field every box header starts with. */
+    private const val SIZE_FIELD_LENGTH = 4
+
+    /** Width of the four-character type field that follows it. */
+    private const val TYPE_FIELD_LENGTH = 4
 
     /** `version/flags`(4) + `entry_count`(4): where the sample entries start inside an `stsd` payload. */
     private const val STSD_ENTRIES_OFFSET = 8
@@ -174,7 +180,12 @@ object IsoBmffMoovSanitizer {
      *
      * The copy matters: the input box is immutable and shared, and zeroing in place would corrupt it
      * for whatever else is holding it.
+     *
+     * Three throws on purpose: empty payload, unknown version and too-short payload are three
+     * different mistakes, and a caller that fixed one of them should not be told it fixed another.
+     * In a parser the message is the product. detekt's limit is two.
      */
+    @Suppress("ThrowsCount")
     private fun zeroTimestamps(box: IsoBmffBox): ByteArray {
         if (box.payload.isEmpty()) {
             throw IsoBmffParseException("Box '${box.type}' has an empty payload, so it declares no version")
@@ -219,9 +230,10 @@ object IsoBmffMoovSanitizer {
         val payload = stsd.payload.copyOf()
         var offset = STSD_ENTRIES_OFFSET
         while (offset + IsoBmffBox.HEADER_SIZE <= payload.size) {
-            val size = payload.copyOfRange(offset, offset + 4).toBigEndianLong()
+            val size = payload.copyOfRange(offset, offset + SIZE_FIELD_LENGTH).toBigEndianLong()
             if (size < IsoBmffBox.HEADER_SIZE || size > payload.size - offset) break
-            val type = payload.copyOfRange(offset + 4, offset + IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
+            val typeAt = offset + SIZE_FIELD_LENGTH
+            val type = payload.copyOfRange(typeAt, typeAt + TYPE_FIELD_LENGTH).toString(Charsets.ISO_8859_1)
             if (type in VISUAL_SAMPLE_ENTRY_TYPES && size >= MIN_SAMPLE_ENTRY_SIZE) {
                 val start = offset + IsoBmffBox.HEADER_SIZE + SAMPLE_ENTRY_FIXED_FIELDS
                 payload.fill(0, start, start + COMPRESSOR_NAME_LENGTH)

@@ -220,8 +220,26 @@ archivo que ningún decodificador puede leer. Y `just qa-acceptance`, cuyo crite
 
 ### Pendiente de esta unidad
 
-- **Las 15 líneas largas** y los 14 newlines finales: sin decidir. Los newlines son mecánicos; las
-  líneas largas son parte comentario y parte código, y ahí la decisión es de estilo, no técnica.
-- **Los 3 `MagicNumber` restantes**: una constante `BITS_PER_BYTE` en el decodificador big-endian.
-- **Cablear el lint a `check`**: solo cuando lo anterior esté en cero o documentado. Hasta entonces el
-  repo conserva su gate, que vale más que un lint que nadie puede correr.
+**Nada. Work unit 2 cerrado el 2026-10-13:**
+
+| | Inicio | Ahora |
+|---|---|---|
+| ktlint | 226 | **0** |
+| detekt | 42 | **0** |
+
+Y el lint quedó **cableado al gate**: los plugins están aplicados, así que `check` corre ktlint y
+detekt, y `just qa` no puede pasar con hallazgos abiertos. Ese era el orden que importaba —medir
+antes de cablear— porque al revés el repo se queda sin gate.
+
+**Cómo puede el gate usar JDK 21 sin escribirlo en la config.** `tools/gw` es un wrapper que elige el
+JVM y ejecuta Gradle, y todas las recetas pasan por ahí. Sin él, `check` falla en cuanto detekt mira el
+`--jvm-target` del JDK 27 del host. Hardcodear la ruta en `gradle.properties` habría roto la imagen
+de CI, donde JDK 21 vive en otro sitio.
+
+### Lo que NO se hizo, y por qué
+
+- **`nextBox` no se extrajo** (work unit 3). Al bajar todo lo demás a cero, `nextBox` dejó de ser el
+  único problema, y los dos `@Suppress` que lleva son la alternativa legítima que el propio plan
+  contemplaba: razón escrita en el sitio, no un baseline. La extracción sigue siendo buena idea, pero
+  es una decisión que se puede tomar con el repo YA gateado, que es un punto mucho más seguro.
+- **El generador de fixtures dentro del contenedor**: demostrado no igualable (work unit 1).

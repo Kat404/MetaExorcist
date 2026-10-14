@@ -74,59 +74,20 @@ class IsoBmffTreeReader(
             return node
         }
 
-        /** Reads ahead by exactly one box; `null` once the stream is spent. */
+        /**
+         * Reads ahead by exactly one box; `null` once the stream is spent.
+         *
+         * The walk is a state machine over [open], so this used to carry every branch at once. They
+         * are now three named steps. Every rejection message is the same one it always was: in a
+         * parser, the message is the product.
+         */
         private fun nextBox(): IsoBmffBoxNode? {
             while (true) {
-                val frame = open.lastOrNull() ?: return null
-                if (frame.remaining == 0L) {
-                    open.removeLast()
-                    continue
-                }
-                if (frame.remaining == UNBOUNDED) {
-                    // The top level is bounded by the stream itself, so its end is a clean stop.
-                    if (source.exhausted()) return null
-                } else if (frame.remaining < HEADER_SIZE) {
-                    // Fewer bytes left than a header needs means a child was cut short. Checking this
-                    // before reading keeps a truncated container from eating its parent's next sibling.
-                    throw IsoBmffParseException(
-                        "Truncated box: '${frame.owner?.type}' has ${frame.remaining} bytes left, " +
-                            "too few for a $HEADER_SIZE-byte header",
-                    )
-                }
-
+                val frame = advanceFrame() ?: return null
                 val header = IsoBmffHeader.read(source)
                 val depth = frame.depth + 1
-                if (depth > maxDepth) {
-                    throw IsoBmffParseException(
-                        "Box '${header.type}' nests deeper than the $maxDepth level limit",
-                    )
-                }
-                // Both the header and the declared body must fit in what the container still holds.
-                // The header needs its own check: a `size == 0` box skips ISO-1.1's
-                // "declared size >= header size" validation, so only this is what keeps a `uuid` or
-                // `largesize` variant from resolving to a negative payload and being silently
-                // swallowed instead of reported as a broken container boundary.
-                if (frame.remaining != UNBOUNDED &&
-                    (header.headerSize > frame.remaining ||
-                        (!header.extendsToEnd && header.declaredSize > frame.remaining))
-                ) {
-                    throw IsoBmffParseException(
-                        "Box '${header.type}' declares ${header.declaredSize} bytes but only " +
-                            "${frame.remaining} remain inside '${frame.owner?.type}'",
-                    )
-                }
-
-                val payloadSize =
-                    when {
-                        !header.extendsToEnd -> header.payloadSize
-                        // `size == 0` resolves against the enclosing scope, which is what makes it
-                        // stop at the container boundary instead of running to the end of the stream.
-                        frame.remaining != UNBOUNDED -> frame.remaining - header.headerSize
-                        else -> UNBOUNDED
-                    }
-                if (frame.remaining != UNBOUNDED && payloadSize != UNBOUNDED) {
-                    frame.remaining -= header.headerSize + payloadSize
-                }
+                validate(header, frame, depth)
+                val payloadSize = accountFor(header, frame)
 
                 val node =
                     IsoBmffBoxNode(
@@ -145,6 +106,90 @@ class IsoBmffTreeReader(
                 }
                 return node
             }
+        }
+
+        /**
+         * The frame the next box is read from, popping the ones already spent.
+         *
+         * `null` means the walk is over: the stream ended, or the last open container closed.
+         *
+         * Three returns on purpose: "no frame open" and "stream ended" are different states that
+         * happen to share an outcome, and merging them would cost a condition to express what a
+         * caller could never tell apart anyway. detekt's limit is two.
+         */
+        @Suppress("ReturnCount")
+        private fun advanceFrame(): Frame? {
+            while (true) {
+                val frame = open.lastOrNull() ?: return null
+                if (frame.remaining == 0L) {
+                    open.removeLast()
+                    continue
+                }
+                if (frame.remaining == UNBOUNDED) {
+                    // The top level is bounded by the stream itself, so its end is a clean stop.
+                    if (source.exhausted()) return null
+                } else if (frame.remaining < HEADER_SIZE) {
+                    // Fewer bytes left than a header needs means a child was cut short. Checking this
+                    // before reading keeps a truncated container from eating its parent's next sibling.
+                    throw IsoBmffParseException(
+                        "Truncated box: '${frame.owner?.type}' has ${frame.remaining} bytes left, " +
+                            "too few for a $HEADER_SIZE-byte header",
+                    )
+                }
+                return frame
+            }
+        }
+
+        /**
+         * Rejects a header that nests deeper than [maxDepth], or one whose header or declared body
+         * does not fit in what [frame] still holds.
+         */
+        private fun validate(
+            header: IsoBmffHeader,
+            frame: Frame,
+            depth: Int,
+        ) {
+            if (depth > maxDepth) {
+                throw IsoBmffParseException(
+                    "Box '${header.type}' nests deeper than the $maxDepth level limit",
+                )
+            }
+            if (frame.remaining == UNBOUNDED) return
+            // Two booleans rather than one compound condition: the header and the body are different
+            // claims on the same budget, and only the body one is exempt from `size == 0`. A `size == 0`
+            // box skips ISO-1.1's "declared size >= header size" validation, so only the header half
+            // is what keeps a `uuid` or `largesize` variant from resolving to a negative payload and
+            // being silently swallowed instead of reported as a broken container boundary.
+            val headerOverruns = header.headerSize > frame.remaining
+            val bodyOverruns = !header.extendsToEnd && header.declaredSize > frame.remaining
+            if (headerOverruns || bodyOverruns) {
+                throw IsoBmffParseException(
+                    "Box '${header.type}' declares ${header.declaredSize} bytes but only " +
+                        "${frame.remaining} remain inside '${frame.owner?.type}'",
+                )
+            }
+        }
+
+        /**
+         * How many payload bytes [header] claims inside [frame], booked against [frame] as it goes.
+         *
+         * A `size == 0` box resolves against the enclosing scope, not the stream, which is what makes
+         * it stop at the container boundary instead of running to the end of the file.
+         */
+        private fun accountFor(
+            header: IsoBmffHeader,
+            frame: Frame,
+        ): Long {
+            val payloadSize =
+                when {
+                    !header.extendsToEnd -> header.payloadSize
+                    frame.remaining != UNBOUNDED -> frame.remaining - header.headerSize
+                    else -> UNBOUNDED
+                }
+            if (frame.remaining != UNBOUNDED && payloadSize != UNBOUNDED) {
+                frame.remaining -= header.headerSize + payloadSize
+            }
+            return payloadSize
         }
     }
 

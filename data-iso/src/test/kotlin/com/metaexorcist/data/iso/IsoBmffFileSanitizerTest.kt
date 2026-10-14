@@ -39,31 +39,40 @@ class IsoBmffFileSanitizerTest {
     private fun sanitizeBytes(input: ByteArray): ByteArray =
         Buffer().apply { IsoBmffFileSanitizer.sanitize(Buffer().write(input), this) }.readByteArray()
 
+    /**
+     * Every top-level box as the raw header describes it: where it starts, how long it is, its type.
+     *
+     * `offsetOf` and `topLevelTypes` were two copies of this loop. They are now one walk with two
+     * readers on top, which is what the duplicated long line actually pointed at.
+     */
+    private fun declaredSizeAt(
+        bytes: ByteArray,
+        offset: Int,
+    ): Int =
+        bytes.copyOfRange(offset, offset + 4).fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }.toInt()
+
+    private fun topLevelBoxes(bytes: ByteArray): List<Triple<Int, Int, String>> {
+        val found = mutableListOf<Triple<Int, Int, String>>()
+        var offset = 0
+        while (offset + IsoBmffBox.HEADER_SIZE <= bytes.size) {
+            val declared = declaredSizeAt(bytes, offset).toLong()
+            val type = bytes.copyOfRange(offset + 4, offset + IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
+            val size = if (declared == 0L) bytes.size - offset else declared.toInt()
+            found.add(Triple(offset, size, type))
+            offset += size
+        }
+        return found
+    }
+
     /** Byte offset at which the top-level box of [type] starts, found by walking real headers. */
     private fun offsetOf(
         bytes: ByteArray,
         type: String,
-    ): Int {
-        var offset = 0
-        while (offset + IsoBmffBox.HEADER_SIZE <= bytes.size) {
-            val declared = bytes.copyOfRange(offset, offset + 4).fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }
-            val boxType = bytes.copyOfRange(offset + 4, offset + IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
-            if (boxType == type) return offset
-            offset += if (declared == 0L) bytes.size - offset else declared.toInt()
-        }
-        error("no top-level '$type' box found")
-    }
+    ): Int =
+        topLevelBoxes(bytes).firstOrNull { it.third == type }?.first
+            ?: error("no top-level '$type' box found")
 
-    private fun topLevelTypes(bytes: ByteArray): List<String> {
-        val types = mutableListOf<String>()
-        var offset = 0
-        while (offset + IsoBmffBox.HEADER_SIZE <= bytes.size) {
-            val declared = bytes.copyOfRange(offset, offset + 4).fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }
-            types.add(bytes.copyOfRange(offset + 4, offset + IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1))
-            offset += if (declared == 0L) bytes.size - offset else declared.toInt()
-        }
-        return types
-    }
+    private fun topLevelTypes(bytes: ByteArray): List<String> = topLevelBoxes(bytes).map { it.third }
 
     /** A `moov` carrying a `udta` of [udtaBytes], alongside a plain leaf so `moov` is not empty. */
     private fun moovWithUdta(udtaBytes: Int): ByteArray =
@@ -94,7 +103,11 @@ class IsoBmffFileSanitizerTest {
 
             assertEquals(input.size, output.size, "the output file must be exactly as long as the input")
             val moovAt = offsetOf(input, "moov")
-            assertArrayEquals(input.copyOfRange(0, moovAt), output.copyOfRange(0, moovAt), "everything before moov moved")
+            assertArrayEquals(
+                input.copyOfRange(0, moovAt),
+                output.copyOfRange(0, moovAt),
+                "everything before moov moved",
+            )
             assertFalse(containsType(moovOf(output), "udta"))
         }
 
@@ -108,7 +121,10 @@ class IsoBmffFileSanitizerTest {
             assertEquals(input.size, output.size)
             val mdatAt = offsetOf(input, "mdat")
             assertEquals(mdatAt, offsetOf(output, "mdat"), "mdat must not move: that is what stco depends on")
-            assertArrayEquals(mdatPayload, output.copyOfRange(mdatAt + IsoBmffBox.HEADER_SIZE, mdatAt + wireOf("mdat", mdatPayload).size))
+            // El final del payload es el inicio más su propio tamaño. Antes esto construía un `mdat` entero
+            // solo para pedirle su longitud: correcto, y un desperdicio que la línea larga destapó.
+            val mdatEnd = mdatAt + IsoBmffBox.HEADER_SIZE + mdatPayload.size
+            assertArrayEquals(mdatPayload, output.copyOfRange(mdatAt + IsoBmffBox.HEADER_SIZE, mdatEnd))
         }
 
         @Test
@@ -126,11 +142,12 @@ class IsoBmffFileSanitizerTest {
 
         @Test
         fun `copies a file byte for byte when it carries no moov`() {
-            val input = concat(
-                wireOf("ftyp", byteArrayOf(1, 2, 3)),
-                wireOf("free", ByteArray(0)),
-                wireOf("mdat", ByteArray(40) { it.toByte() }),
-            )
+            val input =
+                concat(
+                    wireOf("ftyp", byteArrayOf(1, 2, 3)),
+                    wireOf("free", ByteArray(0)),
+                    wireOf("mdat", ByteArray(40) { it.toByte() }),
+                )
 
             assertArrayEquals(input, sanitizeBytes(input))
         }
@@ -152,7 +169,11 @@ class IsoBmffFileSanitizerTest {
 
         @Test
         fun `rejects a file whose last box is cut short`() {
-            val truncated = concat(wireOf("ftyp", ByteArray(12)), byteArrayOf(0, 0, 0, 40) + "mdat".toByteArray(Charsets.US_ASCII) + ByteArray(4))
+            val truncated =
+                concat(
+                    wireOf("ftyp", ByteArray(12)),
+                    byteArrayOf(0, 0, 0, 40) + "mdat".toByteArray(Charsets.US_ASCII) + ByteArray(4),
+                )
 
             assertThrows<IsoBmffParseException> { sanitizeBytes(truncated) }
         }
@@ -164,7 +185,9 @@ class IsoBmffFileSanitizerTest {
         fun `produces a file exactly as long as the one it read`() {
             listOf("moov-after-mdat.mp4", "moov-metadata.mp4").forEach { name ->
                 val file = fixture(name)
-                assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
+                assertTrue(file.isFile) {
+                    "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh"
+                }
                 val input = file.readBytes()
 
                 val output = sanitizeBytes(input)
@@ -180,9 +203,7 @@ class IsoBmffFileSanitizerTest {
             val output = sanitizeBytes(input)
 
             val moovAt = offsetOf(input, "moov")
-            val moovSize = offsetOf(input, "moov").let { start ->
-                input.copyOfRange(start, start + 4).fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }.toInt()
-            }
+            val moovSize = declaredSizeAt(input, moovAt)
             assertArrayEquals(input.copyOfRange(0, moovAt), output.copyOfRange(0, moovAt), "bytes before moov changed")
             assertArrayEquals(
                 input.copyOfRange(moovAt + moovSize, input.size),

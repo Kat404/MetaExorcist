@@ -7,4 +7,6 @@ package com.metaexorcist.data.iso
  * case maps it onto the domain error (`SanitizationError`). Nothing above this module ever sees a
  * raw `IndexOutOfBoundsException` from box arithmetic.
  */
-class IsoBmffParseException(message: String) : Exception(message)
+class IsoBmffParseException(
+    message: String,
+) : Exception(message)

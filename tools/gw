@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Gradle with the right JDK, whichever one the machine has by default.
+#
+# detekt derives `--jvm-target` from the JVM that runs Gradle, and its list of valid targets ends at
+# 22. This machine's default is 27, so `./gradlew :data-iso:check` fails the moment detekt is wired
+# into the gate. Two ways out: hardcode a path in gradle.properties, which breaks the CI image where
+# JDK 21 lives elsewhere, or pick the JVM here. This is the second.
+#
+# The detection is dynamic on purpose. When the default JVM on this machine moves to 21 or below, this
+# stops doing anything and nobody has to come and delete it.
+#
+# It is also the single place the requirement lives: every recipe goes through here, so the gate and
+# the lint can never disagree about which JVM they ran on.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+detekt_max_target=22
+jdk21=${JDK21_HOME:-/usr/lib/jvm/java-21-openjdk}
+
+major=$(java -version 2>&1 | head -1 | sed 's/.*version "\([0-9][0-9]*\).*/\1/')
+if [ "${major:-0}" -gt "$detekt_max_target" ] && [ -x "$jdk21/bin/java" ]; then
+    export JAVA_HOME="$jdk21"
+fi
+
+exec ./gradlew "$@"

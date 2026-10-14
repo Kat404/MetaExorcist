@@ -97,7 +97,8 @@ object IsoBmffFileSanitizer {
      * `moov` is short, and pad against the original, because the original's length is the only thing
      * worth preserving.
      */
-    private fun sanitizedMoov(moov: IsoBmffBox): IsoBmffBox = IsoBmffMoovPadder.pad(moov, IsoBmffMoovSanitizer.sanitize(moov))
+    private fun sanitizedMoov(moov: IsoBmffBox): IsoBmffBox =
+        IsoBmffMoovPadder.pad(moov, IsoBmffMoovSanitizer.sanitize(moov))
 
     /** What the next top-level box says about itself, read without consuming anything. */
     private fun peekShape(source: BufferedSource): Shape {
@@ -113,7 +114,8 @@ object IsoBmffFileSanitizer {
                 // `size == 1` defers the real length to a 64-bit `largesize` eight bytes further on.
                 peek.request((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
                 val wide = peek.readByteArray((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
-                Shape(wide.copyOfRange(IsoBmffBox.HEADER_SIZE, IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toBigEndianLong(), type)
+                val largesize = wide.copyOfRange(IsoBmffBox.HEADER_SIZE, IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES)
+                Shape(largesize.toBigEndianLong(), type)
             }
         } catch (_: EOFException) {
             throw IsoBmffParseException(

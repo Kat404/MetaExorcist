@@ -128,4 +128,10 @@ internal fun BufferedSource.readRequiredBytes(
 
 /** Decodes a big-endian unsigned byte sequence, the byte order every ISO base media field uses. */
 internal fun ByteArray.toBigEndianLong(): Long =
-    fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xFF) }
+    fold(0L) { acc, byte -> (acc shl BITS_PER_BYTE) or (byte.toLong() and BYTE_MASK) }
+
+/** How far each byte shifts the accumulator left when assembling a big-endian integer. */
+private const val BITS_PER_BYTE = 8
+
+/** Keeps only the low byte of a value, turning a signed Kotlin byte into its unsigned one. */
+private const val BYTE_MASK = 0xFFL

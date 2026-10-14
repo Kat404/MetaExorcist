@@ -45,7 +45,8 @@ data class IsoBmffBox(
         }
         require(size in 0..UINT32_MAX) { "Box size field must fit in 32 unsigned bits, got $size" }
         require((largesize == null) == (size != LARGESIZE_MARKER)) {
-            "Box size field must be $LARGESIZE_MARKER exactly when largesize is present, got size=$size largesize=$largesize"
+            "Box size field must be $LARGESIZE_MARKER exactly when largesize is present, " +
+                "got size=$size largesize=$largesize"
         }
         require(extendedType == null || type == TYPE_UUID) {
             "Only '$TYPE_UUID' boxes carry an extended type, got '$type'"

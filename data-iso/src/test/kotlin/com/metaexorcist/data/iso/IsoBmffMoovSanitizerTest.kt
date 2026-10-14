@@ -176,7 +176,11 @@ class IsoBmffMoovSanitizerTest {
             val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(entry))
 
             val stsd = requireNotNull(findDeep(result, "stsd"))
-            assertArrayEquals(ByteArray(COMPRESSOR_NAME_LENGTH), compressorNameOf(stsd, 0), "compressorname must be blanked to 32 zero bytes")
+            assertArrayEquals(
+                ByteArray(COMPRESSOR_NAME_LENGTH),
+                compressorNameOf(stsd, 0),
+                "compressorname must be blanked to 32 zero bytes",
+            )
         }
 
         @Test
@@ -221,14 +225,17 @@ class IsoBmffMoovSanitizerTest {
             val result = IsoBmffMoovSanitizer.sanitize(moovWithStsd(video, audio))
 
             val stsd = requireNotNull(findDeep(result, "stsd"))
-            assertEquals("avc1", stsd.payload.copyOfRange(STSD_ENTRIES_OFFSET + 4, STSD_ENTRIES_OFFSET + 8).toString(Charsets.ISO_8859_1))
+            val typeAt = STSD_ENTRIES_OFFSET + 4
+            assertEquals("avc1", stsd.payload.copyOfRange(typeAt, typeAt + 4).toString(Charsets.ISO_8859_1))
             assertArrayEquals(ByteArray(COMPRESSOR_NAME_LENGTH), compressorNameOf(stsd, 0))
-            assertArrayEquals(audio, stsd.payload.copyOfRange(STSD_ENTRIES_OFFSET + video.size, STSD_ENTRIES_OFFSET + video.size + audio.size))
+            val audioAt = STSD_ENTRIES_OFFSET + video.size
+            assertArrayEquals(audio, stsd.payload.copyOfRange(audioAt, audioAt + audio.size))
         }
 
         @Test
         fun `survives a stsd whose entries do not add up`() {
-            val stsd = wireOf("stsd", concat(byteArrayOf(0, 0, 0, 0), be32(2), visualSampleEntry("avc1", "Lavc libx264")))
+            val stsd =
+                wireOf("stsd", concat(byteArrayOf(0, 0, 0, 0), be32(2), visualSampleEntry("avc1", "Lavc libx264")))
             val trak = wireOf("trak", wireOf("mdia", wireOf("minf", wireOf("stbl", stsd))))
 
             val result = IsoBmffMoovSanitizer.sanitize(moovOf(wireOf("mvhd", ByteArray(20)), trak))
@@ -290,7 +297,8 @@ class IsoBmffMoovSanitizerTest {
         fun `leaves every surviving child byte identical`() {
             val payload = ByteArray(24) { (it and 0xFF).toByte() }
 
-            val result = IsoBmffMoovSanitizer.sanitize(moovOf(wireOf("mdat", payload), wireOf("udta", byteArrayOf(0x44))))
+            val result =
+                IsoBmffMoovSanitizer.sanitize(moovOf(wireOf("mdat", payload), wireOf("udta", byteArrayOf(0x44))))
 
             val survivor = childrenOf(result).single()
             assertEquals("mdat", survivor.type)
@@ -356,7 +364,8 @@ class IsoBmffMoovSanitizerTest {
 
         @Test
         fun `rejects a header payload too short for its declared version`() {
-            val tooShort = IsoBmffBox(size = IsoBmffBox.HEADER_SIZE + 6L, type = "tkhd", payload = byteArrayOf(0, 0, 0, 0, 0, 0))
+            val tooShort =
+                IsoBmffBox(size = IsoBmffBox.HEADER_SIZE + 6L, type = "tkhd", payload = byteArrayOf(0, 0, 0, 0, 0, 0))
 
             val failure =
                 assertThrows<IsoBmffParseException> {

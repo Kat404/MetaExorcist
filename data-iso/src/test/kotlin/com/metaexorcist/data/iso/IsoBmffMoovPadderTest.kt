@@ -163,7 +163,11 @@ class IsoBmffMoovPadderTest {
 
             val before = requireNotNull(find(original, "stco")) { "the fixture must carry a chunk offset table" }
             val after = requireNotNull(find(padded, "stco")) { "padding must not lose the chunk offset table" }
-            assertArrayEquals(before.payload, after.payload, "stco changed, so every sample would be read from the wrong byte")
+            assertArrayEquals(
+                before.payload,
+                after.payload,
+                "stco changed, so every sample would be read from the wrong byte",
+            )
             assertEquals(before.size, after.size)
         }
 

@@ -63,7 +63,7 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 | `just qa-acceptance` | Matriz de los 8 criterios: `PASS`, `FAIL` o `NO PROBADO` con su motivo. |
 | `just qa-oracle-fields` | Falla si mat2 expone un campo que la allowlist no clasifica. |
 | `just coverage` | Cobertura de `:data-iso` por clase y total. |
-| `just lint` | Explica por qué el lint no corre en esta máquina en vez de fingir que pasó. |
+| `just lint` | detekt + ktlint. **Ya van también dentro de `check`**, así que `just qa` los corre. |
 | `just qa-fast` | `test` + `qa-playback`. El gate de pre-commit. |
 | `just qa` | Lo anterior + `qa-oracle` + `build`. El gate de pre-push. |
 | `just qa-all` | `qa` + los dos medidores de hueco. |
@@ -102,6 +102,15 @@ fallar. Los gates son `qa-oracle` y `qa-acceptance`.
 
 **RDD está desactivado** (global). Ninguna receta lo invoca como gate. Reactivarlo es una decisión
 del owner, no una reparación que haga un agente.
+
+## Todo Gradle pasa por `tools/gw`
+
+`just` no llama a `./gradlew` directamente: llama a `bash tools/gw`, que **elige el JVM** y ejecuta
+Gradle. No es decoración. detekt deriva `--jvm-target` del JVM que corre Gradle y su lista de
+objetivos válidos acaba en 22; el JDK por defecto de esta máquina es 27. Sin el wrapper, `check` falla
+en cuanto detekt entra, y el lint que debería proteger el código se convierte en el motivo por el que
+el código no compila. Hardcodear la ruta en `gradle.properties` habría roto la imagen de CI, donde
+JDK 21 vive en otro sitio. Si añades una receta que.gradle, que pase por el wrapper.
 
 ## Verifica contra otros antes de creer que estás bien
 
