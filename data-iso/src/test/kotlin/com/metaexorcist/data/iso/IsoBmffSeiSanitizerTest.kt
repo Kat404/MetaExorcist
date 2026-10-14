@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.io.File
 
 /**
  * Tests for [IsoBmffSeiSanitizer], the pass that strips GPS-bearing SEI messages out of a single NAL
@@ -87,8 +86,6 @@ class IsoBmffSeiSanitizerTest {
 
     private fun concat(vararg parts: ByteArray): ByteArray =
         Buffer().apply { parts.forEach(::write) }.readByteArray()
-
-    private fun fixture(name: String): ByteArray = File("src/test/resources/generated", name).readBytes()
 
     /** The first length-prefixed NAL unit inside the fixture's `mdat`, header byte included. */
     private fun firstNal(bytes: ByteArray): ByteArray {
@@ -227,7 +224,7 @@ class IsoBmffSeiSanitizerTest {
 
     @Test
     fun `handles the real NAL that carries the injected GPS`() {
-        val nal = firstNal(fixture("sei-h264-gps.mp4"))
+        val nal = firstNal(SyntheticFixtures.bytes("sei-h264-gps.mp4"))
 
         val output = IsoBmffSeiSanitizer.removeUserData(nal, signature)
 
@@ -237,7 +234,7 @@ class IsoBmffSeiSanitizerTest {
 
     @Test
     fun `keeps pic_timing in the real mixed NAL`() {
-        val nal = firstNal(fixture("sei-mixed-sei.mp4"))
+        val nal = firstNal(SyntheticFixtures.bytes("sei-mixed-sei.mp4"))
 
         val output = IsoBmffSeiSanitizer.removeUserData(nal, signature)
 

@@ -326,3 +326,41 @@ guardar la versión solo para decirla en un mensaje es estado que no se usa.
 los tres fixtures. Un cambio en la máquina de estados del parser pasó por `qa-playback`, que es la
 comprobación que de verdad importa aquí: un test rojo puede ser un test roto, pero un archivo que no
 decodifica es un producto roto.
+
+---
+
+## ⚠️ Riesgo registrado: los bytes de un fixture son un contrato con el toolchain
+
+**Medido el 2026-10-14, al cerrar `R3-003`.** La revisión nativa pidió atar por literal el offset del
+tipo de cada caja de nivel superior, porque el test existente derivaba esos offsets del propio parser
+y por eso no probaban nada. Los números se ataron: `ftyp`@4, `free`@36, `mdat`@44, `moov`@3149 y
+`moov`@3218. **Y eso ha convertido la suite en dependiente de la versión de FFmpeg que genera los
+fixtures.**
+
+Un `mp4` producido por `libx264` con `-bitexact` sigue siendo determinista para una versión dada de
+FFmpeg, pero **cambia entre versiones**: el `moov` crece o se encoge según lo que needs que el encoder
+emita, y `moov-after-mdat` pasó de `moov` en 3149 a otro offset en cuanto cambió el host.
+
+### Qué pasa si alguien actualiza FFmpeg
+
+| Síntoma | Lo que parece | Lo que es |
+|---|---|---|
+| `IsoBmffFindingsTest` falla en `R3-003 top-level box types` | El parser se rompió | **El fixture cambió.** El mensaje de fallo lo dice explícitamente |
+| `just qa` rojo tras un `pacman -Syu` | Un commit rompió el motor | Una actualización de sistema rompió la suite |
+| `just ci` verde pero el host rojo | El CI no prueba lo mismo | **La imagen de CI y el host tienen FFmpeg distinto** |
+
+### Reglas que salen de esto
+
+1. **Un fallo de `R3-003` NUNCA es un bug del parser.** El mensaje de aserción lo dice. Antes de
+   tocar `IsoBmffBox`, hay que mirar el fixture.
+2. **Actualizar FFmpeg es un acto deliberado, no una consecuencia de un `Syu`.** Si cambia, hay que
+   re-medir los offsets, revisar los md5 que ya se comparan entre host e imagen, y decidir si la
+   imagen de CI sigue coincidiendo.
+3. **`just ci-verify` es la comprobación barata** antes de creerse cualquier cosa sobre toolchain:
+   imprime las versiones de las herramientas DENTRO de la imagen.
+4. **Los md5 de los cinco fixtures ya se comparan** entre lo que genera el host y lo que genera la
+   imagen, y ese es el detector temprano de esta deriva.
+
+**Deuda declarada:** la forma robusta —que los offsets se deriven del fixture en lugar de estar
+escritos a mano, con un checksum que fije la versión del toolchain que los produjo— no está hecha.
+Atar los números era la mitad que la revisión pedía; la otra mitad es lo de aquí.

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.io.File
 
 /**
  * Closes findings R3-003, R3-004 and R3-005 of the native review of `ISO-1.3`.
@@ -16,12 +15,6 @@ import java.io.File
  * less than it looked, and one was a real trap waiting for the wrong file.
  */
 class IsoBmffFindingsTest {
-    private fun fixture(name: String): ByteArray {
-        val file = File("src/test/resources/generated", name)
-        if (!file.isFile) throw AssertionError("No fixture ${file.absolutePath}; run just fixtures first")
-        return file.readBytes()
-    }
-
     /**
      * A box header, in whichever of the three declared forms the caller asks for.
      *
@@ -75,7 +68,7 @@ class IsoBmffFindingsTest {
             )
 
         expected.forEach { (name, offsets) ->
-            val bytes = fixture(name)
+            val bytes = SyntheticFixtures.bytes(name)
             offsets.forEach { at ->
                 val found = bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1)
                 assertTrue(

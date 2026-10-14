@@ -31,7 +31,7 @@ class SanitizerTest {
     @Test
     fun `sanitizes an MP4 and says which format it handled`() {
         val out = Buffer()
-        val input = fixture("moov-metadata.mp4")
+        val input = SyntheticFixtures.bytes("moov-metadata.mp4")
 
         val handled = Sanitizer.sanitize(Buffer().write(input), out)
 
@@ -44,7 +44,7 @@ class SanitizerTest {
     fun `the MP4 that comes out no longer carries the location atom`() {
         val out = Buffer()
 
-        Sanitizer.sanitize(Buffer().write(fixture("moov-metadata.mp4")), out)
+        Sanitizer.sanitize(Buffer().write(SyntheticFixtures.bytes("moov-metadata.mp4")), out)
 
         val text = out.snapshot().toByteArray().toString(Charsets.ISO_8859_1)
         assertFalse(text.contains("xyz"), "the ©xyz atom is what carries the coordinates on Android")
@@ -87,7 +87,7 @@ class SanitizerTest {
 
     @Test
     fun `turns a truncated MP4 into a domain failure instead of an index exception`() {
-        val broken = fixture("sei-h264-gps.mp4").copyOfRange(0, 500)
+        val broken = SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500)
 
         val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(Buffer().write(broken), Buffer()) }
 
@@ -98,7 +98,7 @@ class SanitizerTest {
     fun `never lets a raw engine exception escape`() {
         // A source that throws mid-read stands in for any I/O surprise coming off a ContentResolver.
         val hostile: Source = object : Source {
-            private val real = Buffer().write(fixture("sei-h264-gps.mp4"))
+            private val real = Buffer().write(SyntheticFixtures.bytes("sei-h264-gps.mp4"))
 
             override fun read(sink: Buffer, byteCount: Long): Long =
                 if (real.exhausted()) throw java.io.IOException("boom") else real.read(sink, byteCount)
@@ -118,7 +118,7 @@ class SanitizerTest {
         val dir = Files.createTempDirectory("metaexorcist")
         val input = dir.resolve("original.mp4")
         val destination = dir.resolve("copy.mp4")
-        Files.write(input, fixture("moov-metadata.mp4"))
+        Files.write(input, SyntheticFixtures.bytes("moov-metadata.mp4"))
 
         val handled = Sanitizer.sanitizeFile(input, destination)
 
@@ -132,7 +132,7 @@ class SanitizerTest {
         val dir = Files.createTempDirectory("metaexorcist")
         val input = dir.resolve("broken.mp4")
         val destination = dir.resolve("copy.mp4")
-        Files.write(input, fixture("sei-h264-gps.mp4").copyOfRange(0, 500))
+        Files.write(input, SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500))
 
         assertThrows(SanitizationException::class.java) { Sanitizer.sanitizeFile(input, destination) }
 
@@ -142,7 +142,7 @@ class SanitizerTest {
     @Test
     fun `cleans up the temporary file when the run fails`() {
         val dir = Files.createTempDirectory("metaexorcist")
-        Files.write(dir.resolve("broken.mp4"), fixture("sei-h264-gps.mp4").copyOfRange(0, 500))
+        Files.write(dir.resolve("broken.mp4"), SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500))
 
         assertThrows(SanitizationException::class.java) {
             Sanitizer.sanitizeFile(dir.resolve("broken.mp4"), dir.resolve("copy.mp4"))

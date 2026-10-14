@@ -39,6 +39,14 @@ java {
 }
 
 tasks.test {
+    // The fixtures are generated into a gitignored directory and read through a system property
+    // rather than through the working directory. Declaring the same directory as an input is what
+    // makes the task re-run when the fixtures appear, change or vanish: without it a deleted
+    // fixture still reports UP-TO-DATE, which reads as a green run that checked nothing.
+    val generated = layout.projectDirectory.dir("src/test/resources/generated")
+    systemProperty("metaexorcist.fixtures", generated.asFile.absolutePath)
+    inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+
     useJUnitPlatform()
     testLogging {
         events("passed", "skipped", "failed")

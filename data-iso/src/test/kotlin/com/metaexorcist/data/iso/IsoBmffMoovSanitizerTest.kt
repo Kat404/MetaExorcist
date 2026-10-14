@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.io.File
 
 /**
  * Tests for [IsoBmffMoovSanitizer], the pass that strips metadata boxes out of `moov` and zeroes the
@@ -22,8 +21,6 @@ import java.io.File
  * real files this parser had never read before.
  */
 class IsoBmffMoovSanitizerTest {
-    private fun fixture(name: String): File = File("src/test/resources/generated", name)
-
     /** One box's bytes, header included, written by hand so the input never comes from the code under test. */
     private fun wireOf(
         type: String,
@@ -250,7 +247,7 @@ class IsoBmffMoovSanitizerTest {
     }
 
     private fun moovOfFixture(name: String): Pair<IsoBmffBox, IsoBmffBox> {
-        val file = fixture(name)
+        val file = SyntheticFixtures.path(name)
         assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
         val top = IsoBmffBoxSequence.readAll(Buffer().write(file.readBytes()))
         val moov = top.single { it.type == "moov" }

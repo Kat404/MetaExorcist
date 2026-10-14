@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.io.File
 
 /**
  * Tests for [IsoBmffFileSanitizer], the pass that turns a whole MP4 into a new MP4 with the same
@@ -20,8 +19,6 @@ import java.io.File
  * exactly as safe as one sitting after it.
  */
 class IsoBmffFileSanitizerTest {
-    private fun fixture(name: String): File = File("src/test/resources/generated", name)
-
     /** One box's bytes, header included, written by hand so the input never comes from the code under test. */
     private fun wireOf(
         type: String,
@@ -184,7 +181,7 @@ class IsoBmffFileSanitizerTest {
         @Test
         fun `produces a file exactly as long as the one it read`() {
             listOf("moov-after-mdat.mp4", "moov-metadata.mp4").forEach { name ->
-                val file = fixture(name)
+                val file = SyntheticFixtures.path(name)
                 assertTrue(file.isFile) {
                     "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh"
                 }
@@ -198,7 +195,7 @@ class IsoBmffFileSanitizerTest {
 
         @Test
         fun `leaves every byte outside moov untouched`() {
-            val input = fixture("moov-metadata.mp4").readBytes()
+            val input = SyntheticFixtures.bytes("moov-metadata.mp4")
 
             val output = sanitizeBytes(input)
 
@@ -214,7 +211,7 @@ class IsoBmffFileSanitizerTest {
 
         @Test
         fun `leaves no GPS key anywhere in the sanitized file`() {
-            val input = fixture("moov-metadata.mp4").readBytes()
+            val input = SyntheticFixtures.bytes("moov-metadata.mp4")
             val gpsKey = byteArrayOf(0xA9.toByte(), 0x78, 0x79, 0x7A) // "©xyz"
             assertTrue(containsBytes(input, gpsKey), "the fixture must actually carry the GPS key")
 
@@ -225,7 +222,7 @@ class IsoBmffFileSanitizerTest {
 
         @Test
         fun `keeps stco byte identical and drops udta and its nested meta`() {
-            val input = fixture("moov-after-mdat.mp4").readBytes()
+            val input = SyntheticFixtures.bytes("moov-after-mdat.mp4")
 
             val output = sanitizeBytes(input)
 

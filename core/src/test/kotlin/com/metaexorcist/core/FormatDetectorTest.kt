@@ -103,10 +103,7 @@ class FormatDetectorTest {
         // sibling module rather than its own. Missing fixtures are RED, not a silent pass: a test
         // that returns early here is a green test that checked nothing, which is exactly the failure
         // mode `just fixtures-check` exists to prevent elsewhere in this repo.
-        val dir = File("../data-iso/src/test/resources/generated")
-        if (!dir.isDirectory) {
-            throw AssertionError("No fixtures at ${dir.absolutePath}; run just fixtures first")
-        }
+        val dir = SyntheticFixtures.directory()
         val files = dir.listFiles { f: File -> f.name.endsWith(".mp4") }.orEmpty()
         assertTrue(files.isNotEmpty(), "no .mp4 fixtures found in ${dir.absolutePath}")
 
@@ -114,7 +111,6 @@ class FormatDetectorTest {
             assertEquals(FileFormat.ISO_BMFF, detect(it.readBytes().copyOfRange(0, 16)), it.name)
         }
     }
-
 
     // ── Lo que la medición del 2026-10-14 destapó sobre UNKNOWN ──────────────────────────────
 

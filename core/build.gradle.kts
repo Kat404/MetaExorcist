@@ -32,6 +32,13 @@ java {
 }
 
 tasks.test {
+    // `:core` has no fixtures of its own; it reads the ones `:data-iso` generates. Declaring that
+    // directory as an input is what makes this task re-run when they change instead of reporting the
+    // previous result, which is exactly the trap a test reading a path at runtime walks into.
+    val generated = rootProject.layout.projectDirectory.dir("data-iso/src/test/resources/generated")
+    systemProperty("metaexorcist.fixtures", generated.asFile.absolutePath)
+    inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+
     useJUnitPlatform()
     testLogging {
         events("passed", "skipped", "failed")

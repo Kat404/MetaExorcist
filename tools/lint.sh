@@ -55,7 +55,9 @@ fi
 
 echo ""
 echo "── ktlint ──"
-ktlint_out=$(bash tools/gw :data-iso:ktlintCheck --console=plain 2>&1)
+# Both modules, for the same reason `just test` runs both: a module the lint never reaches
+# is a module nothing ever complains about.
+ktlint_out=$(bash tools/gw :core:ktlintCheck :data-iso:ktlintCheck --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else

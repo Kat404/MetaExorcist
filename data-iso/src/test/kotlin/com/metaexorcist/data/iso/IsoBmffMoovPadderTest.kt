@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.io.File
 
 /**
  * Tests for [IsoBmffMoovPadder], the pass that puts the bytes `IsoBmffMoovSanitizer` removed back as
@@ -23,8 +22,6 @@ import java.io.File
  * affordable.
  */
 class IsoBmffMoovPadderTest {
-    private fun fixture(name: String): File = File("src/test/resources/generated", name)
-
     /** One box's bytes, header included, written by hand so the input never comes from the code under test. */
     private fun wireOf(
         type: String,
@@ -67,7 +64,7 @@ class IsoBmffMoovPadderTest {
     }
 
     private fun moovOfFixture(name: String): Pair<IsoBmffBox, IsoBmffBox> {
-        val file = fixture(name)
+        val file = SyntheticFixtures.path(name)
         assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
         val moov = IsoBmffBoxSequence.readAll(Buffer().write(file.readBytes())).single { it.type == "moov" }
         return moov to IsoBmffMoovSanitizer.sanitize(moov)

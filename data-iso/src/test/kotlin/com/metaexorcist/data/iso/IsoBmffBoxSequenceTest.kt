@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.io.File
 
 /**
  * Wire-format tests for [IsoBmffBoxSequence], the flat run of boxes that fills a file or a
@@ -31,8 +30,6 @@ class IsoBmffBoxSequenceTest {
             .write(type.toByteArray(Charsets.US_ASCII))
             .write(payload)
             .readByteArray()
-
-    private fun fixture(name: String): File = File("src/test/resources/generated", name)
 
     @Nested
     inner class RoundTrip {
@@ -101,7 +98,7 @@ class IsoBmffBoxSequenceTest {
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = ["moov-after-mdat.mp4", "moov-metadata.mp4", "sei-h264-gps.mp4"])
         fun `round trips a real fixture byte for byte`(name: String) {
-            val file = fixture(name)
+            val file = SyntheticFixtures.path(name)
             assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
 
             val original = file.readBytes()
@@ -116,7 +113,7 @@ class IsoBmffBoxSequenceTest {
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = ["moov-after-mdat.mp4", "moov-metadata.mp4", "sei-h264-gps.mp4"])
         fun `parses the top level box order of a real fixture`(name: String) {
-            val file = fixture(name)
+            val file = SyntheticFixtures.path(name)
             assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
             val original = file.readBytes()
 
