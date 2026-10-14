@@ -25,14 +25,20 @@ default:
 # ===== Estado =====
 
 # Show where the ODD feature record says the project stands
+#
+# Both readers have to survive a plan that does not prefix its IDs with `ISO-`. The checklist matches
+# any backticked ID starting with a capital, which reaches `ISO-1.1` and `N1` alike while still
+# skipping the bold rows of the verification tables. And every "Próximo paso" section is labelled
+# with the file it came from, because one awk pass walks all the documents at once and a stale
+# paragraph in any of them used to read as the current plan.
 [group('estado')]
 [doc('Print the checklist and the next step from the ODD feature record.')]
 odd:
     @echo "── Checklist ──"
-    @rg '^\| `ISO-' odd/tasks/*.md
+    @rg '^\| `(ISO-[0-9.]+|[A-Z]+[0-9]+|TELEM)`' odd/tasks/*.md
     @echo ""
     @echo "── Próximo paso ──"
-    @awk '/^## Próximo paso/{f=1;next} /^## /{f=0} f' odd/tasks/*.md
+    @awk '/^## Próximo paso/{print "\n[" FILENAME "]"; f=1; next} /^## /{f=0} f' odd/tasks/*.md
 
 # Codegraph index state. Read before trusting any symbol lookup
 [group('estado')]

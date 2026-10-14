@@ -27,6 +27,8 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
 |---|---|---|
 | Motor JPEG | **Parser propio, núcleo JVM puro** | Más trabajo y riesgo que usar ExifInterface, a cambio de que la suite siga sin SDK y el núcleo sea reutilizable fuera del móvil |
 | Primera vertical | **MP4 primero** | El motor ISO-BMFF ya está completo y probado; solo falta la fachada, y se valida la arquitectura antes de invertir en otra cosa |
+| Modos de guardado | **Dos**: copia (por defecto) y replacement | El owner propuso tres y se leían iguales; el tercero era el segundo. Se conservan sus tres textos verbatim abajo |
+| Modal de confirmación | **Una por tanda**, omisible en ajustes | Cincuenta fotos no son cincuenta modales: un usuario que las apaga sin leer deja de consentir del todo |
 
 ## Specs
 
@@ -44,9 +46,40 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
   no crece. Esto ya está escrito en el código y **todavía no está medido**: es el criterio 8.
 - **S6** · La app se declara **cero permisos en runtime**. El acceso a ficheros va por el Storage
   Access Framework, así que el usuario elige y la app nunca pide `READ_EXTERNAL_STORAGE`.
-- **S7** · La app **no borra el original**: escribe una copia limpia al destino que el usuario elige.
-  Perder el original de una foto es irreversible, y una herramienta cuyo peor resultado es borrar
-  la foto del usuario no debería existir.
+- **S7** · Hay **dos modos de guardado**, y el owner los redujo de tres a dos el 2026-10-14 porque los
+  tres que propuso se leían iguales. Textos verbatim del owner:
+
+  > - Se eliminan los metadatos y se guardan en formato
+  >   <nombre-de-la-foto>-cleaned/exrcsd-.<extension> SIN borrar ni modificar el archivo original
+  > - Se eliminan los metadatos y se guarda en el formato anterior ELIMINANDO el archivo original
+  > - Se eliminan los metadatos, se elimina el archivo original y se guarda el nombre exactamente a
+  >   como estaba el archivo original (mismo comportamiento que mat2 --inplace)
+
+  El tercer texto es el segundo. Quedan por tanto:
+
+  | Modo | Qué escribe | Qué hace con el original |
+  |---|---|---|
+  | **copia** | `<nombre>-cleaned.<ext>` | **No lo toca.** Es el valor por defecto |
+  | **replacement** | el nombre exacto del original, formato exacto | **Lo borra**, igual que `mat2 --inplace` |
+
+  El sufijo va como `-cleaned`, no como el `-cleaned/exrcsd-` de arriba: la barra es un artefacto del
+  texto y un nombre con barra no es un nombre. Si ya existe un `-cleaned`, se numeran en vez de
+  sobrescribir el fichero de otra ejecución.
+- **S8** · **No se puede cancelar a la mitad.** Verbatim del owner:
+
+  > No será posible cancelar a la mitad, a cambio daremos modales de confirmación para evitar que el
+  > usuario limpia metadatos sin su consentimiento exclusivo. Esto se aplicará para cualquier tipo de
+  > archivo. El usuario podrá omitir esta modal en las configuraciones de la app
+
+  Y el owner aclaró el alcance el mismo día: **una modal por tanda**, no por fichero. Con cincuenta
+  fotos seleccionadas aparece una que dice qué va a pasar y cuántas, se contesta una vez y adelante.
+  La omisión se guarda en ajustes y es persistente.
+- **S9** · La omisión de la modal **solo existe para el modo copia**. En modo replacement se borra el
+  fichero original, y un consentimiento que el usuario ya dio en el pasado no vale para borrar una
+  foto nueva. Es lo que significa "sin su consentimiento exclusivo".
+- **S10** · El modo replacement **solo se ofrece sobre el destino que el usuario eligió**, nunca
+  barriendo una carpeta. Una app FOSS que borra ficheros de galería sin que se lo hayan pedido es
+  exactamente el software que la gente no instala.
 
 ## Fuera de alcance (explícitamente)
 
@@ -82,20 +115,22 @@ tools/**
 
 | ID | Tarea | Spec | Ruta | Estado |
 |---|---|---|---|---|
-| **N1** | Detección de formato por bytes mágicos, con rechazo explícito | S1 | inline | ⬜ |
-| **N2** | Fachada `sanitize(source, sink)` que despacha y **escribe atómicamente** | S1, S2, S3 | inline | ⬜ |
-| **N3** | Contrato de errores de dominio, sin okio ni excepciones crudas | S4 | inline | ⬜ |
-| **V1** | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ⬜ |
-| **N4** | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ⬜ |
-| **A1** | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ⬜ |
-| **A2** | Acceso por SAF, escritura al destino elegido, **el original no se toca** | S6, S7 | inline | ⬜ |
-| **J1** | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ⬜ |
-| **J2** | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ⬜ |
-| **J3** | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ⬜ |
-| **T1** | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
+| `N1` | Detección de formato por bytes mágicos, con rechazo explícito | S1 | inline | ⬜ |
+| `N2` | Fachada `sanitize(source, sink)` que despacha y **escribe atómicamente** | S1, S2, S3 | inline | ⬜ |
+| `N3` | Contrato de errores de dominio, sin okio ni excepciones crudas | S4 | inline | ⬜ |
+| `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ⬜ |
+| `N4` | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ⬜ |
+| `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ⬜ |
+| `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
+| `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
+| `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
+| `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ⬜ |
+| `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ⬜ |
+| `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ⬜ |
+| `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
 
-**Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2. Cada uno desbloquea el siguiente; V1 sin A2 es
-una biblioteca, A2 sin V1 es una pantalla vacía.
+**Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A4. Cada uno desbloquea el siguiente;
+V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 ## Próximo paso
 
@@ -107,8 +142,10 @@ El motor ISO-BMFF está terminado. Esto no es otra capa: es el camino que falta.
    **contrato de errores propio**. Es una unidad pequeña y es lo que desbloquea todo lo demás.
 2. **`V1`** — cerrar la vertical MP4: fichero → `sanitize` → fichero limpio con `framemd5` idéntico.
    Sin esto es una biblioteca; con esto hay un camino.
-3. **`A1` + `A2`** — módulo `:app`, manifest sin permisos, SAF para leer y escribir. **A2 sin `V1` es
-   una pantalla vacía**, por eso el orden importa y no es negociable.
+3. **`A1` → `A2` → `A3` → `A4`** — módulo `:app`, manifest sin permisos, SAF con los **dos modos**
+   (copia por defecto, replacement opcional), modal **por tanda** con omisión en ajustes, y el
+   replacement limitado al destino elegido. **A2 sin `V1` es una pantalla vacía**, por eso el orden
+   importa y no es negociable.
 4. **`N4`** — criterio 8: fixture de 1 GB y pico de memoria medido. Barato, y en un móvil es la
    diferencia entre funcionar y reventar.
 5. Después, en este orden: **`J1`–`J3`** (parser JPEG propio, cierra el criterio 2), **`T1`**
@@ -178,3 +215,24 @@ _(se completa al cerrar cada unidad)_
   tipos de caja". Medido sobre un `ffmpeg -movflags frag_keyframe+empty_moov`: `stsz`, `stco`, `co64`
   y `stsc` **no existen**; los offsets están en `tfhd`/`trun` dentro de cada `traf`, y no hay `moov`
   que rellenar. Es otro problema y cuesta más.
+
+- **L5** — 2026-10-14, verbatim del owner sobre guardado y consentimiento:
+
+  > - No será posible cancelar a la mitad, a cambio daremos modales de confirmación para evitar que
+  >   el usuario limpia metadatos sin su consentimiento exclusivo. Esto se aplicará para cualquier
+  >   tipo de archivo. El usuario podrá omitir esta modal en las configuraciones de la app
+  > - Se eliminan los metadatos y se guardan en formato
+  >   <nombre-de-la-foto>-cleaned/exrcsd-.<extension> SIN borrar ni modificar el archivo original
+  > - Se eliminan los metadatos y se guarda en el formato anterior ELIMINANDO el archivo original
+  > - Se eliminan los metadatos, se elimina el archivo original y se guarda el nombre exactamente a
+  >   como estaba el archivo original (mismo comportamiento que mat2 --inplace)
+
+  Preguntado por `question` el mismo día: los modos son **dos**, no tres, porque el segundo y el
+  tercero dicen lo mismo. Y la modal es **una por tanda**, no una por fichero.
+
+- **L6** — 2026-10-14, `just odd` tenía dos lectores frágiles y ya no los tiene. El checklist usaba
+  `^\| \`ISO-`, invisible para cualquier plan que no empiece sus IDs con `ISO-`; ahora matchea
+  `(ISO-[0-9.]+|[A-Z]+[0-9]+|TELEM)` con el cierre del backtick, lo que alcanza `N1` y `A4` sin
+  colarse con `R3-001` ni con las filas de API. Y el "Próximo paso" se imprimía con un único `awk`
+  sobre todos los documentos, de modo que un párrafo obsoleto en cualquiera de ellos se leía como si
+  fuera el plan vigente: ahora cada sección va etiquetada con su fichero.
