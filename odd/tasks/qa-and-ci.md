@@ -154,9 +154,14 @@ cuatro apariciones y documentado en `AGENTS.md`.
 
 ## Próximo paso
 
-`ISO-1.9` (cirugía SEI) sigue siendo la deuda de producto que más pesa: es la que separa "borra
-metadatos" de "borra metadatos incluidos los escondidos en el medio", y el criterio 3 de la matriz
-pasa de `NO PROBADO` a `PARCIAL` cuando exista.
+El criterio 3 (SEI) **ya no se espera**. Medido el 2026-10-14: ninguna cámara de consumo escribe GPS
+en un NAL SEI, el fixture hubo que inyectarlo a mano y exiftool 13.55 tampoco lo lee. `ISO-1.9` se
+queda **sin cablear a propósito**, con su parser escrito y probado por si aparece un encoder de verdad.
+El criterio 3 seguirá en `NO PROBADO`, y eso es correcto: la matriz no sabe mentir a propósito.
+
+Lo que sí hay que medir en QA, y está planificado en [`core-and-app.md`](./core-and-app.md): el
+**criterio 8**, que sigue siendo `NO PROBADO` porque no hay fixture de 1 GB. Es la prueba de que
+`mdat` no se materializa, y en un móvil con 4 GB de RAM es la diferencia entre funcionar y no.
 
 ## Work unit 2 — RUTA B de ktlint + plan de los 5 de `nextBox` (2026-10-13)
 

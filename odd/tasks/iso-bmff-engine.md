@@ -101,10 +101,11 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.4b` | Regla de `stsd`: borrar el `compressorname` del SampleEntry visual (huello a mat2) | ✅ **Hecho 2026-10-12 — 96/96 verde** |
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | ✅ **Hecho 2026-10-12 — 80/80 verde** |
 | `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | ✅ **Hecho 2026-10-12 — 90/90 verde** |
-| `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
-| `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
+| `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | ❌ **DESCARTADO por ahora** — medido: sin `stsz`/`stco`/`stsc`, los offsets viven en `tfhd`/`trun` por `moof`, y no hay `moov` que rellenar. Otro problema, no el mismo motor. Ver `core-and-app.md` L4 |
+| `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` — vertical 3, fuera de la 1 |
 | `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` |
-| `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | `V2` | → plan en [`iso-1-9-sei.md`](./iso-1-9-sei.md) |
+| `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | 🟡 **PARCIAL 2026-10-14** — `IsoBmffSeiSanitizer` commiteado y probado (14 tests), **sin cablear a propósito**: ninguna cámara de consumo escribe GPS en un SEI y el coste es cirugía de `mdat` con dos pasadas y cambio de firma pública. → [`iso-1-9-sei.md`](./iso-1-9-sei.md) |
+| `TELEM` | Excise de `trak` de telemetría (`gpmd`/`djmd`/`mett`/`subt`) | ⬜ Mecanismo **medido y viable**: delta 0 B y vídeo bit a bit idéntico; mat2 y exiftool no pueden → [`core-and-app.md`](./core-and-app.md) T1 |
 
 ---
 
@@ -453,12 +454,27 @@ Las dimensiones 160×120 son la prueba de que la SampleEntry no se dañó: los c
 
 ## Próximo paso
 
-1. **Owner instala** el Android SDK (comandos en el bloque de arriba). Es lo único de `ISO-0.2` que sigue abierto; JDK 21 y Gradle ya operan y `:data-iso` corre tests sin SDK.
-2. `ISO-1.3` — completada 2026-10-12: 47/47 verde, verificación `V3` probada por fin contra los tres MP4 generados, no solo contra exiftool y ffprobe.
-3. `ISO-1.4` — completada 2026-10-12: `meta`/`udta` fuera a cualquier profundidad y tiempos de `mvhd`/`tkhd`/`mdhd` en cero, 67/67 verde. Layout de version 0 verificado contra archivo real; el de version 1 sigue siendo supuesto.
-4. `ISO-1.5` — completada 2026-10-12: `moov` rellenado con una caja `free` hasta recuperar su longitud original, 80/80 verde. `stco` verificado byte a byte idéntico sobre el fixture real.
-5. `ISO-1.5b` — completada 2026-10-12: **primer MP4 limpio producido por la herramienta**, 90/90 verde. Verificado con `ffmpeg`, `ffprobe` y `exiftool`: decodifica con exit 0, los frames decodificados son **bit a bit idénticos** al original, `Make`/`Model` desaparecen y la clave `©xyz` pasa de 2 apariciones a 0.
-6. `ISO-1.9` — **siguiente, por agujero de producto y no por orden de lista.** El GPS que viaja dentro de un NAL SEI en `mdat` **sobrevive hoy** a la herramienta (la cadena `GPGGA` sigue 1 vez en el archivo saneado). Es lo único que separa "borra metadatos" de "borra metadatos, incluidos los escondidos en el medio". Requiere cirugía SEI en `mdat` con recálculo de `stsz`/`stz2`, y es la verificación `V2`: si el supuesto A.2 falla, cae la Fase 3 entera. Después de eso, `ISO-1.6` (fMP4: `moof`/`traf`/`mfra`), que es el mismo motor sobre más tipos de caja.
+**Este motor está terminado como motor. Lo que sigue ya no es motor: es cerrar una vertical.**
+El plan está en [`core-and-app.md`](./core-and-app.md) y manda sobre el orden de todo lo demás.
+
+1. `ISO-0.2` — **cerrada 2026-10-14**. El SDK venía roto por un paquete AUR de 2018 sin
+   `javax.xml/bind`; resuelto con las command-line-tools oficiales como devDependency local apuntada
+   desde `local.properties`, **sin tocar el PATH**. `just doctor` lo verifica y lo sigue tratando
+   como informativo, porque `:data-iso` es JVM puro y corre entero sin él.
+2. `ISO-1.3` a `ISO-1.5b` — completadas el 2026-10-12. El motor produce un MP4 limpio con el medio
+   **bit a bit idéntico**, verificado con `ffmpeg`, `ffprobe` y `exiftool`.
+3. `ISO-1.9` — **no se cablea**, y es una decisión con evidencia. Ninguna cámara de consumo escribe
+   GPS en un SEI de H.264: Android lo pone en `moov/udta/©xyz` e iPhone en átomos de info oculta,
+   los dos **ya quitados desde ISO-1.4**. El fixture hubo que inyectarlo a mano con el bitstream
+   filter `h264_metadata` de ffmpeg, y exiftool 13.55 tampoco lo lee. El parser de mensajes está
+   escrito y probado (`IsoBmffSeiSanitizer`, 14 tests) por si algún día aparece un encoder de verdad.
+4. `ISO-1.6` (fMP4) — **descartado por ahora**, contra lo que decía este registro. Medido sobre un
+   fichero fragmentado real: no existen `stsz`, `stco`, `co64` ni `stsc`. Los offsets viven en
+   `tfhd`/`trun` dentro de cada `traf`, repartidos por varios `moof`, y no hay `moov` que rellenar
+   para preservar la geometría. **No es el mismo motor sobre más cajas: es otro problema.**
+5. Lo siguiente, en orden: **fachada de formato + escritura atómica → cerrar la vertical MP4 →
+   módulo `:app` con SAF y cero permisos**. Después la mitad JPEG con parser propio, luego `TELEM`,
+   luego HEIC.
 
 ## Justificación de cambios aceptados
 
