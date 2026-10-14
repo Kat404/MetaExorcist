@@ -111,24 +111,19 @@ class IsoBmffTreeReader(
         /**
          * The frame the next box is read from, popping the ones already spent.
          *
-         * `null` means the walk is over: the stream ended, or the last open container closed.
-         *
-         * Three returns on purpose: "no frame open" and "stream ended" are different states that
-         * happen to share an outcome, and merging them would cost a condition to express what a
-         * caller could never tell apart anyway. detekt's limit is two.
+         * `null` means the walk is over. That has two causes and they now share one exit: there is no
+         * frame open, or the only frame open is the unbounded root and the stream ended. Asking
+         * whether the walk is over is one question, so it gets one answer path.
          */
-        @Suppress("ReturnCount")
         private fun advanceFrame(): Frame? {
             while (true) {
-                val frame = open.lastOrNull() ?: return null
+                val frame = open.lastOrNull()
+                if (frame == null || streamSpent(frame)) return null
                 if (frame.remaining == 0L) {
                     open.removeLast()
                     continue
                 }
-                if (frame.remaining == UNBOUNDED) {
-                    // The top level is bounded by the stream itself, so its end is a clean stop.
-                    if (source.exhausted()) return null
-                } else if (frame.remaining < HEADER_SIZE) {
+                if (frame.remaining < HEADER_SIZE) {
                     // Fewer bytes left than a header needs means a child was cut short. Checking this
                     // before reading keeps a truncated container from eating its parent's next sibling.
                     throw IsoBmffParseException(
@@ -139,6 +134,9 @@ class IsoBmffTreeReader(
                 return frame
             }
         }
+
+        /** The root frame is unbounded, so the stream itself ends it — a clean stop, not a fault. */
+        private fun streamSpent(frame: Frame): Boolean = frame.remaining == UNBOUNDED && source.exhausted()
 
         /**
          * Rejects a header that nests deeper than [maxDepth], or one whose header or declared body

@@ -93,6 +93,9 @@ object IsoBmffMoovSanitizer {
     /** Width of the four-character type field that follows it. */
     private const val TYPE_FIELD_LENGTH = 4
 
+    /** Keeps only the low byte, so a signed Kotlin byte reads back as its unsigned value. */
+    private const val BYTE_MASK = 0xFF
+
     /** `version/flags`(4) + `entry_count`(4): where the sample entries start inside an `stsd` payload. */
     private const val STSD_ENTRIES_OFFSET = 8
 
@@ -176,35 +179,43 @@ object IsoBmffMoovSanitizer {
     }
 
     /**
+     * How wide both timestamps are in a header box whose payload declares [version]-byte fields.
+     *
+     * Rejecting an unknown version here instead of guessing is deliberate: rewriting a box whose
+     * layout is unknown would corrupt the very fields this tool exists to protect.
+     *
+     * @throws IsoBmffParseException if the payload declares no version, or a version above 1.
+     */
+    private fun versionWidth(
+        type: String,
+        payload: ByteArray,
+    ): Int {
+        if (payload.isEmpty()) {
+            throw IsoBmffParseException("Box '$type' has an empty payload, so it declares no version")
+        }
+        val version = payload[VERSION_OFFSET].toInt() and BYTE_MASK
+        return when (version) {
+            0 -> VERSION_0_WIDTH
+            1 -> VERSION_1_WIDTH
+            else ->
+                throw IsoBmffParseException(
+                    "Box '$type' declares version $version; only 0 and 1 have a known timestamp layout",
+                )
+        }
+    }
+
+    /**
      * Returns a copy of [box]'s payload with both timestamps zeroed and every other byte untouched.
      *
      * The copy matters: the input box is immutable and shared, and zeroing in place would corrupt it
      * for whatever else is holding it.
-     *
-     * Three throws on purpose: empty payload, unknown version and too-short payload are three
-     * different mistakes, and a caller that fixed one of them should not be told it fixed another.
-     * In a parser the message is the product. detekt's limit is two.
      */
-    @Suppress("ThrowsCount")
     private fun zeroTimestamps(box: IsoBmffBox): ByteArray {
-        if (box.payload.isEmpty()) {
-            throw IsoBmffParseException("Box '${box.type}' has an empty payload, so it declares no version")
-        }
-        val version = box.payload[VERSION_OFFSET].toInt() and 0xFF
-        val width =
-            when (version) {
-                0 -> VERSION_0_WIDTH
-                1 -> VERSION_1_WIDTH
-                else ->
-                    throw IsoBmffParseException(
-                        "Box '${box.type}' declares version $version; only 0 and 1 have a known timestamp layout",
-                    )
-            }
-        val timestampsEnd = TIMESTAMP_OFFSET + 2 * width
+        val timestampsEnd = TIMESTAMP_OFFSET + 2 * versionWidth(box.type, box.payload)
         if (box.payload.size < timestampsEnd) {
             throw IsoBmffParseException(
-                "Box '${box.type}' carries ${box.payload.size} payload bytes but version $version " +
-                    "needs at least $timestampsEnd to hold both timestamps",
+                "Box '${box.type}' carries ${box.payload.size} payload bytes but its version needs " +
+                    "at least $timestampsEnd to hold both timestamps",
             )
         }
         return box.payload.copyOf().apply { fill(0, TIMESTAMP_OFFSET, timestampsEnd) }

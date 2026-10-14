@@ -285,3 +285,39 @@ fixtures**, y eso antes era imposible.
 
 **Verificado tras la migración:** `just ci` verde, `just ci-fresh` verde desde clon limpio, 4 PASS · 0
 FAIL · 4 NO PROBADO, cobertura 88%.
+
+### Work unit 3b — `nextBox` cerrado sin excepciones (2026-10-13)
+
+Los dos `@Suppress` que quedaban se eliminaron **con código, no con una excepción**. El módulo queda
+con **cero `@Suppress`**, cero hallazgos de ktlint y cero de detekt.
+
+| Antes | Ahora |
+|---|---|
+| `advanceFrame`: 3 `return` con `@Suppress("ReturnCount")` | 2 `return`, sin anotación |
+| `zeroTimestamps`: 3 `throw` con `@Suppress("ThrowsCount")` | 1 `throw` + un `versionWidth` con 2 |
+
+**`advanceFrame`.** Los tres `return` no eran tres caminos: dos de ellos expresaban lo mismo —"el
+walk terminó"— de dos formas, "no queda ningún frame abierto" y "solo queda el root y el stream se
+acabó". Preguntar si el walk terminó es **una** pregunta, así que ahora tiene **una** salida:
+
+```kotlin
+val frame = open.lastOrNull()
+if (frame == null || streamSpent(frame)) return null
+```
+
+`streamSpent` nombra la condición que antes estaba enterrada en un `if` anidado dentro de la rama
+`UNBOUNDED`. El orden se preserva exactamente: con `remaining == 0L` la condición da falso, así que el
+pop sigue ocurriendo antes de nada.
+
+**`zeroTimestamps`.** La resolución del ancho por versión salió a `versionWidth`, que es donde vive
+la decisión de rechazar una versión desconocida. `zeroTimestamps` queda con la comprobación de que el
+payload alcanza para los dos timestamps, que es lo suyo.
+
+**Los mensajes de rechazo cambian de forma pero no de significado**, y los tests que los comprueban
+siguen verdes. `versionWidth` devuelve un `Int` porque el ancho es lo que se necesita, no la versión:
+guardar la versión solo para decirla en un mensaje es estado que no se usa.
+
+**Verificado:** 96/96 tests, ktlint 0, detekt 0, `just qa` verde con `framemd5` idéntico al original en
+los tres fixtures. Un cambio en la máquina de estados del parser pasó por `qa-playback`, que es la
+comprobación que de verdad importa aquí: un test rojo puede ser un test roto, pero un archivo que no
+decodifica es un producto roto.
