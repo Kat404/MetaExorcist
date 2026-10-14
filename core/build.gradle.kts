@@ -9,6 +9,9 @@ plugins {
 dependencies {
     implementation(libs.kotlin.stdlib)
     implementation(libs.okio)
+    // The facade dispatches into the ISO-BMFF engine. `:core` depends on it; the engine never
+    // depends back, which is what keeps `:data-iso` testable on its own.
+    implementation(project(":data-iso"))
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

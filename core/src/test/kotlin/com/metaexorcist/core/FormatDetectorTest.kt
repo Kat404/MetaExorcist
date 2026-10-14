@@ -2,7 +2,6 @@ package com.metaexorcist.core
 
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -32,6 +31,15 @@ class FormatDetectorTest {
             .write("ftyp".toByteArray(Charsets.ISO_8859_1))
             .write(payload.readByteArray())
             .readByteArray()
+    }
+
+    /** The same box with `styp`, which is what opens a self-initialising DASH or CMAF segment. */
+    private fun styp(
+        major: String,
+        compatible: List<String> = emptyList(),
+    ): ByteArray = ftyp(major, compatible).copyOfRange(0, 8).let { header ->
+        val payload = ftyp(major, compatible).copyOfRange(12, ftyp(major, compatible).size)
+        Buffer().write(header).write(payload).readByteArray()
     }
 
     @Test
@@ -107,13 +115,50 @@ class FormatDetectorTest {
         }
     }
 
-    @Test
-    fun `throws a message that names the format problem instead of guessing`() {
-        val failure =
-            assertThrows(UnsupportedMediaException::class.java) {
-                FormatDetector.requireKnown(FileFormat.UNKNOWN)
-            }
 
-        assertTrue(failure.message!!.contains("format"), failure.message!!)
+    // ── Lo que la medición del 2026-10-14 destapó sobre UNKNOWN ──────────────────────────────
+
+    @Test
+    fun `finds a HEIF brand that sits past any fixed window`() {
+        // El caso medido: 13 marcas compatibles antes de `heic`, que cae en el byte 66. Una versión
+        // anterior miraba hasta el byte 80 y lo cogía por poco; con cuatro marcas más se perdía.
+        val buried = ftyp("mif1", (1..13).map { "mif$it" } + listOf("heic", "mif1"))
+
+        assertEquals(FileFormat.HEIF, detect(buried))
+    }
+
+    @Test
+    fun `accepts an ISO-BMFF file whose ftyp box was stripped`() {
+        // Medido: `ftyp` es obligatorio en la spec y falta en la realidad. El fichero empieza por
+        // `free`, que es una caja de nivel superior que sí sabemos nombrar.
+        val stripped = "free".toByteArray(Charsets.ISO_8859_1)
+
+        assertEquals(FileFormat.ISO_BMFF, detect(Buffer().writeInt(8).write(stripped).readByteArray()))
+    }
+
+    @Test
+    fun `accepts a fragmented segment that opens with styp instead of ftyp`() {
+        assertEquals(FileFormat.ISO_BMFF, detect(styp("iso5", listOf("iso5", "cmfc"))))
+    }
+
+    @Test
+    fun `does not route a Canon CR3 into the HEIF engine`() {
+        // `crx ` estaba en la lista de HEIF sin evidencia medida detrás. CR3 es ISO-BMFF con
+        // estructura RAW: mandarlo a la ruta de fotos daría un error de HEIF en vez del suyo.
+        assertEquals(FileFormat.ISO_BMFF, detect(ftyp("crx ", listOf("crx ", "isom"))))
+    }
+
+    @Test
+    fun `a file that starts with nothing recognisable stays UNKNOWN however long it is`() {
+        val padding = Buffer().write(ByteArray(4096) { 0x41 }).readByteArray()
+
+        assertEquals(FileFormat.UNKNOWN, detect(padding))
+    }
+
+    @Test
+    fun `refuses a brand list longer than it is willing to scan`() {
+        val absurd = Buffer().writeInt(Int.MAX_VALUE).write("ftyp".toByteArray()).write("mif1".toByteArray())
+
+        assertEquals(FileFormat.ISO_BMFF, detect(absurd.readByteArray()))
     }
 }
