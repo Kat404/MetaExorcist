@@ -50,3 +50,6 @@ captures/
 Thumbs.db
 *.swp
 *~
+# Python: cachés de byte-compilación de las herramientas de fixtures.
+__pycache__/
+*.pyc

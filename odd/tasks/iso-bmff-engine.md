@@ -104,7 +104,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | `ISO-1.5` |
 | `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` |
 | `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` |
-| `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | `V2` |
+| `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | `V2` | → plan en [`iso-1-9-sei.md`](./iso-1-9-sei.md) |
 
 ---
 

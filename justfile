@@ -186,7 +186,7 @@ qa-files: fixtures-check
     PROBE=data-iso/src/test/kotlin/com/metaexorcist/data/iso/QaProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-probe.kt "$PROBE"; \
-    out=$(bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
+    out=$(bash tools/gw :data-iso:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
     if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
     if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
       echo "✗ el probe no produjo archivos en $QA_DIR — el veredicto sería vacío, no limpio"; \

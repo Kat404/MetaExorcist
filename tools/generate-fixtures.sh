@@ -737,6 +737,20 @@ case "$(row_of sei-h264-gps.mp4)" in
   *) V2_VERDICT='NOT VERIFIED -- see the failures above' ;;
 esac
 
+# ── derivados que FFmpeg no sabe emitir ─────────────────────────────────────
+# Fixtures que exigen cirugía de cajas: un SEI con pic_timing y el GPS en el MISMO NAL, y una caja
+# stz2. FFmpeg no puede emitir ninguno de los dos, pero sí produce el archivo del que se derivan, y el
+# script se autoverifica. El tercero (varios chunks) sigue bloqueado por el layout de stsc; el motivo
+# está escrito en tools/mp4-fixtures.py.
+if command -v python3 >/dev/null 2>&1; then
+  printf '\n%s\n' 'Derivados (FFmpeg no sabe emitirlos)' >&2
+  if ! python3 "$SCRIPT_DIR/mp4-fixtures.py" "$OUT_DIR" >&2; then
+    printf '  ✗ los derivados fallaron; el resto de los fixtures sigue siendo válido\n' >&2
+  fi
+else
+  printf '\n%s\n' 'python3 no disponible: se omiten los fixtures derivados' >&2
+fi
+
 printf '\n%s\n' 'Summary' >&2
 printf '%-28s %8s  %-36s  %s\n' 'FIXTURE' 'BYTES' 'CONTAINS' 'VERIFICATION' >&2
 printf '%s' "$TABLE" >&2

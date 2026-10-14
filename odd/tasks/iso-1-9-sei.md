@@ -1,0 +1,234 @@
+# ISO-1.9 — Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2`
+
+> Rama `feat/iso-bmff-engine`. Work unit **derivado** de `iso-bmff-engine.md` (fila `ISO-1.9`), que
+> queda como índice. Este documento es el que manda.
+>
+> **Origen de la especificación:** investigación del 2026-10-13 contra la salida real de FFmpeg sobre
+> los fixtures del proyecto, no contra documentación. Cada afirmación medida lleva su cifra.
+
+## Objetivo
+
+Que el GPS que viaja **dentro del medio**, y no en una caja de metadatos, desaparezca del archivo
+sin re-encodificar y sin romper la reproducción.
+
+Hoy `just qa-sei` lo declara: el `GPGGA` de `sei-h264-gps.mp4` sobrevive, porque `mdat` se copia
+verbatim a propósito. Ese hueco es el único que separa "borra metadatos" de "borra metadatos,
+incluidos los escondidos en el vídeo".
+
+## Por qué no se puede re-encodificar
+
+Un vídeo de 1 GB tardaría horas y perdería calidad: la re-encodificación es exactamente lo que este
+producto no puede permitirse (restricción D6). Además, `mdat` puede ser gigabytes y la memoria está
+acotada a `moov` (criterio de aceptación 8).
+
+## Lo que la investigación cambió
+
+### 1. `filter_units=remove_types=6` funciona, y es oráculo — pero de bytes no
+
+```
+4029 → 3315 bytes · GPGGA 1 → 0 · 5 frames · decodifica sin errores
+```
+
+Sirve como **oráculo semántico**: "el GPS desapareció y el archivo reproduce". **No** como oráculo de
+bytes, porque FFmpeg **re-muxea**: reordenó las cajas, `stco` pasó de 48 a 902 y `moov` quedó antes de
+`mdat`. Nuestra edición es in situ y dejaría `stco` en 48. Comparar bytes con FFmpeg daría un fallo
+falso.
+
+### 2. Qué hay que actualizar, medido
+
+`sei-h264-gps.mp4`, antes y después de quitar el NAL SEI:
+
+| caja | antes | después | ¿cambia? |
+|---|---|---|---|
+| `stsz` | `[2296, 210, 249, 236, 172]` | `[1546, 210, 249, 236, 172]` | **solo la muestra editada** |
+| `stco` | `[48]` | `[48]` | no, con un solo chunk |
+| `stts` · `stsc` · `stss` | — | — | nunca |
+
+La cantidad retirada es **750 = 4 (prefijo AVCC) + 746 (NAL)**. Confirma la corrección **B4**:
+`stsz` es obligatorio y `stco`/`co64` por sí solo no basta.
+
+**Regla que se desprende y que la investigación NO pudo ejercitar:** `stco` solo cambia si el NAL
+editado está en una muestra **posterior a la primera del chunk**, porque los chunks siguientes se
+desplazan. Con un solo chunk nunca se mueve; por eso la medición dio `stco` idéntico.
+
+### 3. El hallazgo que define el diseño
+
+**`remove_types=6` borra el NAL SEI entero, no el mensaje que lleva el GPS.**
+
+Medido con un fixture al que se le inyectó un `pic_timing` real:
+
+```
+con pic_timing        NALs = [6, 6, 5, 1, 1, 1, 1]
+tras remove_types=6   NALs = [5, 1, 1, 1, 1]     ← el pic_timing también se fue
+```
+
+Y `pic_timing` no es decorativo: lleva `pic_struct`, `cpb_removal_delay`, `dpb_removal_delay` y hasta
+tres timecodes SMPTE. El propio decoder de FFmpeg mantiene estado entre mensajes
+(`H264SEITimeCode`, *"we have to reference the previous timecode received"*), es decir espera
+continuidad.
+
+**Esto actualiza B4.** Su conclusión de "paridad, no superioridad" era correcta a nivel de NAL. La
+cirugía a nivel de **mensaje** —quitar el `user_data_unregistered` culpable y conservar el
+`pic_timing` que convive con él— es algo que `filter_units` no puede expresar. Ahí sí hay superioridad,
+y es defendible.
+
+### 4. El estado de A.2
+
+> **A.2:** *«Eliminar SEI no altera la sincronización ni la decodificación»*, con el riesgo declarado de
+> que ciertos decodificadores hardware requieran NALs SEI concretos.
+
+**No queda refutado; queda estrecho.** El archivo con `pic_timing` decodifica con cero errores en
+software y `ffprobe` reporta 5 frames y duración 1.0.
+
+El riesgo residual es exactamente el que `investigation.md` §H ya declaraba sin probar: **decodificadores
+hardware en Android 15/16**. "No se rompió con FFmpeg" no es "no se rompe", y esta unidad no puede
+cerrar ese punto sin hardware. Lo que sí puede es no hacerlo peor que hoy.
+
+### 5. Puntos ciegos de los fixtures actuales
+
+| # | Hueco | Consecuencia |
+|---|---|---|
+| 1 | **Ningún fixture tiene `pic_timing`.** | `qa-sei` no podría detectar la destrucción de timing. Probar ISO-1.9 sin esto es probar en vacío. |
+| 2 | **Ningún fixture usa `stz2`.** | El requisito de B4 de "actualizar `stz2`" queda **sin probar por construcción**, y `stz2` tiene tres anchos de campo (4, 8, 16 bits). |
+| 3 | **Los tres fixtures tienen un solo chunk** (`stsc` 1 entrada, `stco` 1 chunk). | La regla de "los chunks posteriores se desplazan" no se ejercita jamás. |
+
+**Los tres huecos se cierran ANTES de escribir código de producción**, porque un fixture que falta
+convierte un test verde en decoración.
+
+## Specs
+
+- **S1** · Dentro de una muestra, los NAL son **long-prefixed (AVCC)**, con longitud de 4 bytes desde
+  `lengthSizeMinusOne` en `avcC`. El NAL SEI es `nal_unit_type == 6`.
+- **S2** · El payload de un NAL SEI es **EBSP**: hay que deshacer los `0x03` de protección de emulación
+  antes de leer los mensajes y re-caplarlos al escribir.
+- **S3** · Cada mensaje SEI es `payloadType` y `payloadSize` en **ff-coded** (`0xFF` de continuación
+  hasta un byte `< 0x80`), seguidos de `payloadSize` bytes.
+- **S4** · Se elimina **solo** el mensaje cuyo `payloadType == 5` (`user_data_unregistered`) y cuyo
+  payload (UUID de 16 bytes + datos) contenga la firma que buscamos. Los demás mensajes del mismo NAL
+  **se conservan byte a byte**.
+- **S5** · Si tras quitar mensajes el NAL SEI queda sin ninguno, **el NAL entero se elimina**, y con
+  él sus 4 bytes de prefijo de longitud.
+- **S6** · La reducción de tamaño de la muestra se descuenta de su entrada en `stsz`. Con `stsz` de
+  tamaño global (un único `sample_size` para todas) **no se puede** aplicar el cambio: se rechaza,
+  porqueAdjustarlo alteraría todas las muestras.
+- **S7** · Si el NAL editado no es el primero de su muestra, **todos los `stco`/`co64` posteriores al
+  chunk afectado se desplazan** en la misma cantidad, en el orden inverso al recorrido.
+- **S8** · `stts`, `stsc`, `stss`, `ctts` y `sdtp` **no se tocan**: ni el número de muestras ni su
+  tiempo cambian.
+- **S9** · Con `stz2` se actualiza la entrada de la muestra con el ancho que el campo declare, y solo
+  si el nuevo tamaño sigue cabiendo en ese ancho; si no cabe, se rechaza el archivo.
+- **S10** · HEVC usa `nal_unit_type` 39 y 40 para `PREFIX_SEI`/`SUFFIX_SEI`. **Fuera de alcance aquí**
+  (`ISO-1.7`), pero el código debe dejar un sitio donde encajar, no una pared.
+- **S11** · El `mdat` se reescribe **por bloques acotados**, nunca materializado. Si `mdat` está
+  después de `moov`, `moov` se desplaza; si está antes, `mdat` se acorta y `moov` no se mueve.
+- **S12** · El tamaño de `moov` **no puede cambiar** al entrar en esta unidad: `ISO-1.5b` lo rellena con
+  `free` hasta su longitud original precisamente para que el relleno siga sirviendo.
+
+## Fuera de alcance (explícitamente)
+
+- **Re-encodificar** cualquier cosa.
+- **HEVC/VVC**: tipos 39/40 y 10/11 quedan para `ISO-1.7`.
+- **Borrar el SEI entero cuando contiene algo además del GPS**: se conserva, y se registra como
+  medidor en `qa-sei`.
+- **Audio**: los SEI de audio (in Sonic/Opus) no se tocan en esta unidad.
+- **Modificar `avcC`**: describe los parameter sets, no las muestras, y no le afecta.
+
+## Superficie de edición autorizada
+
+```
+odd/tasks/iso-1-9-sei.md
+odd/tasks/iso-bmff-engine.md      (solo la fila ISO-1.9)
+tools/generate-fixtures.sh
+tools/**
+data-iso/src/main/kotlin/com/metaexorcist/data/iso/**
+data-iso/src/test/kotlin/com/metaexorcist/data/iso/**
+```
+
+## Criterios de aceptación
+
+1. El `GPGGA` **desaparece** del `mdat` de salida y el archivo **decodifica con exit 0**, con
+   `framemd5` idéntico al del original en los frames.
+2. El **`pic_timing` sobrevive**: tras la cirugía, el NAL SEI que lo contiene sigue ahí, con sus
+   bytes intactos. Si desaparece, la prueba falla aunque el vídeo reproduzca.
+3. `stsz` queda **coherente**: la suma de los tamaños de muestra más sus prefijos es exactamente el
+   tamaño de `mdat`.
+4. Con el NAL editado en una muestra **posterior a la primera**, `stco`/`co64` desplazados son
+   **correctos**: el archivo reproduce con `framemd5` idéntico.
+5. Con un fixture `stz2`, la entrada de la muestra queda actualizada con el ancho que el campo
+   declara, y el archivo reproduce.
+6. Un `stsz` de **tamaño global** con el SEI en una muestra cualquiera se **rechaza** con un mensaje
+   que lo diga, en vez de corrupterse.
+7. El `mdat` no se materializa: un `mdat` grande se procesa con memoria acotada.
+8. Un SEI que **no** contiene la firma buscada se deja **intacto**, byte a byte.
+
+## Checks aplicables
+
+```bash
+just fixtures                # incluye los fixtures nuevos, autoverificados
+just test-one IsoBmffSeiSanitizerTest
+just test-fresh
+just qa-playback             # framemd5: el medio no cambió
+just qa-acceptance           # criterio 3 de V2 deja de ser PARCIAL
+just qa-sei                   # el medidor de hueco debe reportar cerrado
+just qa                      # gate completo, con lint dentro de check
+```
+
+## Progreso
+
+_(se completa al cerrar cada unidad)_
+
+### Work unit 1 — 2026-10-14 · fixtures que cierran los puntos ciegos: **2 de 3**
+
+`tools/mp4-fixtures.py`, invocado desde `tools/generate-fixtures.sh`. La codificación sigue siendo de
+FFmpeg, bit a bit reproducible; el script solo hace cirugía de cajas sobre su salida y se autoverifica
+con `ffmpeg -f null -`. Determinismo comprobado: dos corridas completas dan los mismos md5.
+
+| Fixture | Qué cierra | Estado |
+|---|---|---|
+| `sei-mixed-sei.mp4` (4 032 B) | `pic_timing` **y** GPS en el MISMO NAL SEI | ✅ decodifica |
+| `sei-stz2.mp4` (4 019 B) | `stz2` de 16 bits, que FFmpeg nunca escribe | ✅ decodifica |
+| `sei-multichunk.mp4` | varios chunks, único caso donde `stco` se desplaza | 🔴 **BLOQUEADO** |
+
+**Por qué el mixto obliga a reescribir el NAL y no a borrarlo.** Con `pic_timing` y el GPS en el mismo
+NAL, un borrador que borrase el NAL entero reprobaría los frames y perdería el timing, y nada lo
+detectaría. El fixture convierte esa pérdida en un fallo visible.
+
+### El bloqueo, medido y no resuelto
+
+**`stsc` tiene un layout que el spec no describe.** En el fixture original la caja mide 28 bytes:
+
+```
+4 version/flags · 4 entry_count=1 · 8 entrada (first_chunk=1, samples_per_chunk=5) · 4 MÁS
+```
+
+Reconstruirla al tamaño del spec da un archivo 4 bytes más corto que **no decodifica**: esos 4 bytes
+son obligatorios para el demuxer aunque no estén en ISO/IEC 14496-12.
+
+Y escribir 2 entradas tampoco vale: ffmpeg responde
+
+```
+STSC entry 1 is invalid (first=3 count=0 id=40)
+```
+
+es decir leyó la **segunda** entrada 4 bytes tarde — justo el desfase de aquellos 4 bytes. Aislado por
+experimento: con `stco` partido y `stsc` intacto el archivo **decodifica**; el problema es `stsc`.
+
+**Consecuencia sobre la spec:** **S7 queda sin poder probarse.** Y no es un detalle de fixture: si
+nuestro understanding de `stsc` está incompleto, el código de producción que escriba `stsc` hereda el
+mismo error. Hay que averiguar qué es ese layout — leyendo `mov_write_stsc_tag` / `mov_read_stsc` de
+FFmpeg, o con un archivo real de varios chunks producido por otra herramienta — **antes** de escribir la
+rama de `stco` de ISO-1.9.
+
+### Lo que este work unit cambió en el diseño
+
+- El parser de ISO-1.9 tiene que ser consciente de que una cadena de mensajes SEI puede no parsear
+  limpiamente. En el NAL de nuestro fixture, el primer mensaje (del encoder x264) tiene un
+  `payloadSize` que **no decodifica como ff-coded**: medido da 34 359 242 885 bytes. Un parser que
+  confíe en ese tamaño sin validarlo corrompería el archivo. Regla: si una cadena de mensajes no
+  cuadra, **fallar con mensaje claro**, nunca reescribir a ciegas.
+- `stz2` **encoge** respecto de `stsz` (2 bytes por entrada en vez de 4). Encoger `moov` solo es inocuo
+  si `moov` es la última caja de nivel superior; el generador lo comprueba en vez de suponerlo.
+- En cirugía de cajas hay tres trampas medidas, todas cometidas aquí antes de encontrarlas: un offset
+  de caja calculado **antes** de un splice que desplaza lo que viene después (era `stsz`, que vive en
+  `moov`, detrás de `mdat`); ajustar una caja hija **sin corregir sus contenedores**; y buscar una caja
+  por el string de su tipo en vez de parsear la jerarquía.
