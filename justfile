@@ -203,16 +203,16 @@ test-one class: fixtures-check
 [doc('Write orig-*/clean-* copies of every MP4 fixture into $QA_DIR for the external QA layers.')]
 qa-files: fixtures-check
     @if [ -n "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ] \
-       && [ -z "$(find data-iso/src/main data-iso/src/test "$QA_DIR" tools/qa-probe.kt \
+       && [ -z "$(find data-iso/src/main data-iso/src/test core/src/main core/src/test "$QA_DIR" tools/qa-probe.kt \
                           -newer "$(ls "$QA_DIR"/clean-*.mp4 | head -1)" -print -quit 2>/dev/null)" ]; then \
       echo "  ✓ QA al día (usa 'just clean' para forzar la regeneración)"; exit 0; \
     fi; \
     mkdir -p "$QA_DIR"; \
     rm -f "$QA_DIR"/orig-*.mp4 "$QA_DIR"/clean-*.mp4; \
-    PROBE=data-iso/src/test/kotlin/com/metaexorcist/data/iso/QaProbe.kt; \
+    PROBE=core/src/test/kotlin/com/metaexorcist/core/QaProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-probe.kt "$PROBE"; \
-    out=$(bash tools/gw :data-iso:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.data.iso.QaProbe' 2>&1); \
+    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaProbe' 2>&1); \
     if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
     if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
       echo "✗ el probe no produjo archivos en $QA_DIR — el veredicto sería vacío, no limpio"; \

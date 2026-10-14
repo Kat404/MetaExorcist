@@ -92,7 +92,10 @@ data class IsoBmffBox(
                 if (header.extendsToEnd) {
                     source.readByteArray()
                 } else {
-                    source.readRequiredBytes(header.payloadSize.toInt(), "payload of box '${header.type}'")
+                    source.readRequiredBytes(
+                        header.payloadSize.inMemory("box '${header.type}'"),
+                        "payload of box '${header.type}'",
+                    )
                 }
             return IsoBmffBox(header.size, header.type, header.largesize, header.extendedType, payload)
         }
@@ -111,4 +114,19 @@ data class IsoBmffBox(
                 (if (hasLargesize) LARGESIZE_LENGTH else 0) +
                 if (hasExtendedType) EXTENDED_TYPE_LENGTH else 0
     }
+}
+
+/**
+ * This payload's length as an [Int], or a tagged failure when it is past what a reader can hold.
+ *
+ * A `size` between 2^31 and 2^32 — or a 64-bit `largesize` — casts to a **negative** Int, and okio's
+ * `readByteArray` rejects a negative count with `IllegalArgumentException`, not `EOFException`. That
+ * exception is not caught by the truncation path, so a malformed header used to leave the parser with
+ * an opaque `byteCount: -1294967304` instead of the failure this package names everywhere else.
+ */
+private fun Long.inMemory(what: String): Int {
+    if (this <= Int.MAX_VALUE) return toInt()
+    throw IsoBmffParseException(
+        "Malformed box: $what declares $this bytes of payload, more than any reader holds in memory",
+    )
 }

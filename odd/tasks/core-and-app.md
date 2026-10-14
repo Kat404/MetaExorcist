@@ -136,7 +136,7 @@ tools/**
 | `N1` | Detección de formato por bytes mágicos, con rechazo explícito | S1 | inline | ✅ **Hecho 2026-10-14** — módulo `:core`, `FormatDetector`, 10/10 |
 | `N2` | Fachada `sanitize(source, sink)` que despacha y **escribe atómicamente** | S1, S2, S3 | inline | ✅ **Hecho 2026-10-14** — `Sanitizer`, 11/11 |
 | `N3` | Contrato de errores de dominio, sin okio ni excepciones crudas | S4 | inline | ✅ **Hecho 2026-10-14** — `SanitizationException`, 4 casos |
-| `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ⬜ |
+| `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ✅ **Hecho 2026-10-14** — el probe de QA llama a `Sanitizer`, los 6 fixtures con `framemd5` idéntico |
 | `N4` | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ⬜ |
 | `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ⬜ |
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
