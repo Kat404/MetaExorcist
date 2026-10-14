@@ -29,6 +29,8 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
 | Primera vertical | **MP4 primero** | El motor ISO-BMFF ya está completo y probado; solo falta la fachada, y se valida la arquitectura antes de invertir en otra cosa |
 | Modos de guardado | **Dos**: copia (por defecto) y replacement | El owner propuso tres y se leían iguales; el tercero era el segundo. Se conservan sus tres textos verbatim abajo |
 | Modal de confirmación | **Una por tanda**, omisible en ajustes | Cincuenta fotos no son cincuenta modales: un usuario que las apaga sin leer deja de consentir del todo |
+| Sufijo del fichero copiado | **`-cleaned`** | Owner entre siete opciones; el sin vocales era más de marca pero no se entiende a la primera |
+| Fichero no escribible en replacement | **Se salta y se informa** | SAF no garantiza escritura. Caer solo a copia daría una impresión falsa; bloquear el lote dejaría a 49 ficheros sin limpiar por culpa de uno |
 
 ## Specs
 
@@ -62,9 +64,12 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
   | **copia** | `<nombre>-cleaned.<ext>` | **No lo toca.** Es el valor por defecto |
   | **replacement** | el nombre exacto del original, formato exacto | **Lo borra**, igual que `mat2 --inplace` |
 
-  El sufijo va como `-cleaned`, no como el `-cleaned/exrcsd-` de arriba: la barra es un artefacto del
-  texto y un nombre con barra no es un nombre. Si ya existe un `-cleaned`, se numeran en vez de
-  sobrescribir el fichero de otra ejecución.
+  El sufijo es **`-cleaned`**, elegido por el owner entre siete opciones el 2026-10-14 (las
+  alternativas eran `-exorcsd`, `-cleaned`, `-cleansed`, `-exorcised`, `-purged`, `-anonymised` y
+  `.cleaned` con punto). Se descartó el sufijo sin vocales porque un usuario que no conozca la app no
+  lo entiende a la primera, y el punto de mat2 porque el guion evita la doble extensión que algunos
+  exploradoresLei mal. Si ya existe un `-cleaned`, se numera en vez de sobrescribir el fichero de otra
+  ejecución.
 - **S8** · **No se puede cancelar a la mitad.** Verbatim del owner:
 
   > No será posible cancelar a la mitad, a cambio daremos modales de confirmación para evitar que el
@@ -74,6 +79,19 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
   Y el owner aclaró el alcance el mismo día: **una modal por tanda**, no por fichero. Con cincuenta
   fotos seleccionadas aparece una que dice qué va a pasar y cuántas, se contesta una vez y adelante.
   La omisión se guarda en ajustes y es persistente.
+
+  **Cancelar en la modal es un no-op real.** Nada se abre, nada se lee, nada se escribe, y el usuario
+  vuelve a donde estaba. Concretamente: el motor no se instancia, no se pide permiso de escritura, no
+  se crea el temporal y no se toca el original. Es la única salida que hay antes de empezar, así que
+  su tiene que ser completo: no puede quedar un fichero a medio escribir ni un temporal huérfano.
+- **S11** · SAF **no tiene API de borrado**. El modo replacement se implementa **sobrescribiendo el
+  contenido del documento a través del Uri escribible**, que deja el mismo nombre en el mismo sitio y
+  el contenido original sustituido: el mismo resultado observable que `mat2 --inplace`. No se pide
+  `MANAGE_EXTERNAL_STORAGE` ni se recorre la galería.
+  El proveedor puede denegar la escritura —algunos servicios en la nube y ciertos medios solo dan
+  lectura—. Cuando pasa, **ese fichero se salta y se informa al final, con su motivo**. No cae solo a
+  modo copia, porque el usuario creería que tuvo replacement y no lo tuvo; y no se bloquea el lote
+  entero, porque entonces un solo fichero de solo lectura impediría limpiar los otros cuarenta y nueve.
 - **S9** · La omisión de la modal **solo existe para el modo copia**. En modo replacement se borra el
   fichero original, y un consentimiento que el usuario ya dio en el pasado no vale para borrar una
   foto nueva. Es lo que significa "sin su consentimiento exclusivo".
@@ -124,12 +142,14 @@ tools/**
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
+| `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ⬜ |
+| `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ⬜ |
 | `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ⬜ |
 | `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ⬜ |
 | `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ⬜ |
 | `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
 
-**Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A4. Cada uno desbloquea el siguiente;
+**Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A5 → A4 → A6. Cada uno desbloquea el siguiente;
 V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 ## Próximo paso
