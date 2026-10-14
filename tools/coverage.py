@@ -17,7 +17,7 @@ def main() -> int:
         print(f"✗ sin informe JaCoCo en {REPORT}")
         return 1
     html = REPORT.read_text()
-    foot = re.search(r"<tfoot>.*?</tfoot>", html, re.S)
+    foot = re.search(r"<tfoot>.*?</tfoot>", html, re.DOTALL)
     if not foot:
         print("✗ el informe no tiene <tfoot>: no se puede leer el total")
         return 1

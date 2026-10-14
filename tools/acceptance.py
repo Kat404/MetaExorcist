@@ -8,10 +8,7 @@ assumed green. An acceptance list that cannot say "not proven" is a wish list.
 Byte-level checks read `build/qa`, which `just qa-files` populates with both sides of every fixture.
 """
 
-import hashlib
 import os
-import re
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -115,6 +112,7 @@ def criterion_1_byte_exact_roundtrip():
         ],
         capture_output=True,
         text=True,
+        check=False,
     )
     failed = "FAILED" in proc.stdout
     passed = proc.stdout.count("PASSED")
