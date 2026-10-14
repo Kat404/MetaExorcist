@@ -275,3 +275,55 @@ limpio la primera vez.
 
 **Lo que este work unit NO hizo, a propósito:** la rama de producción de S7. El fixture ya existe y
 decodifica; escribir el código que encoge el SEI y corrige `stco` es ISO-1.9, que sigue entero.
+
+### Work unit 3 — 2026-10-14 · cirugía SEI a nivel de mensaje: **hecha y commiteada**
+
+`IsoBmffSeiSanitizer`, commit `33d3b5b`, 14 pruebas con RED observado antes en los dos fixtures
+reales. Elimina solo el mensaje `user_data_unregistered` que lleva la firma y conserva el resto del
+NAL byte a byte.
+
+**El hallazgo que define el parser, medido y no previsto por el plan:**
+
+> x264 escribe un `payloadSize` que **no decodifica como ff-coded**, y lo hace en **cualquier** encode
+> suyo, con o sin SEI inyectado. Medido sobre `sei-h264-gps.mp4`: un NAL de 746 B donde el tamaño
+> declarado vale **18 755 906 655**. Y un `libx264` limpio, sin el filtro `h264_metadata`, muestra el
+> mismo campo roto (`ff ff a8 dc`): no es un artefacto del fixture.
+
+El plan lo sospechaba ("34 359 242 885" y "el primer mensaje del encoder x264") pero lo daba por rareza
+del fixture. **Es la norma.** Nada en el mundo lo denuncia porque un decodificador H.264 **nunca
+parsea el payload de un SEI**: solo recorre los límites NAL que le da el prefijo de longitud. La
+cadena de mensajes no la lee nadie.
+
+Consecuencia de diseño: un parser que avanza por el tamaño declarado se detiene seco en casi cualquier
+fichero real de x264. `IsoBmffSeiSanitizer` **resincroniza**: un mensaje cuyo tamaño no encaja en lo que
+queda se salta de uno en uno, y una vez marcada la cadena como rota **nada se vuelve a saltar entero**,
+de modo que un tamaño basura no puede pisar por encima del mensaje real.
+
+**Otros tres puntos medidos que la implementación necesita y que el plan daba por supuestos:**
+
+| # | Medición | Consecuencia |
+|---|---|---|
+| 1 | El mensaje GPS mide **66 B exactos** en los dos fixtures (`payloadType` 1 + tamaño 1 + payload 64). | El delta de `stsz` no se estima: se mide. |
+| 2 | El UUID `e9 bd…` de x264 empieza en el payload del mensaje, y el mensaje va **al final** del NAL, tras `rbsp_trailing_bits`. | Quitarlo no toca lo que hay antes, así que `pic_timing` sobrevive intacto. |
+| 3 | En `moov/trak/mdia/minf/stbl/stsd`, el `avcC` empieza en el **offset 78 del payload** de la entrada visual `avc1`, no en 82. | `lengthSizeMinusOne` está en el byte 4 del payload de `avcC`; medido `0xFF` → prefijo de 4 bytes. |
+
+**Lo que queda, y por qué no está hecho:**
+
+La capa de la tabla de muestras (`IsoBmffSampleTable`) se empezó y se retiró porque `stz2` tiene un layout
+propio —`version/flags`(4) + `reserved`(24 bits) + `field_size`(1) + `sample_count`(4), y luego
+entradas de 4, 8 o 16 bits— que el lector de `stsz` no cubre, y S9 exige Supported los tres anchos.
+Dejarla a medias significaba una suite roja en el árbol.
+
+El orden que sigue, ya con las piezas de arriba medidas:
+
+1. `IsoBmffSampleTable`: lectura de `stsz`/`stz2`, `stco`/`co64`, `stsc` y `avcC`, con los **tres
+   anchos de `stz2`** y rechazo con mensaje claro cuando el tamaño nuevo no cabe en el ancho declarado.
+2. Aplicación del parche a `moov` (`stsz`/`stz2` + desplazamiento de `stco`/`co64`).
+3. `IsoBmffFileSanitizer` en **dos pasadas** (ver abajo).
+
+**El punto de arquitectura que hay que decidir antes de seguir:** los cinco fixtures de este repo
+ponen **`mdat` antes que `moov`**, medido. El plan asumía en S11 que al llegar a `mdat` ya se tenía la
+tabla, lo cual es falso: una única pasada hacia delante no puede tener las dos cosas. Y `mdat` no se
+puede materializar (S11, criterio 8). Por tanto hacen falta **dos pasadas sobre una fuente reabrible**:
+la primera extrae `moov` sin tocar `mdat`, la segunda reescribe. Eso cambia la firma pública de
+`IsoBmffFileSanitizer`, y encaja con `ISO-1.8` (lectura seekable), que sigue sin construir.
