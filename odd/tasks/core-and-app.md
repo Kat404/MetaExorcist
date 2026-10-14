@@ -82,8 +82,8 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
 
   **Cancelar en la modal es un no-op real.** Nada se abre, nada se lee, nada se escribe, y el usuario
   vuelve a donde estaba. Concretamente: el motor no se instancia, no se pide permiso de escritura, no
-  se crea el temporal y no se toca el original. Es la única salida que hay antes de empezar, así que
-  su tiene que ser completo: no puede quedar un fichero a medio escribir ni un temporal huérfano.
+  se crea el temporal y no se toca el original. Es la única salida que hay antes de empezar, así que su
+  efecto tiene que ser completo: no puede quedar un fichero a medio escribir ni un temporal huérfano.
 - **S11** · SAF **no tiene API de borrado**. El modo replacement se implementa **sobrescribiendo el
   contenido del documento a través del Uri escribible**, que deja el mismo nombre en el mismo sitio y
   el contenido original sustituido: el mismo resultado observable que `mat2 --inplace`. No se pide
