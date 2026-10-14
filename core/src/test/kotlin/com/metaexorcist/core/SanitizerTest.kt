@@ -54,7 +54,10 @@ class SanitizerTest {
     fun `refuses a JPEG and says which format it would have needed`() {
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(Buffer().write(jpeg), Buffer()) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(jpeg), Buffer())
+            }
 
         assertTrue(failure is SanitizationException.FormatNotYetSupported, failure.toString())
         assertEquals(FileFormat.JPEG, (failure as SanitizationException.FormatNotYetSupported).format)
@@ -71,7 +74,10 @@ class SanitizerTest {
                 .write("mif1".toByteArray())
                 .readByteArray()
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(Buffer().write(heif), Buffer()) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(heif), Buffer())
+            }
 
         assertEquals(FileFormat.HEIF, (failure as SanitizationException.FormatNotYetSupported).format)
     }
@@ -80,7 +86,10 @@ class SanitizerTest {
     fun `refuses a file it cannot recognise as an unsupported format`() {
         val pdf = "%PDF-1.7\n".toByteArray()
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(Buffer().write(pdf), Buffer()) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(pdf), Buffer())
+            }
 
         assertTrue(failure is SanitizationException.UnsupportedFormat, failure.toString())
     }
@@ -89,7 +98,10 @@ class SanitizerTest {
     fun `turns a truncated MP4 into a domain failure instead of an index exception`() {
         val broken = SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500)
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(Buffer().write(broken), Buffer()) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(broken), Buffer())
+            }
 
         assertTrue(failure is SanitizationException.MalformedFile, failure.toString())
     }
@@ -97,18 +109,22 @@ class SanitizerTest {
     @Test
     fun `never lets a raw engine exception escape`() {
         // A source that throws mid-read stands in for any I/O surprise coming off a ContentResolver.
-        val hostile: Source = object : Source {
-            private val real = Buffer().write(SyntheticFixtures.bytes("sei-h264-gps.mp4"))
+        val hostile: Source =
+            object : Source {
+                private val real = Buffer().write(SyntheticFixtures.bytes("sei-h264-gps.mp4"))
 
-            override fun read(sink: Buffer, byteCount: Long): Long =
-                if (real.exhausted()) throw java.io.IOException("boom") else real.read(sink, byteCount)
+                override fun read(sink: Buffer, byteCount: Long): Long =
+                    if (real.exhausted()) throw java.io.IOException("boom") else real.read(sink, byteCount)
 
-            override fun timeout(): okio.Timeout = okio.Timeout.NONE
+                override fun timeout(): okio.Timeout = okio.Timeout.NONE
 
-            override fun close() = Unit
-        }
+                override fun close() = Unit
+            }
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitize(hostile, Buffer()) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(hostile, Buffer())
+            }
 
         assertTrue(failure is SanitizationException.ReadFailed, failure.toString())
     }
@@ -134,7 +150,9 @@ class SanitizerTest {
         val destination = dir.resolve("copy.mp4")
         Files.write(input, SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500))
 
-        assertThrows(SanitizationException::class.java) { Sanitizer.sanitizeFile(input, destination) }
+        assertThrows(SanitizationException::class.java) {
+            Sanitizer.sanitizeFile(input, destination)
+        }
 
         assertFalse(Files.exists(destination), "a failed run must not leave a half-written file")
     }
@@ -157,7 +175,10 @@ class SanitizerTest {
         val dir = Files.createTempDirectory("metaexorcist")
         val missing: Path = dir.resolve("nope.mp4")
 
-        val failure = assertThrows(SanitizationException::class.java) { Sanitizer.sanitizeFile(missing, dir.resolve("out.mp4")) }
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitizeFile(missing, dir.resolve("out.mp4"))
+            }
 
         assertTrue(failure is SanitizationException.ReadFailed, failure.toString())
     }

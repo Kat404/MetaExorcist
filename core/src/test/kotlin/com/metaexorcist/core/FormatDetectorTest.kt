@@ -37,10 +37,11 @@ class FormatDetectorTest {
     private fun styp(
         major: String,
         compatible: List<String> = emptyList(),
-    ): ByteArray = ftyp(major, compatible).copyOfRange(0, 8).let { header ->
-        val payload = ftyp(major, compatible).copyOfRange(12, ftyp(major, compatible).size)
-        Buffer().write(header).write(payload).readByteArray()
-    }
+    ): ByteArray =
+        ftyp(major, compatible).copyOfRange(0, 8).let { header ->
+            val payload = ftyp(major, compatible).copyOfRange(12, ftyp(major, compatible).size)
+            Buffer().write(header).write(payload).readByteArray()
+        }
 
     @Test
     fun `recognises a JPEG from its SOI marker`() {

@@ -74,7 +74,10 @@ object Sanitizer {
         val temporary = destination.resolveSibling("${destination.fileName}.metaexorcist-tmp")
         Files.deleteIfExists(temporary)
         return try {
-            val format = input.source().buffer().use { source -> temporary.sink().buffer().use { sink -> sanitize(source, sink) } }
+            val format =
+                input.source().buffer().use { source ->
+                    temporary.sink().buffer().use { sink -> sanitize(source, sink) }
+                }
             Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {

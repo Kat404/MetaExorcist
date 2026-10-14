@@ -114,7 +114,6 @@ object FormatDetector {
             else -> FileFormat.ISO_BMFF
         }
 
-
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
         size >= prefix.size && copyOfRange(0, prefix.size).contentEquals(prefix)
 

@@ -34,22 +34,22 @@ sealed class SanitizationException(
     class FormatNotYetSupported(
         val format: FileFormat,
     ) : SanitizationException(
-        "${format.name} is recognised, but cleaning it is not implemented yet, so nothing was changed.",
-    )
+            "${format.name} is recognised, but cleaning it is not implemented yet, so nothing was changed.",
+        )
 
     /** The family is right and the body is not: a truncated file, or a box that lies about its size. */
     class MalformedFile(
         cause: Throwable,
     ) : SanitizationException(
-        "This file is ${cause.message ?: "not a well-formed media file"}, so nothing was changed.",
-        cause,
-    )
+            "This file is ${cause.message ?: "not a well-formed media file"}, so nothing was changed.",
+            cause,
+        )
 
     /** The input could not be read, or the output could not be written. */
     class ReadFailed(
         cause: Throwable,
     ) : SanitizationException(
-        "This file could not be read or written, so nothing was changed.",
-        cause,
-    )
+            "This file could not be read or written, so nothing was changed.",
+            cause,
+        )
 }
