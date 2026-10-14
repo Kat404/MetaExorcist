@@ -243,3 +243,45 @@ de CI, donde JDK 21 vive en otro sitio.
   contemplaba: razón escrita en el sitio, no un baseline. La extracción sigue siendo buena idea, pero
   es una decisión que se puede tomar con el repo YA gateado, que es un punto mucho más seguro.
 - **El generador de fixtures dentro del contenedor**: demostrado no igualable (work unit 1).
+### Work unit 3 — Alpine → Arch (2026-10-13)
+
+**Por qué.** Los bytes de un fixture son función del toolchain que lo produjo. Con la imagen Alpine el
+generador **fallaba dentro del contenedor**: la clave `©xyz` no aparecía y el payload SEI no se
+localizaba. Se pineó exiftool a 13.55 compilándolo desde fuente y los fixtures **seguieron
+diferiendo**, porque los produce ffmpeg, no exiftool. ffmpeg 6.1.1 contra 9.0.2 no es igualable sin
+compilarlo, y la salida depende también del build de libx264.
+
+**Arch es la única opción, y está medido.** `ffmpeg 2:9.0.2` y `perl-image-exiftool 13.55` son las
+versiones actuales de los repos de Arch, que son las del host. Debian trae ffmpeg 5.x y Ubuntu 6.x, así
+que ninguna glibc ligera da 9.0.2. Además Arch instala exiftool en `/usr/bin/vendor_perl/exiftool`, la
+**misma ruta que el host** — por eso el script resuelve un fallback en vez de asumir una.
+
+**Comprobado, no supuesto.** Los cinco md5 de los fixtures generados dentro de la imagen coinciden con
+los del host:
+
+| fixture | md5 (host = contenedor) |
+|---|---|
+| `gps-ifd0.jpg` | `5cd69ffcb5f01addb2c7595ff5f3ae8c` |
+| `gps-ifd1-thumbnail.jpg` | `5b9442f714744d70531521618f135279` |
+| `moov-after-mdat.mp4` | `d8d2650fc25df28a1286ff2dcabfb918` |
+| `moov-metadata.mp4` | `ace07f5f4fa03b39fb1fbaf892fcba6c` |
+| `sei-h264-gps.mp4` | `5a69b9732270070a31d5f9b8bef7e424` |
+
+**Una sola imagen, no dos.** Se evaluó partir una imagen ligera para fixtures y otra para el gate: no
+compensa, porque el peso viene de la cadena de dependencias de ffmpeg (libLLVM 165 MB, mesa 53 MB), no
+de la distribución. La imagen Alpine pesaba lo mismo. Arch cuesta **+0.02 GB** y elimina la divergencia
+**de todo el toolchain**, no solo la de los fixtures.
+
+**Lo que sí mejoró:** `just ci-fresh` ahora recorre la ruta real de clon nuevo **incluyendo generar los
+fixtures**, y eso antes era imposible.
+
+**Dos trampas de la migración:**
+
+| # | Trampa |
+|---|---|
+| 1 | Con `--userns=keep-id` el proceso no puede escribir en `/root`, y Gradle necesita crear ahí el lock de su wrapper: `Could not create parent directory for lock file`. Se resolvió con un usuario dedicado y un `GRADLE_USER_HOME` propio, como ya funcionaba en la versión Alpine. |
+| 2 | `podman build` deja una capa colgante de ~2.9 GB por cada capa del build. `--squash` las colapsa: la imagen pasó de **3.69 GB** a **2.28 GB**. |
+| 3 | Un `COPY tools/ci-fresh.sh /usr/local/bin/` crea una copia que puede divergir del repo. Se invoca `bash /src/tools/ci-fresh.sh` contra el montaje de solo lectura. |
+
+**Verificado tras la migración:** `just ci` verde, `just ci-fresh` verde desde clon limpio, 4 PASS · 0
+FAIL · 4 NO PROBADO, cobertura 88%.

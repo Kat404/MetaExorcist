@@ -445,12 +445,11 @@ ci-gate:
       echo "· sin fixtures: se generan dentro del contenedor"; \
       just fixtures; \
     else \
-      echo "· fixtures presentes: NO se regeneran."; \
-      echo "  Los bytes de un fixture son función del toolchain que lo generó, y este NO es el del"; \
-      echo "  host: la imagen trae ffmpeg $(ffmpeg -version 2>&1 | head -1 | cut -d' ' -f3) y exiftool"; \
-      echo "  $(exiftool -ver 2>/dev/null || /usr/bin/vendor_perl/exiftool -ver). Regenerar aquí"; \
-      echo "  produciría archivos distintos y, con el repo bind-mounted, SOBRESCRIBIRÍA los"; \
-      echo "  fixtures de quien lanzó el contenedor. Observado, no hipotético."; \
+      echo "· fixtures presentes: se conservan."; \
+      echo "  La imagen es Arch y su ffmpeg y exiftool son los MISMOS que los del host, así que"; \
+      echo "  regenerarlos aquí daría los mismos bytes. Aun así no se hace, porque con el repo"; \
+      echo "  bind-mounted SOBRESCRIBIRÍA los fixtures de quien lanzó el contenedor."; \
+      echo "  Para recorrer la ruta de regenerar de verdad: just ci-fresh, que monta de solo lectura."; \
     fi
     @just test-fresh
     @just qa-playback
@@ -488,24 +487,20 @@ ci-verify: ci-build
 
 # The gate from a FRESH CLONE: no fixtures, generator as the only way in
 #
-# `just ci` mounts the working tree and finds the fixtures already generated, which is right — their
-# bytes depend on the toolchain that made them, and regenerating inside the container both produces
-# different files and overwrites the host's. But it leaves the path a new clone actually walks untested.
-#
-# This mounts the repo READ-ONLY in /src; the container copies it to /work, deletes everything
-# generated, and runs the whole gate from there. The host is not written to at all: not the fixtures,
-# not build/, not the Gradle cache. That is the difference between "works on my machine" and "works
-# on a clone", and only this one proves the second.
+# Mounts the repo READ-ONLY in /src; the container copies it to /work, deletes everything a fresh
+# checkout would not have, and runs the whole gate from there — fixtures included. That last part is
+# only possible now that the image is Arch: with Alpine the generator failed inside the container
+# because ffmpeg was 6.1.1 against the host's 9.0.2. The host is not written to at all.
 [group('ci')]
-[doc('Run the whole gate inside the image from a simulated fresh clone, repo mounted read-only.')]
+[doc('Run the whole gate inside the image from a simulated fresh clone, generating the fixtures.')]
 ci-fresh: ci-build
     @podman run --rm \
         --userns=keep-id \
         -v "$(pwd)":/src:ro \
-        -w /work \
+        -w / \
         -e HOME=/tmp \
         metaexorcist-ci:latest \
-        ci-fresh
+        bash /src/tools/ci-fresh.sh
 
 # Interactive shell in the same simulated-clone setup, for debugging a fresh-clone failure
 [group('ci')]
@@ -514,7 +509,7 @@ ci-fresh-shell: ci-build
     @podman run --rm -it \
         --userns=keep-id \
         -v "$(pwd)":/src:ro \
-        -w /work \
+        -w / \
         -e HOME=/tmp \
         metaexorcist-ci:latest \
         bash
