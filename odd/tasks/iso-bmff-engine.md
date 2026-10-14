@@ -208,9 +208,9 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 |---|---|---|
 | `R3-001` | WARNING | Los 6 casos de fixture no son herméticos: resuelven la ruta con `File` relativo, o sea que dependen del cwd del JVM de test, y los fixtures no están en el manifiesto del candidato. Un checkout sin `./tools/generate-fixtures.sh` se pondría rojo por una razón ambiental. Anclaje por classpath pendiente. |
 | `R3-002` | WARNING | El KDoc anuncia dos throws y solo se ejercita la cabecera truncada. Falta un caso con un `size` declarado mayor que los bytes restantes: una regresión ahí pasaría verde. |
-| `R3-003` | WARNING | La aserción de offsets deriva del propio parser. El registro ya está corregido arriba; **atar los números** sigue pendiente. |
-| `R3-004` | SUGGESTION | `size == 0` **no último** traga a los hermanos. Documentado como no resuelto y sin test: es exactamente la frontera de la que depende `ISO-1.4`. |
-| `R3-005` | SUGGESTION | El builder a mano siempre escribe `size` de 32 bits, así que ninguna corrida mezcla variantes (`largesize`, `uuid`). |
+| `R3-003` | WARNING | ✅ **Cerrado 2026-10-14** — `IsoBmffFindingsTest` ata el offset del TIPO de cada caja de nivel superior por literal, medido con `grep -abo`, con mensaje que distingue deriva de toolchain de bug del parser. |
+| `R3-004` | SUGGESTION | ✅ **Cerrado 2026-10-14** — `IsoBmffBoxSequence.readAll` toma `boundedBy`, y con alcance conocido una caja de `size == 0` se rechaza nombrándola en vez de tragarse a los hermanos. Los dos llamadores que conocen el alcance lo pasan. |
+| `R3-005` | SUGGESTION | ✅ **Cerrado 2026-10-14** — el builder escribe las tres formas y hay una corrida que las mezcla, con round-trip byte a byte. `size == 1` vale para cualquier tamaño, así que la variante `largesize` se prueba sin reservar 4 GB. |
 | `R3-006` | SUGGESTION | El loop de offsets copia 4 bytes sin acotar el cursor: un `size` desbordado sale como excepción opaca en vez del fallo etiquetado que el código construye a su alrededor. |
 
 ### Work unit 1 — 2026-10-11 · `ISO-1.2` completada

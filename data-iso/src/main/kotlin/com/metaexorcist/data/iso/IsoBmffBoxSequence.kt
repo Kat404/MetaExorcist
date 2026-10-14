@@ -36,14 +36,32 @@ object IsoBmffBoxSequence {
      *
      * An empty source yields an empty list.
      *
-     * @throws IsoBmffParseException if a header is truncated or a payload is shorter than its
-     *   declared size. The error is propagated as [IsoBmffBox.read] raises it, unchanged and
-     *   unwrapped, so a caller sees one failure vocabulary for the whole package.
+     * [boundedBy] is how many bytes the enclosing scope holds, and it is what makes a `size == 0` box
+     * decidable. Inside a known scope such a box is a contradiction: it claims to run to the end of
+     * something that has an end, and everything after it would be swallowed silently. A caller that
+     * knows the scope must pass it, because without it there is no way to tell a genuine trailing box
+     * from one that ate its siblings — the finding the review called R3-004, which `ISO-1.4` depends
+     * on, since `ISO-1.4` removes `udta` and a `udta` of size 0 would take `mvhd` with it.
+     *
+     * @throws IsoBmffParseException if a header is truncated, if a payload is shorter than its
+     *   declared size, or if a `size == 0` box is found inside a scope that [boundedBy] delimits.
+     *   The error is propagated as [IsoBmffBox.read] raises it, unchanged and unwrapped, so a caller
+     *   sees one failure vocabulary for the whole package.
      */
-    fun readAll(source: BufferedSource): List<IsoBmffBox> {
+    fun readAll(
+        source: BufferedSource,
+        boundedBy: Long = UNBOUNDED,
+    ): List<IsoBmffBox> {
         val boxes = mutableListOf<IsoBmffBox>()
         while (!source.exhausted()) {
-            boxes.add(IsoBmffBox.read(source))
+            val box = IsoBmffBox.read(source)
+            if (boundedBy != UNBOUNDED && box.size == SIZE_TO_END) {
+                throw IsoBmffParseException(
+                    "Box '${box.type}' declares size 0 inside a scope of $boundedBy bytes, so it would " +
+                        "absorb every sibling after it; a structure that ambiguous cannot be rewritten",
+                )
+            }
+            boxes.add(box)
         }
         return boxes
     }
@@ -55,4 +73,10 @@ object IsoBmffBoxSequence {
     ) {
         boxes.forEach { IsoBmffBox.write(it, sink) }
     }
+
+    /** `size == 0` means "runs to the end of the enclosing scope". */
+    private const val SIZE_TO_END = 0L
+
+    /** The absence of a known scope: the stream itself bounds the run. */
+    private const val UNBOUNDED = Long.MAX_VALUE
 }

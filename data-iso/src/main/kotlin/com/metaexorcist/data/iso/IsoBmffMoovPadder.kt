@@ -92,7 +92,12 @@ object IsoBmffMoovPadder {
                 type = TYPE_FREE,
                 payload = ByteArray((deficit - IsoBmffBox.HEADER_SIZE).toInt()),
             )
-        val children = IsoBmffBoxSequence.readAll(Buffer().write(sanitized.payload)) + padding
+        // The scope is declared so a `size == 0` box here is refused rather than swallowing `padding`.
+        val children =
+            IsoBmffBoxSequence.readAll(
+                Buffer().write(sanitized.payload),
+                boundedBy = sanitized.payload.size.toLong(),
+            ) + padding
         val payload = Buffer().apply { IsoBmffBoxSequence.writeAll(children, this) }.readByteArray()
         return IsoBmffBox(size = original.size, type = TYPE_MOOV, payload = payload)
     }

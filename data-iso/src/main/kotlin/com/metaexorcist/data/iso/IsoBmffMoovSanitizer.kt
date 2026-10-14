@@ -159,7 +159,7 @@ object IsoBmffMoovSanitizer {
     /** Rebuilds the direct children of one container payload, recursing into anything that nests. */
     private fun sanitizeChildren(payload: ByteArray): List<IsoBmffBox> {
         val kept = mutableListOf<IsoBmffBox>()
-        for (child in IsoBmffBoxSequence.readAll(Buffer().write(payload))) {
+        for (child in IsoBmffBoxSequence.readAll(Buffer().write(payload), boundedBy = payload.size.toLong())) {
             if (child.size == SIZE_TO_END) {
                 throw IsoBmffParseException(
                     "Box '${child.type}' inside '$TYPE_MOOV' declares size 0, so it would absorb every " +
