@@ -172,6 +172,33 @@ class ExifTiff private constructor(
      */
     fun valueOf(entry: IfdEntry): Int = readInt(entry.valueOffset)
 
+    /**
+     * The payload byte range [entry]'s value occupies, or `null` when it lies outside the payload.
+     *
+     * This is the one place that knows the asymmetry between the two shapes, and it exists because
+     * getting it wrong is silent. An entry whose value fits in four bytes stores the value **inside**
+     * the entry, so [IfdEntry.valueOffset] says where the bytes are. An entry whose value does not fit
+     * stores an offset there, so the same field says where the bytes are. Reading it is identical;
+     * interpreting it is not, and confusing the two once wrote zeroes across a whole Exif header.
+     *
+     * @return the range inside the payload, or `null` when the value lies outside it.
+     */
+    fun footprint(entry: IfdEntry): IntRange? {
+        val from = if (entry.isInline) entry.valueOffset else base + entry.valueOffset
+        val length = entry.count * entry.type.size
+        if (length <= 0 || from < 0 || from + length > bytes.size) return null
+        return from until (from + length)
+    }
+
+    /** The payload byte range the directory at [offset] occupies, entries and next pointer included. */
+    fun directoryFootprint(offset: Int): IntRange? {
+        val from = base + offset
+        if (from < 0 || from + 2 > bytes.size) return null
+        val size = 2 + readShort(from) * ENTRY_SIZE + 4
+        if (from + size > bytes.size) return null
+        return from until (from + size)
+    }
+
     private fun at(offset: Int) = base + offset
 
     private fun readShort(offset: Int): Int {
@@ -231,25 +258,33 @@ class ExifTiff private constructor(
 
         private const val TIFF_MAGIC = 42
 
-        /** The TIFF field types whose byte width matters when deciding whether a value is inline. */
+        /**
+         * A TIFF field type. The number a file stores and the number of bytes each value takes are
+         * **different facts**, and conflating them is not a detail: `type × count` decides how many
+         * bytes a value occupies, so reading ASCII (`2`, one byte) as SHORT (`3`, two bytes) doubles
+         * every string and every footprint computed from it walks off into the next field.
+         */
         enum class Type(
+            val id: Int,
             val size: Int,
         ) {
-            ASCII(1),
-            BYTE(1),
-            SHORT(2),
-            LONG(4),
-            RATIONAL(8),
-            UNDEFINED(1),
-            SBYTE(1),
-            UNKNOWN(0),
+            BYTE(1, 1),
+            ASCII(2, 1),
+            SHORT(3, 2),
+            LONG(4, 4),
+            RATIONAL(5, 8),
+            SBYTE(6, 1),
+            UNDEFINED(7, 1),
+            SSHORT(8, 2),
+            SLONG(9, 4),
+            SRATIONAL(10, 8),
+            FLOAT(11, 4),
+            DOUBLE(12, 8),
+            UNKNOWN(0, 1),
             ;
 
-            /** The number a file stores, which is the enum's ordinal and not its byte width. */
-            val id: Int get() = ordinal
-
             companion object {
-                fun of(id: Int): Type = entries.firstOrNull { it.ordinal == id } ?: UNKNOWN
+                fun of(id: Int): Type = entries.firstOrNull { it.id == id } ?: UNKNOWN
             }
         }
 

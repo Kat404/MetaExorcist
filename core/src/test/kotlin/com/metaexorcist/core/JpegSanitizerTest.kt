@@ -217,7 +217,9 @@ class JpegSanitizerTest {
 
     @Test
     fun `J1 refuses a file that is not a JPEG instead of walking noise`() {
-        assertTrue(JpegSegments.walk(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0)).isEmpty(), "una firma ZIP no se camina como si fuera JPEG")
+        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0)
+
+        assertTrue(JpegSegments.walk(zip).isEmpty(), "una firma ZIP no se camina como si fuera JPEG")
     }
 
     // ── J2 · el TIFF y sus IFD ──────────────────────────────────────────────────────────────────
