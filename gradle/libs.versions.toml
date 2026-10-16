@@ -6,9 +6,18 @@ junit = "5.14.4"
 jvmTarget = "17"
 ktlint = "14.2.0"
 detekt = "1.23.8"
+# Pinned 2026-10-16 to 8.13.2, the last of the 8.x line, and not for taste: AGP 9 ships built-in
+# Kotlin but reaches through `org.jetbrains.kotlin` 2.4.21, whose `KotlinAndroidTarget` still asks for
+# `com.android.build.gradle.api.BaseVariant`. AGP 9 deleted that class, so the build dies at
+# configuration time naming neither. AGP 8.5.2+ is what Kotlin 2.4 asks for, and 8.13.2 is its top.
+agp = "8.13.2"
+androidx-core-ktx = "1.17.0"
+androidx-activity = "1.11.0"
 
 [libraries]
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core-ktx" }
+androidx-activity = { module = "androidx.activity:activity-ktx", version.ref = "androidx-activity" }
 okio = { module = "com.squareup.okio:okio-jvm", version.ref = "okio" }
 # Version-less on purpose: the JUnit BOM below drives the aligned version.
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -21,3 +30,5 @@ kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 # Lint was documented as an applicable check since ISO-0.2 and did not exist until this work unit.
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

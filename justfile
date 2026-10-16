@@ -123,7 +123,7 @@ fixtures-check:
 [group('check')]
 [doc('Assemble and test :data-iso.')]
 build:
-    @bash tools/gw :data-iso:build
+    @bash tools/gw :core:build :data-iso:build
 
 # Every Gradle check in the module
 [group('check')]
