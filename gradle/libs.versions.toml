@@ -6,10 +6,10 @@ junit = "5.14.4"
 jvmTarget = "17"
 ktlint = "14.2.0"
 detekt = "1.23.8"
-# Pinned 2026-10-16 to 8.13.2, the last of the 8.x line, and not for taste: AGP 9 ships built-in
-# Kotlin but reaches through `org.jetbrains.kotlin` 2.4.21, whose `KotlinAndroidTarget` still asks for
-# `com.android.build.gradle.api.BaseVariant`. AGP 9 deleted that class, so the build dies at
-# configuration time naming neither. AGP 8.5.2+ is what Kotlin 2.4 asks for, and 8.13.2 is its top.
+# AGP 8.13.2 on Gradle 9.5.1, and both numbers are forced. AGP 9.4.1 is the latest stable but its own
+# built-in Kotlin still reaches for `com.android.build.gradle.api.BaseVariant`, which AGP 9 deleted, so
+# it cannot be configured at all on Gradle 9.8.1 or on 9.5. AGP 8.x works with Kotlin 2.4.21 but uses
+# Gradle internals that 9.6 removed. 9.5 is the last Gradle AGP 8 accepts. See odd/tasks/app-blocker.md.
 agp = "8.13.2"
 androidx-core-ktx = "1.17.0"
 androidx-activity = "1.11.0"

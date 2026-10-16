@@ -60,3 +60,59 @@ Un módulo que no compila en la rama es peor que un módulo que no existe:
 
 Ninguno de `A2` a `A6` puede empezar: todos necesitan un módulo que construya. Y `S6` —cero permisos en
 runtime— no se puede ni comprobar mientras no haya manifiesto que compilar.
+---
+
+## Segundo bloqueo: Gradle bajado a 9.5.1 y `:app` sigue sin configurar
+
+**Decisión del owner 2026-10-16: bajar Gradle a 9.5.1.** Hecho, y verificado de punta a punta:
+`test`, `test-fresh`, `lint`, `qa` y `coverage` verdes. La cobertura **subió** de 88/82 a
+**90 % de instrucciones y 84 % de ramas**, así que el descenso no costó nada medible.
+
+Eso resuelve la mitad del problema: AGP 9.4.1 queda descartado para siempre, porque con Gradle 9.5.1
+tampoco configura. Pero aparece el segundo, y es distinto.
+
+### La causa exacta, con traza
+
+Kotlin 2.4.21 ejecuta, al aplicar el plugin de Android, un diagnóstico llamado
+`AgpWithBuiltInKotlinAppliedCheck`, que comprueba si la versión de AGP tiene Kotlin integrado. Para
+hacerlo carga la clase **`com.android.build.gradle.BaseExtension` sin protegerla**:
+
+```
+java.lang.NoClassDefFoundError: com/android/build/gradle/BaseExtension
+    at org.jetbrains.kotlin.gradle.internal.diagnostics.AgpWithBuiltInKotlinAppliedCheck$checkIfNewDslIsUsed$1$1.execute(AgpWithBuiltInKotlinAppliedCheck.kt:72)
+Caused by: java.lang.ClassNotFoundException: com.android.build.gradle.BaseExtension
+```
+
+Lo que se midió, trying una AGP tras otra:
+
+| AGP | Gradle | Resultado |
+|---|---|---|
+| 8.13.2 | 9.8.1 | `InternalProblems`, API interna que Gradle 9.6 borró |
+| 8.13.2 | 9.5.1 | `BaseExtension` ausente |
+| 8.11.2 | 9.5.1 | `BaseExtension` ausente |
+| 8.10.1 | 9.5.1 | `BaseExtension` ausente |
+| 8.9.2 | 9.5.1 | `BaseExtension` ausente |
+| 8.8.2 | 9.5.1 | `BaseExtension` ausente |
+| 9.4.1 | 9.8.1 **y** 9.5.1 | `BaseVariant`, clase que AGP 9 él mismo borró |
+
+`BaseExtension` no está en ninguna AGP 8 reciente. El diagnóstico de Kotlin la carga igual.
+
+### Lo que esto deja descartado
+
+- **Kotlin 2.4.21 con cualquier AGP 8 estable.** Es un fallo del plugin, no una combinación mala.
+- **AGP 9 con cualquier Kotlin disponible**, estable o beta: su Kotlin integrado se apoya en una clase
+  que AGP 9 eliminó.
+
+Entre las dos queda un hueco, y no es de este repositorio.
+
+### Opciones que quedan, y ninguna es gratis
+
+| Opción | Comentario |
+|---|---|
+| Kotlin anterior a 2.4 (2.3.x) con AGP 8.13 | La matriz oficial dice que Kotlin 2.3 pide AGP 8.2.2–8.13. **Es lo único que no se ha probado y es la primera coisa que hay que probar.** |
+| Esperar a AGP 9.5+ o Kotlin 2.5 estable | Sin fecha, y mientras tanto el motor sigue sin consumidor |
+| Un AGP anterior a la retirada de `BaseExtension` | Habría que averaged何时 se retiró; 8.8.2 ya no la tiene, así que la ventana es anterior |
+
+**Lo que no se va a hacer:** bajar Kotlin en `:data-iso` y `:core` para salvar `:app`. El motor está
+verificado con 2.4.21 y su suite entera; rebajarlo por un módulo que aún no existe cambia lo que sí
+funciona para arreglar lo que no.
