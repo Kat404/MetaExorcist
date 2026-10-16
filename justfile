@@ -406,6 +406,17 @@ qa-image: fixtures-check
 lint:
     @bash tools/lint.sh
 
+# Acceptance criterion 8: a gigabyte, with a heap far too small to hold it
+#
+# The engine promises it never materializes `mdat`. That promise lived in a KDoc for four ISO units
+# and nobody had measured it. This generates a lossless 1080p noise file over a gigabyte - noise is
+# incompressible, so it takes three seconds instead of ten minutes - and runs the engine inside a JVM
+# capped at 64 MB. Finishing at all is half the proof; the framemd5 comparison is the other half.
+[group('qa')]
+[doc('Criterion 8: sanitize a 1 GiB file with a 64 MB heap and compare frames.')]
+qa-large:
+    @python3 tools/qa-largefile.py
+
 # ===== Pipelines =====
 
 # Fast pre-commit gate: the JVM suite plus the external playback check

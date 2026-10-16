@@ -32,6 +32,12 @@ java {
 }
 
 tasks.test {
+    // Acceptance criterion 8 is "a 1 GB file with bounded memory". Proving that needs a heap the
+    // process cannot quietly grow past, so the ceiling comes from a property the QA recipe sets:
+    // `-Pmetaexorcist.testHeap=64m`. Without the override the default is generous and the proof is
+    // worthless — a run on a machine with 32 GB proves nothing about boundedness.
+    maxHeapSize = (findProperty("metaexorcist.testHeap") as String?) ?: "1g"
+
     // `:core` has no fixtures of its own; it reads the ones `:data-iso` generates. Declaring that
     // directory as an input is what makes this task re-run when they change instead of reporting the
     // previous result, which is exactly the trap a test reading a path at runtime walks into.

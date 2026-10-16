@@ -119,6 +119,24 @@ def criterion_1_byte_exact_roundtrip():
     return (not failed and passed > 0), f"{passed} round-trip tests passed"
 
 
+def criterion_8_bounded_memory():
+    """Un GiB procesado con un heap de 64 MB, con los frames intactos al salir."""
+    result = subprocess.run(
+        ["python3", "tools/qa-largefile.py"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    for line in result.stdout.splitlines():
+        if line.strip().startswith("·") or line.strip().startswith("✓"):
+            print(f"      {line.strip()}")
+    return result.returncode == 0, (
+        "1 GiB con heap de 64 MB, framemd5 idéntico"
+        if result.returncode == 0
+        else f"NO PROBADO — {result.stdout.strip().splitlines()[-1][:120] if result.stdout.strip() else 'no se pudo medir'}"
+    )
+
+
 MATRIX = [
     (
         "1",
@@ -147,14 +165,18 @@ MATRIX = [
         criterion_6_mdat_copied_verbatim,
     ),
     ("7", "fuentes no seekable dan resultado idéntico al camino seekable", "-", None),
-    ("8", "cero OutOfMemoryError con un archivo de 1 GB", "-", None),
+    (
+        "8",
+        "cero OutOfMemoryError con un archivo de 1 GB",
+        "-",
+        criterion_8_bounded_memory,
+    ),
 ]
 
 REASONS = {
     "2": "NO PROBADO — el motor de imágenes no existe; la verificación V1 además necesita ExifInterface (ISO-0.2).",
     "3": "PARCIAL — la reproducción se prueba en `just qa-playback`; la coherencia de stsz tras cirugía SEI es ISO-1.9.",
     "7": "NO PROBADO — es ISO-1.8 (lectura seekable + fallback no seekable).",
-    "8": "NO PROBADO — no hay fixture de 1 GB; el límite se documenta en KDoc pero no se mide.",
 }
 
 
