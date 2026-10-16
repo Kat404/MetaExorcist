@@ -144,9 +144,9 @@ tools/**
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
 | `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ⬜ |
 | `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ⬜ |
-| `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ⬜ |
-| `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ⬜ |
-| `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ⬜ |
+| `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ✅ **Hecho 2026-10-16** — `JpegSegments`, 3 tests |
+| `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ✅ **Hecho 2026-10-16** — `ExifTiff`, ambos órdenes de bytes, 4 tests |
+| `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | 🟡 **A medias** — el modelo de valor inline vs. offset tiene un fallo sin resolver; ver abajo |
 | `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
 
 **Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A5 → A4 → A6. Cada uno desbloquea el siguiente;
@@ -255,3 +255,47 @@ _(se completa al cerrar cada unidad)_
   colarse con `R3-001` ni con las filas de API. Y el "Próximo paso" se imprimía con un único `awk`
   sobre todos los documentos, de modo que un párrafo obsoleto en cualquiera de ellos se leía como si
   fuera el plan vigente: ahora cada sección va etiquetada con su fichero.
+---
+
+## J3 · por qué está a medias y qué se sabe ya
+
+**Medido el 2026-10-16. `J1` y `J2` están hechas y verdes; `J3` no entra en el árbol.**
+
+### El hallazgo que cambia el criterio de aceptación
+
+El plan decía que `V1` se comprobaría con `grep -c "GPS"` sobre el fichero de salida. **Medido: la
+cadena `GPS` no aparece ni en los dos fixtures originales.** El IFD GPS guarda racionales numéricos y
+etiquetas, nunca la palabra. Ese chequeo **no puede fallar sobre ningún fichero, tampoco sobre el
+original sin tocar**, así que habría dado verde sin comprobar nada: la misma clase de test que R3-003.
+
+El oráculo real es `exiftool`, que lee **13 campos GPS** en `gps-ifd0.jpg` y **7** en
+`gps-ifd1-thumbnail.jpg`. El criterio 2 se reescribirá con esa medida.
+
+### Lo que sí está hecho
+
+`JpegSegments` (marcha de segmentos, para en el SOS, 3 tests) y `ExifTiff` (TIFF con los dos órdenes
+de bytes, IFD0 e IFD1, 4 tests). Ambos verdes y con comprobaciones sobre ficheros reales.
+
+### El fallo que bloquea `J3`
+
+**Un valor inline y un valor por offset se leen en el mismo sitio pero significan cosas distintas.**
+Una entrada guarda `valueOffset`, y ese campo significa:
+
+- si el valor cabe en 4 bytes → **dónde está** el valor;
+- si no → **el offset** donde vive el valor.
+
+Una sola lectura en `valueOffset` da el valor en los dos casos, y eso ya está escrito. El problema que
+queda es el inverso y es de escritura: **al borrar una entrada hay que poner a cero sus bytes de valor,
+y hay que saber cuáles son** — cuatro bytes dentro de la entrada, o `count × type.size` bytes fuera. Con
+eso mal se pone a cero media cabecera.
+
+El fallo que se vio por el camino, ya corregido y con regresión: un puntero a directorio es un `LONG`
+con un valor, o sea **inline**, así que su `valueOffset` es la posición del número y no el número. leerlo
+como si fuera el offset del directorio señalaba una posición arbitraria y `fill` se salía de rango con
+`fromIndex: 2490374`.
+
+### La lección que sí se lleva
+
+No se commitea a medias. `J1` y `J2` se quedan porque están verdes y verificadas; `J3` sale del árbol
+hasta que sea correcta, porque un saneador de imágenes que corrompe una cabecera Exif es peor que uno
+que no hace nada.
