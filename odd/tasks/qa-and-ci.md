@@ -396,3 +396,35 @@ emita, y `moov-after-mdat` pasó de `moov` en 3149 a otro offset en cuanto cambi
 **Deuda declarada:** la forma robusta —que los offsets se deriven del fixture en lugar de estar
 escritos a mano, con un checksum que fije la versión del toolchain que los produjo— no está hecha.
 Atar los números era la mitad que la revisión pedía; la otra mitad es lo de aquí.
+
+## Work unit 4 — la suite que prueba lo que dice (2026-12-09)
+
+**Qué:** cuatro aserciones débiles de `:data-iso` sustituidas por otras que no pueden pasar cuando el
+comportamiento está roto. Ningún cambio en producción: esto es la red de seguridad, no el motor.
+
+| Caso | Aserción débil que había | Qué hay ahora | Mutante que lo caza |
+|---|---|---|---|
+| `IsoBmffMoovSanitizerTest` · `Timestamps` | el payload esperado empezaba por `0,0,0,0`, o sea la **versión y los flags en cero**: un saneador que pusiera a cero el byte de versión pasaba el test | los flags llevan un valor que **no** es cero (`0x001234`), y el resultado esperado los trae intactos | `IsoBmffMoovSanitizer.zeroTimestamps` rellenando desde el byte 0 en vez de desde el byte 4 → **6 tests en rojo**: «array contents differ at index [0], expected: <1> but was: <0>» |
+| `IsoBmffFindingsTest` · `R3-003` | los 4 bytes de cada offset sólo tenían que ser **uno de siete** tipos posibles (`ftyp`, `free`, `mdat`, `moov`, `uuid`, `skip`, `moof`) | el **tipo exacto** en cada offset, medido con `grep -abo` | la expectativa de un offset cambiada a `skip` → **rojo**: «expected 'skip' at byte 36 but found 'free'». La comprobación de los siete lo habría dejado pasar |
+| `IsoBmffSeiSanitizerTest` · NAL reales | «66 bytes es el tamaño medido de ese mensaje»: un delta, sin decir **qué** bytes cambiaban | comparación **byte a byte** contra el NAL con el mensaje del GPS quitado, y ese quitado se calcula **a mano** (el campo ff-coded se lee hacia atrás) | el saneador **blanqueando** el mensaje en vez de quitarlo → mismo tamaño, sin `GPGGA`: el test viejo pasaba, el nuevo cae → «array lengths differ, expected: <7> but was: <104>» |
+| `IsoBmffBoxSequenceTest` · `parses the top level box order` | el recorrido iba **sumando los tamaños que devolvía el parser bajo prueba**: la expectativa salía del código que tenía que probar | los offsets son **constantes medidas en el fichero** (`ftyp`@0, `free`@32, `mdat`@40, `moov`@3145/3211) y el parser tiene que coincidir con ellas | `IsoBmffHeader.payloadSize` descontando un byte de más → **rojo en los tres fixtures** |
+
+**Lo que estos mutantes demuestra, y lo que no.** Los tres primeros cazan un fallo de producción
+claro. El cuarto **también lo habría cazado el recorrido viejo**, y conviene decirlo: su defecto no
+era ciego, era **autorreferencial** —decidía lo correcto con los números del código bajo prueba, así
+que sólo podía confirmar que el parser era coherente consigo mismo, nunca que coincidía con el
+fichero. Ahora los offsets son constantes del fichero y el parser tiene que estar de acuerdo.
+
+**El riesgo de FFmpeg sigue vivo y ahora toca a dos tests.** Los offsets escritos a mano son un
+contrato con la versión del toolchain, y `IsoBmffBoxSequenceTest` se ha summedido a ese contrato con
+la misma dependencia que `IsoBmffFindingsTest`. Los dos mensajes de aserción lo dicen, para que quien
+los vea mire el fixture y no el parser.
+
+### Reglas que salen de esto
+
+5. **Una aserción que acepta un conjunto de posibilidades no es una aserción.** Si el valor correcto
+   es uno solo, se escribe el valor solo.
+6. **Una expectativa que sale del código bajo prueba no prueba el código bajo prueba.** Los números
+   que deciden qué es correcto se miden en el fichero, a mano.
+7. **Un delta no dice qué cambió.** Se comparan los bytes, o no se compara nada.
+
