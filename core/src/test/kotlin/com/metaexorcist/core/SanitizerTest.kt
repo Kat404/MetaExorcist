@@ -10,6 +10,13 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
 
+// Bytes of an ISO base media box header: four of size and four of type.
+//
+// A local constant, because `IsoBmffBox` is `internal` to `:data-iso` and this test lives in
+// `:core`. Reaching into the engine's internals from outside is exactly what that visibility exists
+// to prevent.
+private const val HEADER_SIZE = 8
+
 /**
  * Tests for [Sanitizer] and for [SanitizationException], which together are the face of the engine.
  *
@@ -18,6 +25,7 @@ import java.nio.file.Path
  * an index somewhere in it. Every test here therefore asserts the *type* that comes out, not just
  * that something came out.
  */
+
 class SanitizerTest {
     private fun head(bytes: ByteArray): ByteArray = bytes.copyOfRange(0, 32)
 
@@ -174,5 +182,48 @@ class SanitizerTest {
             }
 
         assertTrue(failure is SanitizationException.ReadFailed, failure.toString())
+    }
+
+    /**
+     * A file nested ten thousand levels deep has to come out as a malformed file.
+     *
+     * The sanitizer used to recurse with no cap, so the stack gave out and what escaped was a
+     * `StackOverflowError`. That is an `Error`, not an exception, and the facade caught it as
+     * `Throwable` and reported it as a **read** failure — the wrong kind of answer for a file that was
+     * perfectly readable and structurally impossible.
+     */
+    @Test
+    fun `a deeply nested file is a malformed file, not a read failure`() {
+        val bytes = ByteArray(HEADER_SIZE * 10_000)
+        var inner = 0
+        var at = bytes.size - HEADER_SIZE
+        while (at >= 0) {
+            val size = HEADER_SIZE + inner
+            bytes[at] = (size ushr 24).toByte()
+            bytes[at + 1] = (size ushr 16).toByte()
+            bytes[at + 2] = (size ushr 8).toByte()
+            bytes[at + 3] = size.toByte()
+            "trak".toByteArray(Charsets.US_ASCII).copyInto(bytes, at + 4)
+            inner = size
+            at -= HEADER_SIZE
+        }
+        val size = HEADER_SIZE + bytes.size
+        val input =
+            byteArrayOf(
+                (size ushr 24).toByte(),
+                (size ushr 16).toByte(),
+                (size ushr 8).toByte(),
+                size.toByte(),
+            ) + "moov".toByteArray(Charsets.US_ASCII) + bytes
+
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(input), Buffer())
+            }
+
+        assertTrue(
+            failure is SanitizationException.MalformedFile,
+            "a structurally impossible file is malformed, not unreadable: ${failure::class.simpleName}",
+        )
     }
 }

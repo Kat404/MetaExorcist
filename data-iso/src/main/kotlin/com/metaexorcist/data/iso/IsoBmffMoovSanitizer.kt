@@ -153,11 +153,27 @@ object IsoBmffMoovSanitizer {
      */
     fun sanitize(moov: IsoBmffBox): IsoBmffBox {
         require(moov.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be sanitized, got '${moov.type}'" }
-        return rebuild(moov, payloadOf(sanitizeChildren(moov.payload)))
+        // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
+        // reader would give them.
+        return rebuild(moov, payloadOf(sanitizeChildren(moov.payload, depth = 2)))
     }
 
-    /** Rebuilds the direct children of one container payload, recursing into anything that nests. */
-    private fun sanitizeChildren(payload: ByteArray): List<IsoBmffBox> {
+    /**
+     * Rebuilds the direct children of one container payload, recursing into anything that nests.
+     *
+     * [depth] is the depth of the boxes in [payload]. The cap is [IsoBmffTreeReader.DEFAULT_MAX_DEPTH],
+     * the same one the tree reader uses: two passes over the same file must not disagree about how
+     * deep a file may be. Without it, a file nested ten thousand levels deep took the JVM stack with
+     * it, and what escaped was a `StackOverflowError` — an `Error`, not an exception — which the
+     * facade caught as `Throwable` and reported as a *read* failure.
+     */
+    private fun sanitizeChildren(payload: ByteArray, depth: Int): List<IsoBmffBox> {
+        if (depth > IsoBmffTreeReader.DEFAULT_MAX_DEPTH) {
+            throw IsoBmffParseException(
+                "Boxes inside '$TYPE_MOOV' nest deeper than the " +
+                    "${IsoBmffTreeReader.DEFAULT_MAX_DEPTH} level limit",
+            )
+        }
         val kept = mutableListOf<IsoBmffBox>()
         for (child in IsoBmffBoxSequence.readAll(Buffer().write(payload), boundedBy = payload.size.toLong())) {
             if (child.size == SIZE_TO_END) {
@@ -171,7 +187,7 @@ object IsoBmffMoovSanitizer {
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
                 child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
-                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload))))
+                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload, depth + 1))))
                 else -> kept.add(child)
             }
         }
