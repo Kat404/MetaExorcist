@@ -41,6 +41,53 @@ receta o tarea puede asumir que sí.
   fuera. `IsoBmffBox.HEADER_SIZE` sí es público; para el marcador `largesize` hace falta una constante
   local con su comentario, no alcanzar lo interno.
 
+## Cómo se trabaja un issue
+
+El orden de lectura es: **este fichero → `odd/tasks/<feature>.md` → la issue**. Este dice cómo se
+trabaja; el documento de feature dice qué se está construyendo y con qué criterios; la issue dice
+qué tiene que estar cumplido. Si algo de los tres se contradice, gana el más cercano al código, y
+eso se arregla en el issue, no de memoria.
+
+### El bucle
+
+1. **Lee la issue entera.** Sus criterios de aceptación y su línea de `Riesgo` son la
+   especificación, y son ejecutables: casi todos son un comando o un grep.
+2. **Si el trabajo es grande, el documento de feature va antes del primer write.** Vive en
+   `odd/tasks/<feature>.md`, con la especificación, las tareas y un log. Nada escrito ahí que no lo
+   haya visto una corrida.
+3. **Rama propia, nunca `main`.** El nombre describe la unidad: `feat/<qué>`, `fix/<qué>`.
+4. **RED antes de GREEN.** Cuando hay una prueba ejecutable y el resultado esperado es claro, se ve
+   el rojo **antes** de tocar producción. Un test que ya pasa no prueba el cambio: un test que
+   empieza en rojo sí.
+5. **Un commit por unidad revisable.** Un commit es una unidad de comportamiento con su código, sus
+   tests y sus docs. El mensaje dice **qué** cambió y **por qué**, no qué ficheros se tocaron.
+6. **El gate.** `just qa-fast` es el mínimo de cada commit; `just qa` antes de dar algo por
+   terminado. Añade la capa que toque lo que cambiaste: si tocaste qué sale del archivo,
+   `qa-playback`; si tocaste qué metadato se quita, `qa-oracle`.
+7. **La evidencia, en `odd/tasks/`.** El resultado observado, con el comando que lo produjo.
+
+### La regla de oro
+
+**Un rojo heredado no se tapa.** Se documenta o se arregla en su issue. Un gate que se pone verde
+porque alguien silenció el hallazgo no es un gate: es una mentira que el siguiente agente va a
+creer. Si un rojo viene de antes de tu cambio, dilo en el reporte, con el comando que lo reproduce en
+el base, y déjalo escrito donde se vea.
+
+### Qué agentes existen
+
+- `gentle-ai-explore` — mapeo de sólo lectura, para entender una zona antes de tocarla.
+- `gentle-ai-verify` — verificación técnica de sólo lectura, para revisar un diff de forma
+  independiente.
+
+Se lanzan por el mecanismo de delegación del runtime, como subagente con instrucción explícita de
+que **no escribe**: el resultado es un informe con archivo y línea, y el diff lo sigue tocando quien
+lo lanzó.
+
+Los launches de revisión nativa (`review-risk`, `review-resilience`, `review-readability`,
+`review-reliability`) **no los lances tú**: los emite y decide la revisión nativa según el estado de
+RDD. Y el umbral para lanzar el subagente de auditoría está más abajo, en
+[§ Umbral del subagente de auditoría](#umbral-del-subagente-de-auditoría).
+
 ## Comandos: usa los que existen
 
 Todo se ejecuta por `just`; `just --list` es la lista real. Una receta que no aparece ahí no existe y
@@ -67,14 +114,21 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 | `just qa-fast` | `test` + `qa-playback`. El gate de pre-commit. |
 | `just qa` | Lo anterior + `qa-oracle` + `build`. El gate de pre-push. |
 | `just qa-all` | `qa` + los dos medidores de hueco. |
+| `just qa-large` | Criterio 8: un GiB con heap de 64 MB, y los frames comparados. |
 | `just odd` | Checklist y próximo paso del registro ODD. |
 | `just codegraph` | Estado del índice. |
+| `just build` | Compila `:core` y `:data-iso`. |
+| `just check` | detekt + ktlint de los dos módulos. |
 | `just clean` | Artefactos de build. **No toca los fixtures.** |
 | `just clean-fixtures` | Borra los fixtures; `test` se pone rojo hasta `just fixtures`. |
 | `just ci` | Construye la imagen y corre **el gate entero dentro**. |
+| `just ci-build` | Construye la imagen y nada más. |
 | `just ci-gate` | El gate que corre la imagen, sin red. |
+| `just ci-fresh` | El gate entero **desde un clon simulado**: los fixtures se generan dentro y el host no se toca. |
+| `just ci-fresh-shell` | Shell en el mismo escenario de clon limpio, para depurar. |
 | `just ci-verify` | Versiones de las herramientas dentro de la imagen. |
 | `just ci-shell` | Shell dentro de la imagen, para depurar. |
+| `just ci-clean` | Borra la imagen de QA. |
 | `just push` | Solo informa del remoto e imprime el comando. **Nunca publica por su cuenta.** |
 
 > ⚠ **Nunca pongas backticks dentro de un `echo` de una receta.** En `just`, un backtick dentro del
@@ -229,8 +283,8 @@ diff toque la lógica del sanitizador (`IsoBmffMoovSanitizer`, `IsoBmffFileSanit
 `IsoBmffMoovPadder`), cambie el layout de un `SampleEntry`, añada un tipo a `CONTAINER_TYPES`, o
 abarque más de ~400 líneas escritas. El resto no lo amerita.
 
-Los agentes que existen y sirven para eso: `gentle-ai-verify` (verificación técnica de solo lectura) y
-`gentle-ai-explore` (mapeo de solo lectura). Las lentes `review-risk` / `review-resilience` /
+Los agentes que existen y sirven para eso están en
+[§ Qué agentes existen](#qué-agentes-existen). Y las lentes `review-risk` / `review-resilience` /
 `review-readability` / `review-reliability` **no las lances tú**: las emite y decide la revisión nativa
 según el estado de RDD.
 
