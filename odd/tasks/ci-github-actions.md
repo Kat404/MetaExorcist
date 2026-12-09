@@ -89,15 +89,25 @@ Criterio de aceptación:
 
 | ID   | Qué                                                                 | Specs  | Ruta   | Estado |
 | ---- | ------------------------------------------------------------------ | ------ | ------ | ------ |
-| T1   | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | En curso |
-| T2   | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | En curso |
-| T3   | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | Pendiente |
-| T4   | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | Pendiente |
+| T1   | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | ✅ Hecho — `7e11653` |
+| T2   | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | ✅ Hecho — `7e11653` |
+| T3   | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | ✅ Hecho — `ba20133` |
+| T4   | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | ✅ Hecho — `299f15d`, `92006ff` |
 
 **Declaración de ruta**: todo inline. No hay razón de Writer: son dos unidades de comportamiento
 con superficies de edición disjuntas y chacune por debajo de ~100 líneas escritas. El
 `Verification trigger` sí dispara: ambas unidades tocan el item 5 (entorno de entrega), así que
 hacen falta verificación independiente del diff y `just qa` completo.
+
+**Por qué el orden de los commits**: el gate tiene que estar verde en cada commit, no sólo al
+final. Por eso el aviso de exiftool (`299f15d`) va el primero —con él el gate pasa a verde— y el
+cableado de detekt en `:core` (`7e11653`) viene después, ya con sus 53 hallazgos resueltos en el
+mismo commit. Un commit que deja el árbol en rojo no es revisable.
+
+**Lo que NO está verificado**: el workflow de GitHub Actions nunca se ha ejecutado, porque no se ha
+pusheado nada. Lo que sí está verificado en local es todo lo que el workflow hace: los comandos de
+podman, el montaje del caché, el `--user root` en podman rootless, y `just ci-fresh` completo en
+verde desde un clon simulado. El primer run real en GitHub es la prueba que falta.
 
 ## Log
 
@@ -139,3 +149,15 @@ hacen falta verificación independiente del diff y `just qa` completo.
 - **L7 — 2026-12-08, otro hueco de la misma familia**: `tools/ci-fresh.sh` borraba `build/` y
   `data-iso/build` pero no `core/build`, igual que `just clean` antes del cambio. Un `core/build`
   viejo se colaba en el clon simulado. Corregido en los dos.
+- **L8 — 2026-12-08, GREEN observado**: `just ci-fresh` termina con «✓ gate completo desde un clon
+  limpio, sin tocar el host». El gate corre `doctor`, `fixtures`, `test-fresh` (153 tests),
+  `qa-playback` (los seis `framemd5` idénticos), `qa-oracle-fields`, `qa-oracle`,
+  `qa-acceptance`, `coverage` y `build` dentro del contenedor, con los fixtures generados dentro.
+  Los ocho md5 de los fixtures del contenedor coinciden con los del host: la razón de ser del pin
+  sigue en pie con ffmpeg 9.1 y exiftool 13.65.
+- **L9 — 2026-12-08, commits**: `299f15d` (clasificar el aviso de exiftool), `7e11653` (el gate
+  cubre `:core`), `ba20133` (el workflow de Actions), `92006ff` (este registro). Cuatro unidades
+  revisables; el árbol está verde en cada una.
+- **L10 — 2026-12-08, verificación pendiente**: se lanzó un verificador independiente sobre
+  `0d18fac..92006ff` (Risk item 5, entorno de entrega). Su veredicto por `S#` se incorpora al
+  cierre de esta unidad.
