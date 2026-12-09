@@ -234,29 +234,34 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   `sei-stz2`), que son los que más formas tienen de desincronizarse y los que más se benefician de
   una expectativa de offsets independiente.
 - **L19 — 2026-12-09, T5, la decisión que desbloqueaba `J3`**: el `APP1` de Exif **se sustituye
+- **L14 — 2026-12-09, T5, la decisión que desbloqueaba `J3`**: el `APP1` de Exif **se sustituye
   entero**, no se reescribe. El bloqueo que `J3` llevaba desde el 2026-10-16 era de *reescritura*:
   borrar bytes sueltos de un Exif exige saber exactamente cuáles son —cuatro dentro de la entrada,
   o `count × type.size` fuera—, y ese es el error que casi corrompe una cabecera. Sustituyendo el
   bloque, la pregunta no llega a plantearse. Y con el bloque sale el `IFD1` —el thumbnail, que trae
   su propio GPS— sin entrar en él.
 - **L20 — 2026-12-09, T5, la trampa de la orientación**: la orientación se lee **antes** de que el
+- **L15 — 2026-12-09, T5, la trampa de la orientación**: la orientación se lee **antes** de que el
   bloque se vaya, y vuelve sola en un `APP1` nuevo de 34 bytes. El bloque se escribe **big-endian**
   siempre: cada bloque Exif lleva su propio orden de bytes, así que un lector lo lee bien, y un
   solo camino es una sola cosa que se puede equivocar. Lo que **no** se hace —y es lo que hace
   `mat2`— es guardar el Exif entero con el GPS dentro borrado: eso conserva la cámara, el modelo,
   el software y la hora, que también son identidad.
 - **L21 — 2026-12-09, T5, el `valueOf` que mentía**: `ExifTiff.valueOf` leía **cuatro bytes**
+- **L16 — 2026-12-09, T5, el `valueOf` que mentía**: `ExifTiff.valueOf` leía **cuatro bytes**
   siempre. Para un `SHORT` —que es como viaja la orientación— eso devuelve el valor **desplazado
   dieciséis bits a la izquierda** en un bloque big-endian: un número que parece plausible y no lo
   es. Ahora lee dos bytes cuando el tipo es SHORT. El método cambió sin cambiar la firma, y no
   tenía **un solo llamador**: la puerta lo llama ahora.
 - **L22 — 2026-12-09, T5, la evidencia**: RED con `just test-one JpegSanitizerTest` antes de tocar
+- **L17 — 2026-12-09, T5, la evidencia**: RED con `just test-one JpegSanitizerTest` antes de tocar
   producción: «JPEG is recognised, but cleaning it is not implemented yet». GREEN: 18 tests.
   La capa `just qa-image`, con el saneador roto a propósito para que el GPS sobreviva: **«13 campos
   GPS sobreviven en la salida»** y **«7 campos GPS sobreviven en la salida»**, exit 1 — la puerta
   muerde y no sólo informa. `just qa` y `just qa-all` verdes, y `just coverage` sube `:core` de
   85 %/68 % a **87 %/73 %**.
 - **L23 — 2026-12-09, T5, el riesgo y lo que queda fuera**: `Risk: item 1` (reescritura de bytes de
+- **L18 — 2026-12-09, T5, el riesgo y lo que queda fuera**: `Risk: item 1` (reescritura de bytes de
   un fichero real: una foto corrupta o girada es un fallo visible para el usuario) e `item 3`
   (contrato de salida), los dos que dice la issue #16. Por eso la unidad lleva **verificación
   independiente** del diff y `just qa-image` como puerta.
