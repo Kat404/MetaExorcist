@@ -101,11 +101,11 @@ queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
 
 | ID   | Qué                                                          | Specs | Ruta   | Estado |
 | ---- | ------------------------------------------------------------ | ----- | ------ | ------ |
-| `T1` | README: la puerta de entrada, con el estado real              | S1    | inline | Pendiente |
-| `T2` | Licencia (The Unlicense), CHANGELOG y URLs                    | S2    | inline | Pendiente |
-| `T3` | Deriva documental: versiones, cifras y estados falsos          | S3    | inline | Pendiente |
-| `T4` | `AGENTS.md`: cómo se trabaja un issue                          | S5    | inline | Pendiente |
-| `T5` | Auditoría pre-publicación: rutas, secretos y `SECURITY.md`    | S4    | inline | Pendiente |
+| `T1` | README: la puerta de entrada, con el estado real              | S1    | inline | ✅ **Hecho 2026-12-09** |
+| `T2` | Licencia (The Unlicense), CHANGELOG y URLs                    | S2    | inline | ✅ **Hecho 2026-12-09** |
+| `T3` | Deriva documental: versiones, cifras y estados falsos          | S3    | inline | ✅ **Hecho 2026-12-09** |
+| `T4` | `AGENTS.md`: cómo se trabaja un issue                          | S5    | inline | ✅ **Hecho 2026-12-09** |
+| `T5` | Auditoría pre-publicación: rutas, secretos y `SECURITY.md`    | S4    | inline | ✅ **Hecho 2026-12-09** |
 
 **Declaración de ruta**: todo inline, y en este orden. `T2` va después de `T1` porque el README
 nombra el fichero de licencia y `T2` lo ajusta: al revés, el README prometería un nombre que
@@ -126,6 +126,30 @@ dos editan el mismo fichero, así que no pueden ir en paralelo.
   texto damage en tres líneas —«técnica de、软件», «seayi visibles», «quefagaron»— y voseo
   («si podés»), que el `AGENTS.md` del repo prohíbe. Es un documento público de un repo público:
   se arregla en esta fase.
+- **L5 — 2026-12-09, la auditoría de secretos, y el resultado**: escaneo del **historial completo**
+  (20 587 líneas de `git log -p` sobre un clon espejo) contra nueve patrones: claves AWS, tokens de
+  GitHub (`ghp_`, `gho_`, `ghs_`, `ghr_`, `github_pat_`), tokens de Slack, claves privadas PEM,
+  tokens de OpenAI y Anthropic, contraseñas dentro de URLs, y asignaciones de tipo
+  `api_key`/`secret`/`password`/`token`. **Cero hallazgos en los nueve.** GitHub tampoco reporta
+  ninguna alerta.
+- **L6 — 2026-12-09, lo que sí queda en el historial, y por qué se acepta**: 106 líneas con
+  `/home/josel/...` —el registro de skills que se quitó del registro— y 119 apariciones de `josel`, de
+  las que 118 son las URLs del CHANGELOG y una es la dirección del autor. El owner decidió **no
+  reescribir el historial**: no es crítico, es incómodo, y reescribir la historia de un repositorio ya
+  público es un riesgo mayor que el que evita. Queda aquí el recuento, que es lo que hay que saber.
+- **L7 — 2026-12-09, decisiones sobre `.atl/` y `.codegraph/`**: `.atl/` sale del registro de git y
+  se ignora; los ficheros siguen en el disco, porque es el tooling quien los regenera.
+  `.codegraph/.gitignore` **se queda**, y es lo correcto: ese fichero es el mecanismo que hace que
+  el índice de CodeGraph no se comite, así que quitarlo sería justo lo contrario de lo que se busca.
+- **L8 — 2026-12-09, un ajuste que la issue no pedía pero que era de la misma familia**: el secret
+  scanning de GitHub estaba **desactivado** siendo el repositorio público, donde es gratis. Activado.
+  **El push protection se deja desactivado**: puede rechazar un push, y eso cambia el flujo del
+  owner, así que es decisión suya. Lo que se activa sólo avisa; nunca bloquea.
+- **L9 — 2026-12-09, `SECURITY.md` tenía texto damage**: «técnica de、软件», «seayi visibles»,
+  «quefagaron» y voseo («si podés»), que el `AGENTS.md` del repo prohíbe. Arreglado, y el canal de
+  reporte explica por qué sigue valiendo en un repositorio público: un issue público sobre un leak de
+  metadatos es el propio leak, publicado.
+
 - **L4 — 2026-12-09, el criterio de la issue #24 y su propia cita**: el criterio es
   «`grep -rn 'josel' .` no devuelve nada (o sólo donde sea deliberado y esté justificado)», y este
   documento lo cita textualmente en §Specs. Ese es el único `josel` que queda en el repositorio, y
