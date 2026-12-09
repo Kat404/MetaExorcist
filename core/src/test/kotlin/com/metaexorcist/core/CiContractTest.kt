@@ -1,0 +1,97 @@
+package com.metaexorcist.core
+
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+
+/**
+ * The contracts of the CI wiring, as assertions instead of as a list of wishes.
+ *
+ * These files are read by hand, and a list nobody checks is a list of desires. Everything asserted
+ * here is a property the roadmap demands and that nothing else in the repo enforces: the workflow
+ * fires on the right events, asks for the least it can, pins its runner, mounts the repository
+ * read-only, and the image carries both modules.
+ *
+ * The assertions are about behaviour, not about formatting: a runner label may move from
+ * `ubuntu-24.04` to `ubuntu-26.04` and this test stays green. What it does not allow is a label
+ * that floats, a workflow that starts publishing, or a module that quietly falls out of the image.
+ */
+class CiContractTest {
+    /**
+     * The file without its comments.
+     *
+     * A comment is allowed to say "not `ubuntu-latest`" — in fact it should — and a test that
+     * matched the raw text would fail on the explanation instead of on the behaviour.
+     */
+    private fun withoutComments(path: String): String =
+        File(path)
+            .readLines()
+            .filterNot { it.trimStart().startsWith("#") }
+            .joinToString("\n")
+
+    private val workflow: String = withoutComments("../.github/workflows/ci.yml")
+
+    private val containerfile: String = withoutComments("../Containerfile.ci")
+
+    @Test
+    fun `the workflow fires on main and on every pull request`() {
+        assertTrue(workflow.contains("push:"), "there is no push trigger")
+        assertTrue(workflow.contains("branches: [main]"), "the push trigger is not restricted to main")
+        assertTrue(workflow.contains("pull_request:"), "there is no pull_request trigger")
+    }
+
+    @Test
+    fun `the job asks for the least permissions and no secrets`() {
+        assertTrue(workflow.contains("permissions:"), "the workflow does not declare its permissions")
+        assertTrue(workflow.contains("contents: read"), "the workflow does not ask for contents: read")
+        assertFalse(workflow.contains("contents: write"), "the gate must not write to the repository")
+        assertFalse(workflow.contains("packages: write"), "the gate must not publish a package")
+        assertFalse(workflow.contains("secrets."), "the gate must not need a secret")
+    }
+
+    @Test
+    fun `the runner label is pinned`() {
+        assertTrue(workflow.contains("runs-on: ubuntu-"), "the job does not name a runner label")
+        assertFalse(workflow.contains("ubuntu-latest"), "ubuntu-latest breaks without notice")
+    }
+
+    @Test
+    fun `the repository is mounted read-only and the cached Gradle feeds the image build`() {
+        assertTrue(workflow.contains(":/src:ro"), "the repository is not mounted read-only")
+        assertTrue(workflow.contains("path: ~/.gradle"), "the Gradle cache is not cached")
+        assertTrue(
+            workflow.contains("-v \"\$HOME/.gradle\":/cache/gradle"),
+            "the cached Gradle is not fed to the image build",
+        )
+        assertTrue(
+            workflow.contains("--build-arg GRADLE_CACHE=/cache/gradle"),
+            "the image build does not warm the mounted cache",
+        )
+    }
+
+    @Test
+    fun `the image carries both modules and the lint configuration`() {
+        assertTrue(
+            containerfile.contains("COPY --chown=builder:builder core/ /repo/core/"),
+            ":core is not in the image",
+        )
+        assertTrue(
+            containerfile.contains("COPY --chown=builder:builder data-iso/ /repo/data-iso/"),
+            ":data-iso is not in the image",
+        )
+        assertTrue(
+            containerfile.contains("COPY --chown=builder:builder detekt.yml .editorconfig /repo/"),
+            "the lint configuration is not in the image",
+        )
+    }
+
+    @Test
+    fun `the build fails if a module is missing from the image`() {
+        assertTrue(containerfile.contains("test -d /repo/core/src/main"), "there is no smoke guard for :core")
+        assertTrue(
+            containerfile.contains("test -d /repo/data-iso/src/main"),
+            "there is no smoke guard for :data-iso",
+        )
+    }
+}
