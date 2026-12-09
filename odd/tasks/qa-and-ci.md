@@ -157,6 +157,33 @@ cuatro apariciones y documentado en `AGENTS.md`.
 | 4 | `qa-oracle` depende de `qa-files`, que siempre regenera: no puede detectar una regresión en un artefacto commiteado. Hoy no hay ninguno. |
 | 5 | La allowlist `STRUCTURAL` sigue calibrada contra los nombres que mat2 reporta hoy. `qa-oracle-fields` hace la deriva visible, pero no la evita. |
 
+
+## Avisos de deprecación de Gradle 10
+
+Medido el **2026-12-09** con:
+
+```sh
+bash tools/gw :core:build :data-iso:build --warning-mode all --no-configuration-cache
+```
+
+> **Por qué `--no-configuration-cache`:** con el caché de configuración reutilizado, la fase de
+> configuración no se vuelve a ejecutar y Gradle **no vuelve a emitir los avisos**. Un run con el
+> caché reutilizado no es una medición: sale limpio porque nadie preguntó. El comando sin ese flag
+> parece verde y no lo está.
+
+| # | Aviso | Origen | Qué se hizo |
+|---|---|---|---|
+| 1 | `The ReportingExtension.file(String) method has been deprecated. This is scheduled to be removed in Gradle 10.` | **Plugin externo**: `detekt-gradle-plugin` 1.23.8, en `DetektPlugin.kt:28` — `extension.reportsDir = project.extensions.getByType(ReportingExtension::class.java).file("detekt")` | **Nada, porque no es nuestro.** De los scripts de este repo no sale ni un aviso, que es el criterio de la issue. El aviso **romperá** el build en Gradle 10, y no hay release que lo quite: 1.23.8 es la última 1.x, el fix de [detekt#8452](https://github.com/detekt/detekt/issues/8452) está en `main` —la línea 2.x— pero sin publicar, y el mantenedor dijo que no habrá más 1.23.x. Reportado en [detekt#9962](https://github.com/detekt/detekt/issues/9962). |
+
+**Lo que NO se hizo, y por qué:**
+
+- **No se subió a una alpha de detekt 2.x ni a un snapshot.** Metida en la puerta, una versión que
+  cambia sin aviso rompe la reproducibilidad del gate, que es lo único que sostiene la palabra
+  «verificado». Un aviso cosmético no compensa eso.
+- **No se subió ktlint de 14.2.0 a 15.0.0**, aunque hay versión nueva. ktlint **no** es el origen de
+  ningún aviso, y un major nuevo de un plugin de lint en la puerta significa hallazgos nuevos que no
+  son de este cambio. Eso es otro issue.
+
 ## Próximo paso
 
 El criterio 3 (SEI) **ya no se espera**. Medido el 2026-10-14: ninguna cámara de consumo escribe GPS
