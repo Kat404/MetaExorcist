@@ -150,7 +150,7 @@ tools/**
 | `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ⬜ |
 | `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ✅ **Hecho 2026-10-16** — `JpegSegments`, 3 tests |
 | `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ✅ **Hecho 2026-10-16** — `ExifTiff`, ambos órdenes de bytes, 4 tests |
-| `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | 🟡 **A medias** — el modelo de valor inline vs. offset tiene un fallo sin resolver; ver abajo |
+| `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ✅ **Hecho 2026-12-09** — `JpegSanitizer`, y `just qa-image` pasa de medidor a **puerta** |
 | `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
 
 **Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A5 → A4 → A6. Cada uno desbloquea el siguiente;
@@ -261,9 +261,9 @@ _(se completa al cerrar cada unidad)_
   fuera el plan vigente: ahora cada sección va etiquetada con su fichero.
 ---
 
-## J3 · por qué está a medias y qué se sabe ya
+## J3 · por qué estaba a medias, y cómo se cerró
 
-**Medido el 2026-10-16. `J1` y `J2` están hechas y verdes; `J3` no entra en el árbol.**
+**Medido el 2026-10-16. `J1` y `J2` estaban hechas y verdes; `J3` no entraba en el árbol.**
 
 ### El hallazgo que cambia el criterio de aceptación
 
@@ -273,14 +273,14 @@ etiquetas, nunca la palabra. Ese chequeo **no puede fallar sobre ningún fichero
 original sin tocar**, así que habría dado verde sin comprobar nada: la misma clase de test que R3-003.
 
 El oráculo real es `exiftool`, que lee **13 campos GPS** en `gps-ifd0.jpg` y **7** en
-`gps-ifd1-thumbnail.jpg`. El criterio 2 se reescribirá con esa medida.
+`gps-ifd1-thumbnail.jpg`. El criterio 2 se reescribió con esa medida, y la puerta mide exactamente eso.
 
-### Lo que sí está hecho
+### Lo que sí estaba hecho
 
 `JpegSegments` (marcha de segmentos, para en el SOS, 3 tests) y `ExifTiff` (TIFF con los dos órdenes
 de bytes, IFD0 e IFD1, 4 tests). Ambos verdes y con comprobaciones sobre ficheros reales.
 
-### El fallo que bloquea `J3`
+### El fallo que bloqueaba `J3`
 
 **Un valor inline y un valor por offset se leen en el mismo sitio pero significan cosas distintas.**
 Una entrada guarda `valueOffset`, y ese campo significa:
@@ -289,7 +289,7 @@ Una entrada guarda `valueOffset`, y ese campo significa:
 - si no → **el offset** donde vive el valor.
 
 Una sola lectura en `valueOffset` da el valor en los dos casos, y eso ya está escrito. El problema que
-queda es el inverso y es de escritura: **al borrar una entrada hay que poner a cero sus bytes de valor,
+quedaba es el inverso y es de escritura: **al borrar una entrada hay que poner a cero sus bytes de valor,
 y hay que saber cuáles son** — cuatro bytes dentro de la entrada, o `count × type.size` bytes fuera. Con
 eso mal se pone a cero media cabecera.
 
@@ -298,8 +298,34 @@ con un valor, o sea **inline**, así que su `valueOffset` es la posición del n�
 como si fuera el offset del directorio señalaba una posición arbitraria y `fill` se salía de rango con
 `fromIndex: 2490374`.
 
+### Cómo se cierra, sin pasar por ese fallo
+
+**Cerrado el 2026-12-09.** El bloqueo era de *reescritura*: borrar bytes sueltos de un bloque Exif
+exige saber exactamente cuáles son, y ese es el error que casi corrompe una cabecera.
+
+El saneador **no reescribe el bloque: lo cambia entero**. El `APP1` de Exif sale, y en su lugar entra
+un `APP1` nuevo con **sólo la orientación**. Con esa forma:
+
+- no hay que poner a cero los bytes de ningún valor — no queda ningún valor viejo en pie;
+- el `IFD1` (el thumbnail, que trae su propio GPS) se va con el bloque, sin entrar en él;
+- y la orientación sobrevive, que es lo único que de verdad había que salvar: **borrar el Exif entero
+  deja la foto girada en el 90 % de los visores**, porque los píxeles no se giraron nunca — lo dijo la
+  etiqueta.
+
+La orientación se lee antes de que el bloque se vaya, y para leerla hizo falta un acceso que el
+`ExifTiff` no tenía: `shortValueOf`. El motivo está en el propio `valueOf`: **lee cuatro bytes**, que
+es la respuesta correcta para un `LONG` y la equivocada para un `SHORT`, porque los dos bytes de
+sobra son relleno y en un bloque big-endian quedan *encima* del valor — el número salía desplazado
+dieciséis bits a la izquierda.
+
 ### La lección que sí se lleva
 
 No se commitea a medias. `J1` y `J2` se quedan porque están verdes y verificadas; `J3` sale del árbol
 hasta que sea correcta, porque un saneador de imágenes que corrompe una cabecera Exif es peor que uno
 que no hace nada.
+
+Y una lección más, que salió de cerrarlo: **el bloqueo estaba en el método, no en el problema.** El
+fallo de inline-vs-offset era real, pero sólo importaba porque la solución primera —reescribir el
+bloque en su sitio— era la que exigía saber qué bytes eran. Cambiando de forma —sustituir en vez de
+reescribir— el fallo deja de tener a dónde morder. `shortValueOf` sigue siendo la respuesta correcta
+a la pregunta que `valueOf` no respondía bien.
