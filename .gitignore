@@ -50,6 +50,14 @@ android-sdk/
 *.fixture
 *.iso-bmff-fixture
 
+# ── Índice de skills del agente ───────────────────────────────────────────
+# `.atl/` es el registro de skills que genera el tooling: un inventario de las
+# rutas del HOME de quien lo ejecuta, que no es del proyecto. Se quitó del
+# registro el 2026-12-08 SIN reescribir el historial, porque no es crítico sino
+# incómodo. Los ficheros siguen en el disco; es el tooling quien los regenera.
+# Ver la issue #26 (F3-04).
+.atl/
+
 # ── Sistema ──────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
