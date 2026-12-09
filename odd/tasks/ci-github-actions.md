@@ -106,19 +106,18 @@ final. Por eso el aviso de exiftool (`299f15d`) va el primero —con él el gate
 cableado de detekt en `:core` (`7e11653`) viene después, ya con sus 53 hallazgos resueltos en el
 mismo commit. Un commit que deja el árbol en rojo no es revisable.
 
-**Lo que NO está verificado**: el workflow de GitHub Actions nunca se ha ejecutado, porque no se ha
-pusheado nada. Lo que sí está verificado en local es todo lo que el workflow hace: los comandos de
-podman, el montaje del caché, el `ARG GRADLE_CACHE`, y `just ci-fresh` completo en verde desde un
-clon simulado — con la imagen de CI y con la de `just ci`. El primer run real en GitHub es la prueba
-que falta.
+**Lo que NO está verificado**: nada del trabajo en sí. El workflow ya se ha ejecutado dos veces en
+GitHub, en verde, con las seis capas del gate corriendo de verdad en el log. Lo que sigue sin
+hacerse, porque son decisiones del owner: el merge del PR, la protección de `main` (`#11`, F0-07) y
+el resto de las etapas.
 
 **Veredicto por `S#`** (verificador independiente, cero bloqueantes):
 
 | | Veredicto |
 | --- | --- |
-| S1, S2, S3, S4, S5, S7, S10 | **metidos** |
-| S6, S9 | **metidos en estructura**; el log real necesita un run en GitHub |
-| S8 | **no metido en el primer veredicto** → corregido en `ef5250d` y medido: 1m04s → 3.1s |
+| S1, S2, S3, S4, S5, S7, S10 | **metidos**, y S7 con la evidencia del log de GitHub |
+| S6, S9 | **metidos**: el workflow se disparó y terminó verde; y la cadena de códigos de salida está probada |
+| S8 | **metido**, y medido por GitHub: build 188 s → 65 s, job 5m51s → 3m29s |
 
 ## Log
 
@@ -213,3 +212,33 @@ que falta.
   la issue de que `:core` esté bajo el mismo linter. (d) El `detekt.yml` de `data-iso` sigue
   diciendo que los plugins "NO están aplicados", que es falso desde antes de este cambio: eso es
   deriva documental y tiene su issue (`#25`, F3-03), no esta.
+- **L15 — 2026-12-08, entrega**: el owner autorizó publicar. Rama `feat/ci-github-actions` pusheada
+  y **PR #31** contra `main`, con `Closes #7` y `Closes #6`. El diff son 869 líneas, por encima del
+  presupuesto de 400 de la skill `chained-pr`, y el owner eligió **un solo PR con `size:exception`**
+  en vez de encadenar: el CI es la última pieza del trabajo, así que los cortes de una cadena no
+  tendrían el gate con el que verificarse. El PR lleva el motivo escrito y los once commits, cada
+  uno con el árbol verde.
+- **L16 — 2026-12-08, el primer run real**: el workflow se dispara por primera vez con el PR. Este
+  es el run que faltaba: hasta ahora todo estaba verificado en local, y S6, S7 y S9 sólo eran
+  «metidos en estructura».
+  **Run 1 verde en 5m51s**, con las seis capas de verdad en el log: `doctor` («Toolchain
+  completo»), **165 tests PASSED**, los seis `framemd5` idénticos, los seis inventarios
+  clasificados, la cobertura (90 % de instrucciones, 84 % de ramas) y el acceptance. El `cache`
+  guardó 304 MB.
+  Reparto: **188 s** construyendo la imagen (con el caché vacío) y **157 s** corriendo el gate.
+- **L17 — 2026-12-08, el aviso que salió del run**: `actions/checkout@v4` y `actions/cache@v4`
+  apuntan a Node 20, que GitHub ya deprecó. v5 es el primer major con Node 24 en las dos, y la
+  diferencia está medida en el `action.yml` de cada tag. Subido, y el run siguiente lo verifica.
+- **L18 — 2026-12-08, S8 MEDIDO en GitHub, no en local**: el segundo run es la prueba que faltaba
+  del criterio de `#6` —«la caché de Gradle se restaura en el segundo run y el tiempo baja de forma
+  medible»—.
+
+  | | Run 1 (caché vacío) | Run 2 (caché restaurado) |
+  | --- | --- | --- |
+  | Construir la imagen de QA | 188 s | **65 s** |
+  | El gate completo | 157 s | **124 s** |
+  | Job entero | 5m51s | **3m29s** |
+
+  El build es el paso que se lleva el caché, y cae un 65 %. El gate también baja porque la imagen
+  ya lleva el caché dentro y no hay nada que descargar. El aviso de Node 20 desaparece del run.
+  **S8 está cumplido, con la medida hecha por GitHub y no por una máquina.**
