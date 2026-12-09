@@ -20,6 +20,11 @@ style:
     # número es el nombre del caso en el formato, y un enum sin sus identificadores no describe el
     # formato. Sin este interruptor, cada entrada del enum de `:core` es un hallazgo, y la
     # alternativa —extraer quince constantes que sólo se usan una vez— no mejora nada.
+    #
+    # Esto relaja la regla también en `:data-iso`, y allí no oculta nada: `:data-iso` pasaba con
+    # esta configuración MÁS ESTRICTA y con `maxIssues: 0`, así que no había ni un hallazgo que
+    # ocultar. Si algún día `:data-iso` tiene un enum con números dentro, este interruptor lo
+    # perdona, y entonces hay que decidir si el enum lo merece.
     ignoreEnums: true
     # `(0xD0..0xD7)` es el rango de marcadores RST de JPEG. Los dos extremos son el rango entero, no
     # dos números sueltos: lo que importa es la serie que forman.
