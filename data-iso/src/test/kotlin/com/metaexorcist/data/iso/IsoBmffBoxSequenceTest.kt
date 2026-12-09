@@ -31,6 +31,25 @@ class IsoBmffBoxSequenceTest {
             .write(payload)
             .readByteArray()
 
+    /**
+     * The top-level boxes of the generated fixtures, at the offsets the files really have.
+     *
+     * Measured with `grep -abo` on the generated files and not with the parser under test: an
+     * expectation that comes out of the code under test cannot catch that code being wrong.
+     */
+    private val topLevel =
+        mapOf(
+            "moov-after-mdat.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3145),
+            "moov-metadata.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3145),
+            "sei-h264-gps.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3211),
+        )
+
+    /** The 32-bit size a box header declares at [at], read by hand from the raw bytes. */
+    private fun sizeAt(
+        bytes: ByteArray,
+        at: Int,
+    ): Long = bytes.copyOfRange(at, at + 4).fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xFF) }
+
     @Nested
     inner class RoundTrip {
         @Test
@@ -119,26 +138,32 @@ class IsoBmffBoxSequenceTest {
 
             val boxes = IsoBmffBoxSequence.readAll(Buffer().write(original))
 
-            assertEquals("ftyp", boxes.first().type)
-            assertTrue(
-                boxes.indexOfFirst { it.type == "mdat" } < boxes.indexOfFirst { it.type == "moov" },
-                "${file.name} should carry mdat before moov, got ${boxes.map { it.type }}",
-            )
-
             // The type field of every box sits four bytes into it, so the parsed run must land on
-            // the same offsets as the raw bytes do. In the generated fixtures that is 44 for `mdat`
-            // and 3149 (or 3215) for `moov`.
-            var offset = 0
-            boxes.forEach { box ->
-                val declared = box.largesize ?: box.size
+            // the same offsets as the raw bytes do. Those offsets are the ones the file really has,
+            // measured with `grep -abo`: a walk that accumulated them out of the sizes the parser
+            // hands back was checking the parser with the parser.
+            val expected = topLevel.getValue(name)
+
+            assertEquals(
+                expected.map { it.first },
+                boxes.map { it.type },
+                "${file.name} must parse into the boxes the file has",
+            )
+            expected.forEach { (type, at) ->
                 assertEquals(
-                    box.type,
-                    original.copyOfRange(offset + 4, offset + 8).toString(Charsets.ISO_8859_1),
-                    "${file.name}: box at byte offset $offset is not where the raw bytes put it",
+                    type,
+                    original.copyOfRange(at + 4, at + 8).toString(Charsets.ISO_8859_1),
+                    "${file.name}: the box at byte offset $at is not the '$type' the raw bytes put there. " +
+                        "If the fixture changed, this is toolchain drift, not a parser bug.",
                 )
-                offset += declared.toInt()
             }
-            assertEquals(original.size, offset, "${file.name} was not consumed entirely")
+            // The last box reaches the end of the file, and its own size field says so.
+            val (lastType, lastAt) = expected.last()
+            assertEquals(
+                original.size.toLong(),
+                lastAt + sizeAt(original, lastAt),
+                "${file.name}: the '$lastType' box must reach the end of the file",
+            )
         }
     }
 }

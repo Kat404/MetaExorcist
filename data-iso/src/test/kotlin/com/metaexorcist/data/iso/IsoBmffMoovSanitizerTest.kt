@@ -61,14 +61,24 @@ class IsoBmffMoovSanitizerTest {
     /**
      * A `mvhd`, `tkhd` or `mdhd` payload carrying the same two recognizable timestamps in both
      * widths, followed by [tail] which must survive untouched.
+     *
+     * The three bytes behind the version are the flags, and [flags] puts something in them on
+     * purpose: in every real file they are zero, so a sanitizer that zeroed them would look
+     * identical to one that left them alone. Only a non-zero value tells the two apart.
      */
     private fun headerPayload(
         version: Int,
         tail: ByteArray,
+        flags: Int = 0,
     ): ByteArray {
         val width = if (version == 0) 4 else 8
         return concat(
-            byteArrayOf(version.toByte(), 0, 0, 0),
+            byteArrayOf(
+                version.toByte(),
+                (flags ushr 16).toByte(),
+                (flags ushr 8).toByte(),
+                flags.toByte(),
+            ),
             be(CREATION, width),
             be(MODIFICATION, width),
             tail,
@@ -318,16 +328,27 @@ class IsoBmffMoovSanitizerTest {
 
     @Nested
     inner class Timestamps {
+        /**
+         * The version and the flags of a header box, as the wire carries them.
+         *
+         * The flags are zero in every real file, so they are given a value here that is not: a
+         * sanitizer that zeroes the version/flags field instead of only the two timestamps has to
+         * show up here, because with zero flags it would be indistinguishable from one that does
+         * its job.
+         */
+        private fun versionAndFlags(version: Int): ByteArray =
+            byteArrayOf(version.toByte(), (FLAGS ushr 16).toByte(), (FLAGS ushr 8).toByte(), FLAGS.toByte())
+
         @ParameterizedTest(name = "{0} version 0")
         @ValueSource(strings = ["mvhd", "tkhd", "mdhd"])
         fun `zeroes both four-byte timestamps and leaves the rest alone`(type: String) {
             val tail = be(1000L, 4) + be(5000L, 4) + byteArrayOf(0x7F, 0x7E)
 
             val result =
-                IsoBmffMoovSanitizer.sanitize(moovOf(wireOf(type, headerPayload(0, tail))))
+                IsoBmffMoovSanitizer.sanitize(moovOf(wireOf(type, headerPayload(0, tail, FLAGS))))
 
             assertArrayEquals(
-                concat(byteArrayOf(0, 0, 0, 0), ByteArray(8), tail),
+                concat(versionAndFlags(0), ByteArray(8), tail),
                 childrenOf(result).single().payload,
             )
         }
@@ -338,10 +359,10 @@ class IsoBmffMoovSanitizerTest {
             val tail = be(1000L, 4) + be(5000L, 8)
 
             val result =
-                IsoBmffMoovSanitizer.sanitize(moovOf(wireOf(type, headerPayload(1, tail))))
+                IsoBmffMoovSanitizer.sanitize(moovOf(wireOf(type, headerPayload(1, tail, FLAGS))))
 
             assertArrayEquals(
-                concat(byteArrayOf(1, 0, 0, 0), ByteArray(16), tail),
+                concat(versionAndFlags(1), ByteArray(16), tail),
                 childrenOf(result).single().payload,
             )
         }
@@ -431,6 +452,9 @@ class IsoBmffMoovSanitizerTest {
         /** Both header boxes carry these two so a zeroed field is recognizable by value, not by position. */
         const val CREATION = 0x11223344L
         const val MODIFICATION = 0x55667788L
+
+        /** A non-zero value for the flags of a header box, which are zero in every real file. */
+        const val FLAGS = 0x001234
 
         /** Where the sample entries start inside an `stsd` payload: version/flags(4) + entry_count(4). */
         const val STSD_ENTRIES_OFFSET = 8

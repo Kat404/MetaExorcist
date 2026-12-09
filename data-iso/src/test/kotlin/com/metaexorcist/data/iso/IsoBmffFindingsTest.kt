@@ -59,29 +59,27 @@ class IsoBmffFindingsTest {
     fun `R3-003 top-level box types sit at the offsets the file really has`() {
         val expected =
             mapOf(
-                "moov-after-mdat.mp4" to listOf(4, 36, 44, 3149),
-                "moov-metadata.mp4" to listOf(4, 36, 44, 3149),
-                "sei-h264-gps.mp4" to listOf(4, 36, 44, 3215),
-                "sei-mixed-sei.mp4" to listOf(4, 36, 44, 3218),
-                "sei-multichunk.mp4" to listOf(4, 36, 44, 3215),
-                "sei-stz2.mp4" to listOf(4, 36, 44, 3215),
+                "moov-after-mdat.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3149),
+                "moov-metadata.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3149),
+                "sei-h264-gps.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3215),
+                "sei-mixed-sei.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3218),
+                "sei-multichunk.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3215),
+                "sei-stz2.mp4" to listOf("ftyp" to 4, "free" to 36, "mdat" to 44, "moov" to 3215),
             )
 
-        expected.forEach { (name, offsets) ->
+        expected.forEach { (name, boxes) ->
             val bytes = SyntheticFixtures.bytes(name)
-            offsets.forEach { at ->
-                val found = bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1)
-                assertTrue(
-                    found in BOX_TYPES,
-                    "$name: expected a box type at byte $at but found '$found'. " +
+            boxes.forEach { (type, at) ->
+                // The exact type, not "one of the types a box could have": seven possibilities were
+                // seven chances to let a fixture that drifted pass anyway.
+                assertEquals(
+                    type,
+                    bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1),
+                    "$name: expected '$type' at byte $at but found " +
+                        "'${bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1)}'. " +
                         "If the fixture changed, this is toolchain drift, not a parser bug.",
                 )
             }
-            assertEquals(
-                "ftyp",
-                bytes.copyOfRange(offsets[0], offsets[0] + 4).toString(Charsets.ISO_8859_1),
-                "$name must open with ftyp",
-            )
         }
     }
 
@@ -185,7 +183,5 @@ class IsoBmffFindingsTest {
 
         /** `size` + `type` + the 8-byte `largesize`: the header a wide box really has. */
         const val LARGESIZE_HEADER_SIZE = 16
-
-        val BOX_TYPES = setOf("ftyp", "free", "mdat", "moov", "uuid", "skip", "moof")
     }
 }
