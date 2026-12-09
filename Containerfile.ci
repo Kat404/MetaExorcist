@@ -33,6 +33,11 @@ FROM docker.io/library/archlinux:latest
 # El resto no se pinea a propósito: son herramientas de verificación, no algo cuyo comportamiento
 # deba reproducirse al bit. Pinear el JDK sí importaría, y aun así se deja flotar con una nota: si
 # aparece un JDK 22, la imagen sigue construyéndose y quien lo lea lo verá en el log.
+#
+# `ruff` y `ty` flotan por la misma razón, y con una más: no deciden los bytes de un fixture, sino
+# si el código de `tools/` está limpio. Una versión nueva de ruff que encuentra algo nuevo no es
+# ruido, es un hallazgo, y el gate se pone rojo porque tiene algo que arreglar. Un pin duro, en
+# cambio, rompería la imagen cada vez que Arch sacara una versión nueva.
 RUN set -eux; \
     pacman -Syu --noconfirm --needed --disable-download-timeout \
         bash \
@@ -45,6 +50,8 @@ RUN set -eux; \
         mat2 \
         perl-image-exiftool=13.65 \
         ripgrep \
+        ruff \
+        ty \
     ; \
     true
 

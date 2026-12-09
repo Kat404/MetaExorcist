@@ -325,6 +325,22 @@ qa-sei: qa-files
       echo "  ✓ ningún GPGGA sobrevive en la salida"; \
     fi
 
+# The lint of tools/, which decides whether the QA meters are trustworthy
+#
+# `tools/` holds the fixture generator and the QA meters: the infrastructure that decides whether the
+# engine is correct. Its quality was checked with ruff and ty, but BY HAND, which meant it depended
+# on whoever was paying attention. The day the rule was added, ruff found 11 live findings in
+# `tools/`. Observed, not foreseen.
+#
+# All three have to answer clean. A finding here is a finding in the tools that measure everything
+# else, so it is a gate and not a note.
+[group('qa')]
+[doc('Lint of tools/ with ruff and ty: style, format and types. Fails on a finding.')]
+qa-tools:
+    @ruff check tools/
+    @ruff format --check tools/
+    @ty check tools/
+
 # Coverage of :data-iso, per class and total
 #
 # The report task needs --rerun-tasks too, not just `test`: with a stale exec on disk Gradle
@@ -442,8 +458,8 @@ qa-fast: test qa-playback
 
 # Full pre-push gate: qa-fast plus the differential oracle and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-oracle` + `build`.')]
-qa: qa-fast qa-oracle build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `build`.')]
+qa: qa-fast qa-tools qa-oracle build
     @echo ""
     @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
 
@@ -487,9 +503,10 @@ ci: ci-build
 
 # The gate the container runs: no network needed from here on
 [group('ci')]
-[doc('The in-container gate: doctor, fixtures, suite, playback, oracle, acceptance, coverage. No network.')]
+[doc('The in-container gate: doctor, tools lint, fixtures, suite, playback, oracle, acceptance, coverage. No network.')]
 ci-gate:
     @just doctor
+    @just qa-tools
     @if [ -z "$(ls "$FIXTURES"/*.mp4 2>/dev/null)" ]; then \
       echo "· sin fixtures: se generan dentro del contenedor"; \
       just fixtures; \

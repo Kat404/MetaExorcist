@@ -51,7 +51,9 @@ eso se arregla en el issue, no de memoria.
 ### El bucle
 
 1. **Lee la issue entera.** Sus criterios de aceptación y su línea de `Riesgo` son la
-   especificación, y son ejecutables: casi todos son un comando o un grep.
+   especificación, y son ejecutables: casi todos son un comando o un grep. Cuando la issue se cierre,
+   la palabra clave va **en inglés**: `Closes #12`. En español GitHub no la reconoce y la issue se
+   queda abierta aunque el trabajo esté hecho.
 2. **Si el trabajo es grande, el documento de feature va antes del primer write.** Vive en
    `odd/tasks/<feature>.md`, con la especificación, las tareas y un log. Nada escrito ahí que no lo
    haya visto una corrida.
@@ -181,9 +183,15 @@ Ojo con dos cosas que se aprenden usando:
   QA real**, no solo el linter. El lint dice que el código es válido; la QA dice que el fixture sigue
   generándose y decodificando.
 
-Esto **no** está cableado en `just qa`, que sigue siendo Kotlin-only. Es QA a mano y por eso depende
-de que el agente se acuerde. El día que se añadió la regla, `ruff` encontró 11 hallazgos vivos en
-`tools/`. Se observó, no se previó.
+**Esto ya está en el gate**: `just qa-tools` corre los tres y falla ante un hallazgo, y `just qa` y
+`just ci-gate` la incluyen. La imagen de CI los trae también (`ruff` y `ty` de los repos de Arch),
+así que la puerta es la misma en el host y en el runner.
+
+El día que la regla se añadió a mano, `ruff` encontró 11 hallazgos vivos en `tools/`. Se observó, no
+se previó: y por eso la calidad de `tools/` ya no depende de que alguien se acuerde.
+
+Los dos ficheros de `tools/` que más se tocan son `generate-fixtures.sh` y `acceptance.py`: si un
+cambio pasa el lint pero rompe el pipeline, el lint no lo va a decir. `just qa` sí.
 
 ## Todo Gradle pasa por `tools/gw`
 
