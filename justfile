@@ -119,17 +119,21 @@ fixtures-check:
 
 # ===== Build & Check =====
 
-# Assemble and test :data-iso
+# Assemble and test :core and :data-iso
 [group('check')]
-[doc('Assemble and test :data-iso.')]
+[doc('Assemble and test :core and :data-iso.')]
 build:
     @bash tools/gw :core:build :data-iso:build
 
-# Every Gradle check in the module
+# Every Gradle check in every module
+#
+# Both modules are listed because a module whose checks the gate never runs is a module with no
+# checks at all, as far as the gate is concerned. `:core` was missing here while `build` did run
+# it, so the build and the gate disagreed about what "checked" means.
 [group('check')]
-[doc('Every Gradle check in :data-iso.')]
+[doc('Every Gradle check in :core and :data-iso.')]
 check:
-    @bash tools/gw :data-iso:check
+    @bash tools/gw :core:check :data-iso:check
 
 # Clean build artifacts
 #
@@ -140,7 +144,7 @@ check:
 [group('check')]
 [doc('Delete build artifacts. Leaves the fixtures alone.')]
 clean:
-    @rm -rf build .gradle data-iso/build
+    @rm -rf build .gradle core/build data-iso/build
     @echo "✓ artefactos fuera · fixtures intactas"
 
 # Remove the generated fixtures — the suite goes red until `just fixtures`

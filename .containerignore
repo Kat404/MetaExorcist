@@ -1,0 +1,14 @@
+# Contexto de `podman build`. Lo que no entra, no se copia: sin esto el build se lleva 2.4 GB de
+# ./build (salidas de QA, incluido el fichero de 1 GiB del criterio 8) y del caché de Gradle.
+#
+# Los fixtures tampoco entran: están gitignorados y se regeneran dentro del contenedor. Es lo que
+# quiere `just ci-fresh`, que parte de un clon sin ellos.
+.git
+.gradle
+build
+**/build
+local.properties
+**/src/test/resources/generated
+**/src/test/resources/*.fixture
+*.apk
+*.aab

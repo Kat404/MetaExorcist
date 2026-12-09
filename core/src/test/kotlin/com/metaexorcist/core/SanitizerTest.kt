@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -20,12 +19,6 @@ import java.nio.file.Path
  * that something came out.
  */
 class SanitizerTest {
-    private fun fixture(name: String): ByteArray {
-        val path = File("../data-iso/src/test/resources/generated", name)
-        if (!path.isFile) throw AssertionError("No fixture ${path.absolutePath}; run just fixtures first")
-        return path.readBytes()
-    }
-
     private fun head(bytes: ByteArray): ByteArray = bytes.copyOfRange(0, 32)
 
     @Test
