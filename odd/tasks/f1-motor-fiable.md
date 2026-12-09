@@ -109,3 +109,24 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   lector y el del saneador eran dos números distintos en dos ficheros, y el del saneador no era un
   número: no había tope. El `Error` escapaba como `ReadFailed`, que dice «no lo pude leer» de un
   fichero que se lee perfectamente y que es estructuralmente imposible.
+- **L4 — 2026-12-09, veredicto del verificador independiente**: **cero bloqueantes** en el diseño,
+  pero dos bloqueantes en el código y un aviso. Los tres eran agujeros de privacidad —la herramienta
+  decía «he limpiado el fichero» y el GPS seguía dentro—:
+
+  | | Qué era | Cómo se cerró |
+  |---|---|---|
+  | **B1** | Un `largesize` de cero se aceptaba como «hasta el final». La forma legal de «hasta el final» es el `size` de 32 bits a cero; un `largesize` de cero significa que la caja es más pequeña que su cabecera. Un fichero con `size == 1` y `largesize == 0` se copiaba **verbatim, metadatos incluidos**. | `extendsToEnd` se deriva del campo de 32 bits, que es el que lleva esa forma. |
+  | **B2** | El tope del saneador quedaba **un nivel** por debajo del del lector: el lector comprueba la profundidad de la caja que lee, el saneador la de los hijos que va a leer. Un contenedor en el nivel 32 sin hijos lo rechazaba uno y lo aceptaba el otro. | Con un `payload` vacío no hay nada que leer, así que no hay profundidad que exceder. |
+  | **A1** | Un `moov` de nivel superior con `size == 0` —un `moov` que *es* el fichero entero— se copiaba verbatim y salía como saneado. | Se rechaza con un mensaje que dice por qué. Negarse a un fichero es mejor que devolver uno que parece limpio y no lo está. |
+
+  Los tests del verificador son superconjuntos de los míos —cazan B1 y B2, que los míos no cazaban—,
+  así que **los míos se retiraron** y los suyos entraron: `IsoBmffTopLevelHeaderTest` (7) e
+  `IsoBmffDepthAgreementTest` (3). El segundo es el que mejor documenta el acuerdo entre las dos
+  pasadas: **el lector y el saneador tienen que rechazar exactamente la misma profundidad**, porque
+  un límite que sólo aplica a una de las dos no es un límite.
+
+- **L5 — 2026-12-09, lo que el verificador dejó como aviso y no como fallo**: el lector rechaza un
+  anidamiento profundo dentro de un `udta`/`meta` que el saneador **borra** (§A2 del informe). Las
+  dos pasadas discrepan, pero en el sentido que no molesta: el lector dice «no lo leo» y el saneador
+  lo borra y sigue ✓. Queda escrito en el KDoc del saneador, que antes afirmaba algo más fuerte de
+  lo cierto.
