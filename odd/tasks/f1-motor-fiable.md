@@ -83,8 +83,8 @@ F1 encima de la mesa.
 
 | ID   | Qué                                                              | Specs | Ruta   | Estado |
 | ---- | ---------------------------------------------------------------- | ----- | ------ | ------ |
-| `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** |
-| `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** |
+| `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
+| `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
 | `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ⬜ |
 | `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ⬜ |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ⬜ |
@@ -130,3 +130,12 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   dos pasadas discrepan, pero en el sentido que no molesta: el lector dice «no lo leo» y el saneador
   lo borra y sigue ✓. Queda escrito en el KDoc del saneador, que antes afirmaba algo más fuerte de
   lo cierto.
+- **L6 — 2026-12-09, recheck**: acotado a los dos bloqueantes y al aviso, como manda el contrato de
+  correcciones — una tanda, un recheck, y ni un barrido más. Los tres cerrados, sin regresiones: 176
+  tests verdes, `qa-playback` con los seis `framemd5` idénticos, `qa-oracle` con los seis ficheros
+  sin campo identificativo, y los fixtures reales con el mismo tamaño y el `stco` byte a byte
+  idéntico. El `mdat` con `largesize` al final del fichero se sigue copiando entero ✓ y la forma
+  legal de «hasta el final» (`size == 0` de 32 bits) se sigue aceptando ✓.
+  Y un dato que cambia la lectura de A1: **el agujero estaba en el estado ya publicado**, no sólo en
+  la rama. Un `moov` de nivel superior con `size == 0` salía copiado verbatim, con los metadatos
+  dentro, y la herramienta informaba de que lo había saneado.
