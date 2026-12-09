@@ -89,10 +89,10 @@ Criterio de aceptación:
 
 | ID   | Qué                                                                 | Specs  | Ruta   | Estado |
 | ---- | ------------------------------------------------------------------ | ------ | ------ | ------ |
-| T1   | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | ✅ Hecho — `7e11653` |
-| T2   | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | ✅ Hecho — `7e11653` |
-| T3   | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | ✅ Hecho — `ba20133` |
-| T4   | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | ✅ Hecho — `299f15d`, `92006ff` |
+| `T1` | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | ✅ **Hecho 2026-12-08** — `7e11653` |
+| `T2` | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | ✅ **Hecho 2026-12-08** — `7e11653` |
+| `T3` | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | ✅ **Hecho 2026-12-08** — `ba20133` |
+| `T4` | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | ✅ **Hecho 2026-12-08** — `299f15d`, `aa861f2` |
 
 **Declaración de ruta**: todo inline. No hay razón de Writer: son dos unidades de comportamiento
 con superficies de edición disjuntas y chacune por debajo de ~100 líneas escritas. El
