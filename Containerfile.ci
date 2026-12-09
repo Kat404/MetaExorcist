@@ -52,7 +52,7 @@ RUN set -eux; \
 # trajera otro ffmpeg produciría fixtures distintos sin avisar, que es justo el fallo que la imagen
 # anterior no detectaba.
 RUN set -eux; \
-    ffmpeg -version | head -1 | grep -Eq 'ffmpeg version n?9\.1'; \
+    ffmpeg -version | head -1 | grep -Eq 'ffmpeg version n?9\.1([^0-9.]|$)'; \
     /usr/bin/vendor_perl/exiftool -ver | grep -qx '13\.65'; \
     mat2 --check-dependencies | grep -q 'Exiftool:[[:space:]]*yes'; \
     echo "toolchain verificado: ffmpeg 9.1 · exiftool 13.65 · mat2 con backends"
@@ -79,7 +79,6 @@ RUN set -eux; \
 # El JDK va explícito para que Gradle no tenga que adivinarlo, y porque aquí la imagen ES JDK 21: es
 # exactamente lo que detekt necesita para su `--jvm-target`, y lo que `tools/gw` elige en el host.
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
-ENV GRADLE_USER_HOME=/home/builder/.gradle
 # glibc ya trae C.UTF-8; esto no es un truco de Alpine, es decir en voz alta que la JVM lee el locale.
 ENV LANG=C.UTF-8
 
@@ -107,10 +106,27 @@ RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -f /r
 
 # El caché de Gradle se calienta aquí para que el gate no dependa de la red. Los dos módulos: uno
 # que no se compila en la imagen es un módulo cuyos tests el gate nunca ejecuta.
-USER builder
+#
+# `GRADLE_CACHE` es configurable porque en CI el caché se MONTA desde el runner, y `podman build` no
+# tiene `--user`: para leer un directorio del host el paso tiene que poder correr como root —en
+# podman rootless el root del contenedor es el usuario del host—.
+#
+# Con el valor por defecto no hay montaje: el caché se queda dentro de la imagen, en manos de
+# `builder`, que es lo que hace que `just ci` pueda correr el gate sin red. Con un montaje, el
+# caché warm se COPIA dentro de la imagen para que el gate no tenga que compartir el `~/.gradle` del
+# runner: un daemon de Gradle vivo en el host retiene el lock del journal del caché, y el gate se
+# quedaría esperando. Aquí el warm corre con `--no-daemon`, así que no deja ningún daemon detrás.
+ARG GRADLE_CACHE=/home/builder/.gradle
+ENV GRADLE_USER_HOME=/home/builder/.gradle
+USER root
 RUN chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
-    ./gradlew --no-daemon \
+    ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
         :core:compileKotlin :core:compileTestKotlin \
-        :data-iso:compileKotlin :data-iso:compileTestKotlin >/dev/null
+        :data-iso:compileKotlin :data-iso:compileTestKotlin >/dev/null; \
+    if [ "$GRADLE_CACHE" != "/home/builder/.gradle" ]; then \
+        cp -a "$GRADLE_CACHE/." /home/builder/.gradle/; \
+    fi; \
+    chown -R builder:builder /home/builder/.gradle
+USER builder
 
 CMD ["just", "ci-gate"]

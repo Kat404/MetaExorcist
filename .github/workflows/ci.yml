@@ -2,7 +2,7 @@
 #
 # La imagen de QA es la misma que usa `just ci` en local, y el gate se ejecuta con `tools/ci-fresh.sh`:
 # el repo entra de SOLO LECTURA en /src y los fixtures se generan dentro del contenedor. Por eso
-# este workflow nunca pisa nada del host —ni los fixtures, ni el build, ni el caché de Gradle—.
+# este workflow nunca pisa nada del host —ni los fixtures, ni el build, ni el repositorio—.
 #
 # `just ci-fresh` en local además reconstruye la imagen; aquí se construye una vez y se ejecuta,
 # para no pagar dos veces el mismo build en el mismo job.
@@ -34,8 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # La caché de Gradle vive en `~/.gradle` del runner y es la que el gate usa. La clave lleva el
-      # wrapper y el catálogo de versiones: si cambia uno de los dos, las dependencias también.
+      # La caché de Gradle del runner. La clave lleva el wrapper y el catálogo de versiones: si
+      # cambia uno de los dos, las dependencias también.
       - name: Caché de Gradle
         uses: actions/cache@v4
         with:
@@ -44,27 +44,45 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
 
       # La imagen se construye en el job. No se publica en GHCR: eso pediría `packages: write` y un
-      # segundo workflow, y el gate no lo necesita. Lo que la imagen cachea por dentro —el toolchain
-      # de Gradle ya descargado— se siembra en el caché del runner antes de correr, así que el
-      # segundo run no vuelve a bajarlo.
-      - name: Construir la imagen de QA
-        run: podman build -f Containerfile.ci -t metaexorcist-ci:latest .
-
-      # `--user root` en podman rootless NO es root en el host: es el usuario del runner. Hace falta
-      # porque el caché de Gradle que se monta es del usuario del runner, y la imagen corre como
-      # `builder` (uid 1000), que no puede escribir en él.
+      # segundo workflow, y el gate no lo necesita.
       #
-      # `GRADLE_USER_HOME` apunta al montaje, no al de la imagen: así el caché que `actions/cache`
-      # restaura es el que el gate usa de verdad. Y antes de arrancar se copia el de la imagen
-      # encima, para que el primer run tampoco descargue nada.
+      # El caché de Gradle del runner se MONTA dentro del build, que es lo que hace que el segundo
+      # run baje de tiempo: sin esto, `podman build` vuelve a bajar pacman, el JDK, la distribución de
+      # Gradle y todas las dependencias en cada runner nuevo, y eso es más caro que el gate entero.
+      # `GRADLE_CACHE` mueve el punto de calentamiento del caché al montaje; el paso corre como root
+      # —en podman rootless el root del contenedor es el usuario del host— porque es el único que
+      # puede escribir en un directorio del host.
+      #
+      # El montaje va con `-v` y no con `--mount type=bind`: en `podman build` la forma larga resuelve
+      # el origen contra el contexto de build y falla con un error que no parece de montajes.
+      #
+      # La etiqueta es `:ci` y no `:latest` a propósito: la imagen de `:latest` es la de `just ci`, que
+      # lleva el caché de Gradle horneado dentro para poder correr el gate sin red. Esta imagen no lo
+      # lleva —lo tiene montado—, y son dos imágenes distintas con el mismo gate.
+      - name: Construir la imagen de QA
+        run: |
+          mkdir -p "$HOME/.gradle"
+          podman build \
+            --build-arg GRADLE_CACHE=/cache/gradle \
+            -v "$HOME/.gradle":/cache/gradle \
+            -f Containerfile.ci -t metaexorcist-ci:ci .
+
+      # El gate, desde un clon limpio, con el caché que la imagen ya lleva dentro.
+      #
+      # El repo entra de SOLO LECTURA y el script lo copia dentro del contenedor, que es la ruta de
+      # un clon limpio: borra los fixtures, los regenera y corre el gate entero. Por eso este
+      # workflow nunca pisa nada del host —ni los fixtures, ni el build, ni el repositorio—.
+      #
+      # El caché de Gradle NO se monta aquí a propósito: un daemon de Gradle vivo en el runner
+      # retiene el lock del journal del caché, y el gate se quedaría esperando. El caché del runner
+      # se usa en el build —que corre con `--no-daemon` y no deja nadie detrás— y la imagen se
+      # lleva una copia dentro, que es lo que usa el gate.
       - name: El gate completo, desde un clon limpio
         run: |
           podman run --rm \
-            --user root \
+            --userns=keep-id \
             -v "$(pwd)":/src:ro \
-            -v "$HOME/.gradle":/cache/gradle \
             -w / \
             -e HOME=/tmp \
-            -e GRADLE_USER_HOME=/cache/gradle \
-            metaexorcist-ci:latest \
-            bash -c 'cp -a /home/builder/.gradle/. /cache/gradle/ 2>/dev/null || true; exec bash /src/tools/ci-fresh.sh'
+            metaexorcist-ci:ci \
+            bash /src/tools/ci-fresh.sh
