@@ -4,15 +4,16 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
-    // detekt y ktlint: DECLARADOS, CONFIGURADOS y MEDIDOS, pero NO aplicados. Aplicarlos mete el
-    // lint dentro de `check`, y con hallazgos abiertos eso pone `just qa` en rojo y deja el repo sin
-    // gate. Se cablean cuando lo que queda esté resuelto o documentado, no antes.
+    // detekt y ktlint están APLICADOS, y por eso el `check` de este módulo incluye el lint. Se
+    // aplicaron el 2026-10-13, cuando la ruta B de ktlint en .editorconfig y las excepciones de
+    // detekt en detekt.yml dejaron los hallazgos en cero; la medición de entonces era
+    // detekt 42 → 39 y ktlint 226 → 58.
     //
-    // Configuración ya escrita y lista, para cuando se apliquen los plugins: ruta B de ktlint en
-    // .editorconfig y excepciones de detekt en detekt.yml. El bloque detekt { ... } va ACOMPAÑANDO al
-    // plugin, porque sin el alias aplicado el accessor no resuelve y el build script no compila.
-    // Medición del 2026-10-13 con la ruta B aplicada y los plugins activos:
-    //   detekt 42 → 39      ktlint 226 → 58
+    // El bloque detekt { ... } va ACOMPAÑANDO al plugin, porque sin el alias aplicado el accessor no
+    // resuelve y el build script no compila.
+    //
+    // El mismo plugin está aplicado en `:core`, con este mismo fichero de configuración, desde el
+    // 2026-12-08.
     id("jacoco")
 }
 

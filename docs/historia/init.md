@@ -1,3 +1,16 @@
+> ## ⚠️ SUPERSEDED — documento histórico
+>
+> Este es el plan original del proyecto, de octubre de 2026. **No lo sigas.** Describe una
+> arquitectura de tres módulos (`:domain` / `:data` / `:ui`), FFmpeg por NDK y `ExifInterface`
+> para leer Exif: las tres cosas se **descartaron** después, con la razón medida, y hoy el
+> proyecto es un motor ISO-BMFF en Kotlin/JVM puro con un parser de Exif propio.
+>
+> Lo que sí se conserva de este documento son las decisiones de entonces que siguen en pie; lo
+> que se cambió está escrito en [`investigation.md`](../../investigation.md) y en
+> [`odd/tasks/iso-bmff-engine.md`](../../odd/tasks/iso-bmff-engine.md) §D3b.
+>
+> Para el estado real: [`README.md`](../../README.md) y [`odd/tasks/`](../../odd/tasks/).
+
 ### 1. Autorización y Alcance
 
 - **Tipo de trabajo:** Propuesta técnica y diseño de arquitectura (Read-only / Planning).

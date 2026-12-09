@@ -3,6 +3,10 @@
 > Rama `feat/iso-bmff-engine`. Documento **hermano** de `iso-bmff-engine.md` (motor ISO-BMFF) e
 > `iso-1-9-sei.md` (cirugía SEI). Este documento manda sobre lo que viene ahora.
 >
+> **Verificado por última vez el 2026-12-09.** Las filas marcadas «Hecho» están comprobadas contra
+> una corrida; las que siguen marcadas como pendientes siguen pendientes. Desde entonces, `:core`
+> entró bajo detekt y el gate pasó a correr también en GitHub Actions.
+>
 > **Origen de la especificación:** medición sobre los fixtures reales y gate completo en verde, más dos
 > respuestas del owner el 2026-10-14. Ninguna afirmación técnica sin cifra o sin comando que la sostenga.
 

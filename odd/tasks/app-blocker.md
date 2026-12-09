@@ -1,5 +1,10 @@
 # `A1` bloqueado: ninguna AGP estable construye con Gradle 9.8.1
 
+> **Revisado el 2026-12-09.** El Gradle del wrapper bajó a **9.5.1** por decisión del owner, con el
+> gate entero verde verificado, así que la combinación que se probó contra 9.8.1 ya no es la del repo.
+> La matriz de intentos y la razón de cada fracaso siguen siendo válidas; lo que hay que volver a
+> medir es contra 9.5.1.
+>
 > Medido el 2026-10-16 contra Gradle 9.8.1, la última versión publicada de Gradle, y AGP 9.4.1, la
 > última estable. **No hay combinación de versiones estables que funcione hoy.** El módulo `:app`
 > existe en el papel, compila de cabeza, y no se puede construir. Por eso no está en el árbol.

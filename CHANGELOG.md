@@ -11,7 +11,7 @@ antes de `1.0.0`.
 ### Añadido
 - Documento de feature ODD para el motor ISO-BMFF (`odd/tasks/iso-bmff-engine.md`).
 - Registro de decisiones de ingeniería (`investigation.md`).
-- `LICENSE` Apache-2.0, `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`.
+- `UNLICENSE` (The Unlicense), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`.
 - `SECURITY.md` con política de reporte y severidades.
 
 ### Decidido
@@ -23,5 +23,5 @@ antes de `1.0.0`.
 
 Sin releases todavía. La aplicación no compila todavía: falta el toolchain.
 
-[Unreleased]: https://github.com/josel/MetaExorcist/compare/v0.0.0...HEAD
-[0.0.0]: https://github.com/josel/MetaExorcist/releases/tag/v0.0.0
+[Unreleased]: https://github.com/Kat404/MetaExorcist/compare/v0.0.0...HEAD
+[0.0.0]: https://github.com/Kat404/MetaExorcist/releases/tag/v0.0.0

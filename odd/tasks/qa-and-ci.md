@@ -2,6 +2,10 @@
 
 > Rama `feat/iso-bmff-engine`. Este documento es un **work unit independiente** del feature
 > `iso-bmff-engine.md`: no toca el motor ISO-BMFF, toca cómo se demuestra que el motor está bien.
+>
+> **Verificado por última vez el 2026-12-09.** El relato de Alpine que sigue es el de octubre de
+> 2026 y explica por qué la imagen acabó siendo **Arch**; donde una frase describía el estado de
+> entonces y hoy es distinto, se corrige y se dice cuál es.
 
 ## Objetivo
 
@@ -125,8 +129,9 @@ funcionaron sin ajustes. Los tres fueron reales, no hipotéticos:
    trae casi toda la pila de PyGobject (`py3-gobject3`, `py3-cairo`, `py3-mutagen`, …) y mat2 entra
    con `--no-deps`. Faltaban tres typelibs: `gdk-pixbuf`, `librsvg`, `poppler-glib`.
 2. Alpine empaqueta **`just` 1.26**, que no conoce `[group]` ni `[doc]` y hace fallar el justfile
-   entero con `Unknown attribute 'group'`. La imagen instala la release oficial pineada 1.58.0, la
-   misma que el host.
+   entero con `Unknown attribute 'group'`. En su día la imagen instaló la release oficial pineada
+   1.58.0. **Hoy la imagen es Arch y `just` viene de pacman, sin pinear**: la imagen ya no es la de
+   Alpine. Arch trae 1.59, la misma que el host, y por eso el justfile entero funciona.
 3. `SHELL bash` declararlo **antes** del RUN que instala bash rompe ese RUN. Va después.
 
 **Un hallazgo que no se previó y que casi cuesta un disgusto:** los bytes de un fixture son función
@@ -146,9 +151,9 @@ cuatro apariciones y documentado en `AGENTS.md`.
 
 | # | Deuda |
 |---|---|
-| 1 | **S2 sin cumplir.** No hay lint ejecutable en el host. La imagen tiene JDK 21 y debería aceptar detekt; falta probarlo y cablearlo al gate. |
-| 2 | Criterios 2, 3, 7 y 8 `NO PROBADO`: el motor de imágenes no existe, la coherencia de `stsz` es ISO-1.9, seekable es ISO-1.8 y no hay fixture de 1 GB. |
-| 3 | La imagen pesa 1.02 GB por el JDK completo, ffmpeg y la pila de PyGobject. Aceptable para una imagen de QA, caro si alguien la cachea en un registry. |
+| 1 | ~~**S2 sin cumplir.**~~ **CERRADO el 2026-10-13**: detekt y ktlint están aplicados en `:data-iso` y en `:core`, con la misma configuración, y `just check` corre los dos módulos. Lo que queda es `ruff` y `ty`, que **no** están en la imagen de CI (`#8`, F0-04). |
+| 2 | Criterios 2, 3 y 7 `NO PROBADO`: el motor de imágenes no existe, la coherencia de `stsz` es ISO-1.9 y seekable es ISO-1.8. **El criterio 8 está PASS desde el 2026-10-16**: 1.06 GiB con heap de 64 MB y los frames idénticos. |
+| 3 | La imagen pesa **3.73 GB** por el JDK completo, ffmpeg con LLVM y mesa, y el caché de Gradle. Aceptable para una imagen de QA; cachearla en un registry cuesta 1.78 GB comprimida. |
 | 4 | `qa-oracle` depende de `qa-files`, que siempre regenera: no puede detectar una regresión en un artefacto commiteado. Hoy no hay ninguno. |
 | 5 | La allowlist `STRUCTURAL` sigue calibrada contra los nombres que mat2 reporta hoy. `qa-oracle-fields` hace la deriva visible, pero no la evita. |
 

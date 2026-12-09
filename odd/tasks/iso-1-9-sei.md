@@ -3,6 +3,10 @@
 > Rama `feat/iso-bmff-engine`. Work unit **derivado** de `iso-bmff-engine.md` (fila `ISO-1.9`), que
 > queda como índice. Este documento es el que manda.
 >
+> **Verificado por última vez el 2026-12-09.** La cirugía sigue sin cablearse, a propósito: `mdat` se
+> copia verbatim y el hueco del GPS dentro de un SEI sigue abierto y medido (`just qa-sei` lo reporta
+> sin fallar). Decidir si se cablea quedó **aplazado al final de F1** por el owner.
+>
 > **Origen de la especificación:** investigación del 2026-10-13 contra la salida real de FFmpeg sobre
 > los fixtures del proyecto, no contra documentación. Cada afirmación medida lleva su cifra.
 

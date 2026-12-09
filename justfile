@@ -571,17 +571,14 @@ ci-clean:
 
 # ===== Remote (prohibido sin autorización) =====
 
-# There is NO git remote configured on this repository
-#
-# metaexorcist.com is the intended home and `gh` is authenticated as Kat404, so
-# creating the remote is one owner decision away — but it publishes the code, so it
-# needs explicit authorisation every single time, not once per plan. This recipe
-# deliberately does not push: it reports state and prints the command.
+# The repository ALREADY has a remote and is ALREADY public: `origin` points at
+# `github.com/Kat404/MetaExorcist`. Pushing to a public repository publishes code, so
+# this recipe reports and prints the command, and never publishes on its own.
 [group('remote')]
-[doc('⚠ PUBLISHING. Shows the remote state and the exact create-and-push command. Never pushes on its own.')]
+[doc('⚠ PUBLISHING. Shows the remote state and the exact push command. Never pushes on its own.')]
 push:
     @echo "⚠  esto publica el código en GitHub. Autorización explícita del owner, cada vez."
-    @echo "   remoto actual: '$(git remote)'"
+    @echo "   remoto: '$(git remote)'"
     @echo "   vacío = no hay remoto todavía"
-    @echo "   crear:  gh repo create metaexorcist --public --source=. --push"
+    @echo "   publicar la rama actual: git push -u origin $(git branch --show-current)"
     @git remote -v
