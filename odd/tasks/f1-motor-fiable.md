@@ -85,7 +85,7 @@ F1 encima de la mesa.
 | ---- | ---------------------------------------------------------------- | ----- | ------ | ------ |
 | `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
 | `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
-| `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ⬜ |
+| `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ✅ **Hecho 2026-12-09** — `8e45121` |
 | `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ⬜ |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ⬜ |
 | `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ⬜ |
@@ -139,3 +139,29 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   Y un dato que cambia la lectura de A1: **el agujero estaba en el estado ya publicado**, no sólo en
   la rama. Un `moov` de nivel superior con `size == 0` salía copiado verbatim, con los metadatos
   dentro, y la herramienta informaba de que lo había saneado.
+- **L7 — 2026-12-09, T3, la decisión**: el lector **detecta** los 4 bytes de versión/flags y los
+  salta; no se niega a descender en `meta`. El motivo es que los dos estilos no se confunden: la
+  cabecera de un FullBox de versión 0 son cuatro ceros, y el `size` de una caja hija nunca es cero
+  (un `size == 0` dentro de un contenedor no es una hija válida). La alternativa —negarse a descender—
+  habría perdido de vista `hdlr`, `keys` e `ilst` en el fichero de prueba del propio repo, y para una
+  herramienta cuyo oficio es ver metadatos, no verlos es perder justo lo que existe para ver.
+- **L8 — 2026-12-09, T3, lo que la issue no anticipaba**: el wart **no era de laboratorio**. El
+  fixture `moov-metadata.mp4` lleva un `meta` **de estilo ISO** —4 bytes `00 00 00 00` delante de
+  `hdlr`—, escrito por la herramienta que genera el fixture. El lector leía ahí un `size` de cero y
+  se tragaba el resto del `meta`: sus tres hijos no se veían. Y el lector de árbol **no tiene ningún
+  llamador de producción** (medido: `walk()` sólo aparece en los tests; el saneador va por
+  `IsoBmffBoxSequence`), así que este cambio **no mueve ni un byte** de lo que la herramienta sanea:
+  cambia lo que el módulo `:data-iso` informa.
+- **L9 — 2026-12-09, T3, la evidencia**: RED con `just test-one IsoBmffTreeReaderTest` **antes** de
+  tocar producción: 2 de 19 en rojo —`expected: <[moov, meta, hdlr, ilst]> but was:
+  <[moov, meta, ????]>` y `the meta at depth 2 must yield its children, not swallow them ==> expected:
+  <true> but was: <false>`—, y el test de estilo QuickTime en verde, que es lo que prueba que el
+  cambio no toca el otro estilo. GREEN después: los 19 verdes. `just qa` entero verde (suite,
+  `qa-playback` con los seis `framemd5` idénticos, `qa-oracle` con los seis ficheros sin campo
+  identificativo, lint y build) y `just qa-acceptance` sin cambios: 5 PASS, 0 FAIL, 3 NO PROBADO,
+  los mismos tres de siempre.
+- **L10 — 2026-12-09, T3, el riesgo**: `Risk: none`. El cambio no toca ninguna firma pública, ni
+  `CONTAINER_TYPES`, ni la lógica del saneador, ni el layout de un `SampleEntry`; lo único que
+  cambia es lo que el lector informa de un `meta`, y eso es exactamente lo que pedía la issue. El
+  umbral del subagente de auditoría de `AGENTS.md` no lo alcanza (no toca el saneador, no añade un
+  tipo a `CONTAINER_TYPES`, no pasa de ~400 líneas escritas), así que no se lanzó.
