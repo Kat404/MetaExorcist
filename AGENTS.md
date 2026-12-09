@@ -151,9 +151,17 @@ Cada capa responde una pregunta distinta. Una verde no dice nada sobre las otras
 4. **`qa-acceptance`** — ¿qué criterios están **realmente** probados? Los que no, se imprimen
    `NO PROBADO` con su motivo. Una lista de aceptación que no puede decir "no probado" es una lista
    de deseos. Su código de salida solo es distinto de cero ante un `FAIL` real.
-5. **`coverage`** — ¿cuánto del motor exercitan los tests? Hoy 90% de instrucciones y 84% de ramas en
-   `:data-iso`. **La de `:core` todavía no se mide**: `tools/coverage.py` sólo abre el informe de
-   `:data-iso`, así que la cifra es la del motor, no la del proyecto. Está pendiente (`#10`, F0-06).
+5. **`coverage`** — ¿cuánto ejercitan los tests cada módulo? `just coverage` mide **los dos** y
+   nombra cada uno, con su suelo del 70 % de instrucciones aplicado por módulo:
+
+   | Módulo | Instrucciones | Ramas |
+   |---|---|---|
+   | `:core` | 85 % | 68 % |
+   | `:data-iso` | 90 % | 84 % |
+
+   Antes esto sólo abría el informe de `:data-iso`, así que la cifra que se citaba era **la del
+   motor, no la del proyecto**. Si lees un porcentaje de cobertura en cualquier sitio, mira de qué
+   módulo es: son dos números y no uno.
 
 `qa-sei` y `qa-image` no son capas: son **medidores de hueco conocido**, y por eso reportan en vez de
 fallar. Los gates son `qa-oracle` y `qa-acceptance`.
