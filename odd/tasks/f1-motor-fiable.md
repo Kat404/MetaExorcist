@@ -88,6 +88,7 @@ F1 encima de la mesa.
 | `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ✅ **Hecho 2026-12-09** — `8e45121` |
 | `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ✅ **Hecho 2026-12-09** — `adc1528` |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ✅ **Hecho 2026-12-09** — `ea2b560` |
+| `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ⬜ |
 | `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ⬜ |
 
 **Declaración de ruta**: todo inline. `T1` y `T2` van en el mismo corte porque tocan la misma zona
@@ -181,6 +182,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   y el del payload vacío—. Con el arreglo, los 22 verdes.
 - **L12 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
 - **L13 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
+- **L11 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
   aunque el comportamiento estuviera roto— y todas en `:data-iso`:
   1. **El test de marcas de tiempo daba por bueno un prefijo `0,0,0,0`**, que es la versión y los
      flags en cero —y la producción los **preserva**—, así que un saneador que pusiera a cero el
@@ -197,6 +199,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
      constantes medidas en el fichero con `grep -abo`.
 - **L14 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
 - **L15 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
+- **L12 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
   mano, aplicado y revertido:
 
   | Caso | Mutante | Observado |
@@ -212,6 +215,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   nunca que coincidía con el fichero.
 - **L16 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
 - **L17 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
+- **L13 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
   `:data-iso` de 90 %/84 % a **92 %/85 %**, `:core` igual en 85 %/68 %. Y un riesgo que hereda esta
   unidad: los offsets escritos a mano son un contrato con la versión de FFmpeg, así que
   `IsoBmffBoxSequenceTest` se ha summedido a ese contrato con la misma dependencia que
