@@ -34,9 +34,11 @@ receta o tarea puede asumir que sí.
   subcajas, y **incluye `meta` y `udta`**. Añadir un tipo ahí es un acto deliberado, no un descuido:
   meterse en algo que no lo es significa parsear bytes opacos como cabeceras.
 - `meta` tiene una rareza conocida del formato: QuickTime escribe sus hijos directamente y
-  ISO/IEC 14496-12 escribe antes 4 bytes de versión/flags. El sanitizador es seguro **solo** porque
-  comprueba `REMOVED_TYPES` antes que `CONTAINER_TYPES` y nunca recursa en un `meta`. Reordenar esas
-  dos ramas rompe la garantía en silencio.
+  ISO/IEC 14496-12 escribe antes 4 bytes de versión/flags. **El lector de árbol los distingue y salta
+  los 4 bytes** (`IsoBmffTreeReader.startsWithVersionFlags`): la cabecera de un FullBox de versión 0
+  son cuatro ceros, y el `size` de una caja hija nunca es cero, así que los dos estilos no se confunden.
+  El sanitizador es seguro **solo** porque comprueba `REMOVED_TYPES` antes que `CONTAINER_TYPES` y
+  nunca recursa en un `meta`. Reordenar esas dos ramas rompe la garantía en silencio.
 - `IsoBmffHeader` es `internal`: visible desde `main` y desde los tests (módulo asociado), no desde
   fuera. `IsoBmffBox.HEADER_SIZE` sí es público; para el marcador `largesize` hace falta una constante
   local con su comentario, no alcanzar lo interno.

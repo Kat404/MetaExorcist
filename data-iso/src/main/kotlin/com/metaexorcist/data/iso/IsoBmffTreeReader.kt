@@ -100,7 +100,7 @@ class IsoBmffTreeReader(
                 if (node.isContainer) {
                     // Pushed before the node is returned: the frame carries the container's payload
                     // boundary, and the children are read only when the caller asks for them.
-                    open.addLast(Frame(payloadSize, depth, node))
+                    open.addLast(Frame(childrenBytes(header, payloadSize), depth, node))
                 } else {
                     discard(payloadSize, header.type)
                 }
@@ -192,6 +192,42 @@ class IsoBmffTreeReader(
     }
 
     /**
+     * How many payload bytes the children of a container occupy.
+     *
+     * A `meta` written in ISO/IEC 14496-12 style carries four bytes of version and flags in front
+     * of its children, and those bytes are not a box header: read as one they claim a size of zero
+     * and swallow the rest of the `meta` as a single opaque box, children and all. They are skipped,
+     * so the children are read where they really are.
+     */
+    private fun childrenBytes(
+        header: IsoBmffHeader,
+        payloadSize: Long,
+    ): Long {
+        if (header.type != TYPE_META || !startsWithVersionFlags()) return payloadSize
+        discard(VERSION_FLAGS_SIZE.toLong(), header.type)
+        return if (payloadSize == UNBOUNDED) UNBOUNDED else payloadSize - VERSION_FLAGS_SIZE
+    }
+
+    /**
+     * Whether the payload of a `meta` starts with the four bytes of version and flags.
+     *
+     * ISO/IEC 14496-12 writes `meta` as a FullBox — version 0, flags 0 — so the field reads as four
+     * zero bytes. QuickTime writes the children straight away, and the first of them is a box header
+     * whose size is never zero. The two are told apart by those four bytes. The only file that could
+     * read as both is one whose first child claims a size of zero, which is not a valid child: it is
+     * reported as a broken box rather than swallowed.
+     */
+    private fun startsWithVersionFlags(): Boolean {
+        val head =
+            try {
+                source.peek().readByteArray(VERSION_FLAGS_SIZE.toLong())
+            } catch (_: EOFException) {
+                return false
+            }
+        return head.all { it == ZERO_BYTE }
+    }
+
+    /**
      * Throws the payload of a leaf away, byte for byte, without ever holding it.
      *
      * [BufferedSource.skip] signals a short read by throwing [EOFException], the one `java.io` type
@@ -246,10 +282,14 @@ class IsoBmffTreeReader(
          *   `dinf`, `udta`, `edts`, `mvex`, `moof`, `traf`;
          * - the HEIF image structure: `meta`, `iprp`, `ipco`, `sinf`, `schi`.
          *
-         * `mdat` is not here and never will be: it holds media samples, not boxes. `meta` is a known
-         * wart in the format — QuickTime writes its children immediately while ISO/IEC 14496-12
-         * writes a 4-byte version/flags field first — and both are walked the same way here, because
-         * the alternative is a parser that has to know which writer produced the file.
+         * `mdat` is not here and never will be: it holds media samples, not boxes.
+         *
+         * `meta` is the one container whose payload does not begin with a box header in every writer:
+         * QuickTime writes the children immediately, while ISO/IEC 14496-12 writes a 4-byte
+         * version/flags field first. The walk tells the two apart by those four bytes — a FullBox
+         * header of version 0 and flags 0 is four zero bytes, and the size of a child box is never
+         * zero — and skips the field when it is there, so the children are read where they really
+         * are instead of being swallowed as one opaque box.
          */
         val CONTAINER_TYPES: Set<String> =
             setOf(
@@ -276,3 +316,12 @@ class IsoBmffTreeReader(
 /** "No enclosing boundary is known yet": bounded by the stream itself, or by nothing at all. */
 private const val UNBOUNDED: Long = Long.MAX_VALUE
 private const val HEADER_SIZE: Int = IsoBmffHeader.HEADER_SIZE
+
+/** The one container whose payload can start with a version/flags field instead of a box header. */
+private const val TYPE_META: String = "meta"
+
+/** How wide the version/flags field of a FullBox is. */
+private const val VERSION_FLAGS_SIZE: Int = 4
+
+/** The byte every field of a version-0, flags-0 FullBox holds. */
+private const val ZERO_BYTE: Byte = 0
