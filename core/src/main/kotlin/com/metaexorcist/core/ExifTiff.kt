@@ -8,17 +8,25 @@ private const val BYTE_BITS = 8
  *
  * A segment is `FF marker`, then two big-endian bytes holding **the length including those two
  * bytes**, then the payload. That off-by-two is the whole reason this object exists.
+ *
+ * Two shapes need saying out loud. A marker may be preceded by a run of `0xFF` fill bytes, which
+ * belong to nobody but sit between the segments; and some markers — `SOI`, `EOI`, `TEM` — carry no
+ * length field and no payload at all.
  */
 class JpegSegment(
     val marker: Int,
     val offset: Int,
     val declaredLength: Int,
+    /** How many `0xFF` fill bytes sit between the first one and the marker. */
+    val fillBytes: Int = 0,
+    /** True for the markers that carry neither a length field nor a payload. */
+    val standalone: Boolean = false,
 ) {
     /** First payload byte: past the marker and past the length field. */
-    val payloadStart: Int = offset + HEADER_SIZE
+    val payloadStart: Int = if (standalone) offset + MARKER_SIZE else offset + HEADER_SIZE + fillBytes
 
     /** One past the last payload byte, which is where the next marker can begin. */
-    val payloadEnd: Int = offset + MARKER_SIZE + declaredLength
+    val payloadEnd: Int = offset + MARKER_SIZE + declaredLength + fillBytes
 
     val payloadLength: Int = payloadEnd - payloadStart
 
@@ -80,7 +88,19 @@ object JpegSegments {
             while (cursor < bytes.size && (bytes[cursor].toInt() and 0xFF) == MARKER) cursor++
             if (cursor >= bytes.size) break
             val marker = bytes[cursor].toInt() and 0xFF
-            val segment = JpegSegment(marker, at, if (marker in STANDALONE) 2 else readShort(bytes, cursor + 1))
+            // The fill bytes between the first `0xFF` and the marker belong to the segment's
+            // geometry: without them the payload would start two bytes early and the next marker
+            // would be looked for in the wrong place.
+            val fill = cursor - at - 1
+            val standalone = marker in STANDALONE
+            val segment =
+                JpegSegment(
+                    marker = marker,
+                    offset = at,
+                    declaredLength = if (standalone) 0 else readShort(bytes, cursor + 1),
+                    fillBytes = fill,
+                    standalone = standalone,
+                )
             found.add(segment)
             if (marker == SOS) return found
             val next = segment.payloadEnd
@@ -144,7 +164,9 @@ class ExifTiff private constructor(
     }
 
     private fun readIfd(offset: Int): Ifd {
-        if (offset <= 0 || offset + 2 > bytes.size - base) return Ifd(offset, emptyList(), 0)
+        // The bound is written the other way round on purpose: `offset + 2` overflows for an offset
+        // near `Int.MAX_VALUE`, and an overflowed sum passes a `>` check it should fail.
+        if (offset <= 0 || offset > bytes.size - base - 2) return Ifd(offset, emptyList(), 0)
         val count = readShort(base + offset)
         val entries = mutableListOf<IfdEntry>()
         for (index in 0 until count) {

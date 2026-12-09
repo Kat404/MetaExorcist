@@ -420,8 +420,8 @@ qa-image: fixtures-check
     PROBE=core/src/test/kotlin/com/metaexorcist/core/QaImageProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-image-probe.kt "$PROBE"; \
-    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' 2>&1); \
-    if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
+    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' 2>&1) || { \
+      echo "$out" | rg -C3 'FAILED|^e:' || echo "$out" | tail -12; exit 1; }; \
     if [ -z "$(ls "$QA_DIR"/clean-*.jpg 2>/dev/null)" ]; then \
       echo "✗ el probe no produjo imágenes en $QA_DIR — el veredicto sería vacío, no limpio"; \
       echo "$out" | tail -12; exit 1; \
@@ -483,25 +483,22 @@ qa-fast: test qa-playback
     @echo ""
     @echo "✓ suite verde y medio intacto — listo para commitear"
 
-# Full pre-push gate: qa-fast plus the differential oracle and the build
+# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `build`.')]
-qa: qa-fast qa-tools qa-oracle build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `build`.')]
+qa: qa-fast qa-tools qa-oracle qa-image build
     @echo ""
     @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
 
 # Everything, including the SEI gap meter (informative, not a gate)
 #
-# `qa-image` used to be a meter too, and it is a gate now: the engine sanitizes JPEG, so the layer
-# can finally answer the question it was built for — does the photo that comes out still carry the
-# location.
+# `qa-image` is inside `qa` already: the image half has an engine and a gate of its own, and a
+# pre-push gate that left the photographs out would be a gate about half the product.
 [group('pipeline')]
-[doc('`qa` plus the `qa-sei` gap meter and the `qa-image` gate.')]
+[doc('`qa` plus the `qa-sei` gap meter.')]
 qa-all: qa
     @echo ""
     @just qa-sei
-    @echo ""
-    @just qa-image
 
 # ===== CI (Podman) =====
 

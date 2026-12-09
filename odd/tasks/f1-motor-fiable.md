@@ -263,3 +263,32 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   y **no** toca `COM` (comentarios), `APP13` (bloque de Photoshop, que puede llevar IPTC y GPS) ni
   `APP2` (perfil de color). Tampoco hay lectura de `HEIC`. Está escrito en el KDoc del saneador: es
   una lista de lo que la herramienta cubre, no una promesa de que barre el formato.
+- **L19 — 2026-12-09, T5, el verificador independiente**: **cero bloqueantes**, los siete criterios
+  de aceptación de la issue **MET**, y `S5` **MET** en sus cinco puntos. La foto que sale está bien:
+  el `APP1` reinyectado es byte a byte el esperado, la imagen del `SOS` en adelante es idéntica, y
+  de las ventanas del Exif original **ninguna** reaparece en la salida salvo las del bloque nuevo.
+  En la base, sus nueve sondas fallaban 9 de 9 (RED ✓) y un `SHORT` big-endian valía **393216** en
+  vez de 6.
+  Los cinco avisos que dejó son reales, y están cerrados **en una sola tanda**:
+  1. **El corte de Exif/XMP no se limitaba a `APP1`**: cualquier segmento que empezara por las
+     palabras de Exif se borraba en silencio, incluidos los que el KDoc dice que no toca. Ahora sólo
+     se inspecciona un `APP1`.
+  2. **Un Exif con offsets imposibles escapaba como `ReadFailed`**: el corte de rango del lector de
+     TIFF se desborda con un offset enorme, y el `IndexOutOfBoundsException` que sale de ahí no lo
+     cazaba el saneador. El corte se escribe del revés —para que no desborde— y el saneador caza
+     también los errores de índice.
+  3. **La marcha de segmentos perdía el `SOS` con bytes de relleno**: `FF FF E1` es legal, y la
+     geometría del segmento no contaba el relleno, así que el fichero entero se rechazaba como si
+     no tuviera imagen. Ahora el segmento cuenta los bytes de relleno, y los marcadores sueltos
+     (`SOI`, `EOI`, `TEM`) ya no se cuentan como si llevaran carga.
+  4. **El diagnóstico de `qa-image` era código muerto**: con `set -e` la receta abortaba en la
+     asignación del probe antes de llegar a la rama que explicaba el fallo. La puerta fallaba con un
+     «recipe failed» y sin una línea de explicación.
+  5. **`just qa` no incluía la puerta de imágenes**: la puerta de pre-push que nombra `AGENTS.md`
+     cubría el vídeo y no las fotos. Ahora `qa` incluye `qa-image`.
+  Y los **tests del verificador**, que no los escribió el implementador: nueve sondas de contrato de
+  salida (el `APP1` reinyectado byte a byte, el orden little-endian, un `SHORT` fuera de la entrada,
+  el `SOS` sin desplazamiento, un JPEG sin Exif, un Exif sin orientación, un Exif corrupto, los
+  límites del KDoc y el fixture real) y cuatro del `valueOf`. Los tres ficheros que el verificador
+  dejó no compilaban juntos —el segundo esperaba un `JpegTestData` más rico— y se reconciliaron
+  antes de entrar.

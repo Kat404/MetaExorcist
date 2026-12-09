@@ -101,15 +101,22 @@ object JpegSanitizer {
         out.write(bytes, 0, SOI_LENGTH)
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
-            val payload = bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
+            val payload =
+                if (segment.payloadEnd > segment.payloadStart) {
+                    bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
+                } else {
+                    ByteArray(0)
+                }
             when {
-                payload.startsWith(EXIF_HEADER) -> {
+                // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
+                // but is not one — an `APP2`, a comment — is somebody else's data and stays.
+                segment.marker == APP1_MARKER && payload.startsWith(EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
                     // back on its own. A block with no orientation leaves nothing behind.
                     val orientation = orientationOf(payload)
                     if (orientation != null) out.write(exifSegmentWith(orientation))
                 }
-                payload.startsWith(XMP_HEADER) -> Unit
+                segment.marker == APP1_MARKER && payload.startsWith(XMP_HEADER) -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
@@ -151,13 +158,17 @@ object JpegSanitizer {
      * The orientation the Exif block declares, or `null` when it declares none.
      *
      * A block that does not parse is a block that goes, orientation or not: whatever is inside it
-     * goes with it, and a file whose Exif is broken is still a file whose picture is fine.
+     * goes with it, and a file whose Exif is broken is still a file whose picture is fine. A block
+     * that lies about its own offsets is exactly that case, so the index errors a corrupt block can
+     * raise are caught here too.
      */
     private fun orientationOf(payload: ByteArray): Int? {
         val exif =
             try {
                 ExifTiff.read(payload)
             } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IndexOutOfBoundsException) {
                 null
             }
         val entry = exif?.ifd0?.entries?.firstOrNull { it.tag == ORIENTATION_TAG }
