@@ -180,6 +180,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   RED con el código viejo: caen los tres tests nuevos —el de la versión 1, el del hijo con `size == 0`
   y el del payload vacío—. Con el arreglo, los 22 verdes.
 - **L12 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
+- **L13 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
   aunque el comportamiento estuviera roto— y todas en `:data-iso`:
   1. **El test de marcas de tiempo daba por bueno un prefijo `0,0,0,0`**, que es la versión y los
      flags en cero —y la producción los **preserva**—, así que un saneador que pusiera a cero el
@@ -194,7 +195,8 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   4. **El recorrido de las cajas de nivel superior sumaba los tamaños que devolvía el parser bajo
      prueba**: la expectativa salía del código que tenía que probar. Los offsets ahora son
      constantes medidas en el fichero con `grep -abo`.
-- **L13 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
+- **L14 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
+- **L15 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
   mano, aplicado y revertido:
 
   | Caso | Mutante | Observado |
@@ -208,7 +210,8 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   viejo**. Su defecto no era ciego, era **autorreferencial** —decidía lo correcto con los números
   del código bajo prueba, así que sólo podía confirmar que el parser era coherente consigo mismo,
   nunca que coincidía con el fichero.
-- **L14 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
+- **L16 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
+- **L17 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
   `:data-iso` de 90 %/84 % a **92 %/85 %**, `:core` igual en 85 %/68 %. Y un riesgo que hereda esta
   unidad: los offsets escritos a mano son un contrato con la versión de FFmpeg, así que
   `IsoBmffBoxSequenceTest` se ha summedido a ese contrato con la misma dependencia que
@@ -217,7 +220,8 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   `Risk: none`: la unidad no toca producción —es la red de seguridad, no el motor—, así que no
   cambia el comportamiento de nada; y los cuatro mutantes, aplicados y revertidos, son la prueba
   de que la red nueva muerde.
-- **L15 — 2026-12-09, T4, la revisión del PR lo encontró**: los offsets que estos tests fijan son
+<<<<<<< HEAD
+- **L18 — 2026-12-09, T4, la revisión del PR lo encontró**: los offsets que estos tests fijan son
   un contrato con el toolchain que hizo el fixture, y el rojo tenía que decirlo. Ahora el mensaje de
   fallo lleva las versiones con las que se generaron los fixtures —las lee del manifiesto que
   escribe el generador— y dice qué hacer: regenerar con ese toolchain o actualizar los offsets.
@@ -226,3 +230,5 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   fixtures, no tres: los que faltaban son los multi-chunk (`sei-mixed-sei`, `sei-multichunk`,
   `sei-stz2`), que son los que más formas tienen de desincronizarse y los que más se benefician de
   una expectativa de offsets independiente.
+=======
+>>>>>>> 718178a (docs(odd): las cuatro aserciones débiles, con su mutante cada una)
