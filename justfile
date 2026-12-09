@@ -341,14 +341,17 @@ qa-tools:
     @ruff format --check tools/
     @ty check tools/
 
-# Coverage of :data-iso, per class and total
+# Coverage of every module, per class and total
 #
 # The report task needs --rerun-tasks too, not just `test`: with a stale exec on disk Gradle
 # considers the report up to date and skips it, which reads as "no measurement" rather than "no
 # report". The number comes from the HTML footer because JaCoCo's default output has no CSV and
 # asking Gradle 9 for one does not resolve.
+#
+# Both modules are measured, each with its own floor: a floor that only applies to one module is
+# not a floor, it is a module with a floor.
 [group('qa')]
-[doc('Instruction and branch coverage of :data-iso, per class and total. Needs the fixtures.')]
+[doc('Instruction and branch coverage of every module, with the module named. Needs the fixtures.')]
 coverage: fixtures-check
     @bash tools/gw :core:test :core:jacocoTestReport --rerun-tasks --console=plain >/dev/null
     @bash tools/gw :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
