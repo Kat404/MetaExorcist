@@ -242,3 +242,26 @@ el resto de las etapas.
   El build es el paso que se lleva el caché, y cae un 65 %. El gate también baja porque la imagen
   ya lleva el caché dentro y no hay nada que descargar. El aviso de Node 20 desaparece del run.
   **S8 está cumplido, con la medida hecha por GitHub y no por una máquina.**
+
+## Cierre de la fase F0
+
+Los seis sub-issues de la fase están cerrados, y el gate está verde en `main` con cada cambio. Esta
+tabla es el índice de **dónde está la evidencia** de cada uno:
+
+| Sub-issue | Qué se hizo | Dónde está la evidencia |
+|---|---|---|
+| [#6](https://github.com/Kat404/MetaExorcist/issues/6) F0-02 — CI en GitHub Actions | `.github/workflows/ci.yml`: `ubuntu-24.04` con la etiqueta fijada, `permissions: contents: read`, sin secretos, y el caché de Gradle alimentando el **build** | este documento, §L8 y §L12; S8 medido por GitHub (build 188 s → 65 s) |
+| [#7](https://github.com/Kat404/MetaExorcist/issues/7) F0-03 — fugas del gate | la imagen lleva los dos módulos y la configuración de lint, `check` corre los dos, detekt entra en `:core` con la misma config, `tools/acceptance.py` usa `tools/gw` | este documento, §L3 y §L4 |
+| [#8](https://github.com/Kat404/MetaExorcist/issues/8) F0-04 — ruff y ty en el gate | `just qa-tools`, en `just qa` y en `just ci-gate`, con `ruff` y `ty` en la imagen | el comentario de la issue #8, con el run en rojo y el log señalando el fichero |
+| [#9](https://github.com/Kat404/MetaExorcist/issues/9) F0-05 — deprecaciones de Gradle 10 | medido: **un** aviso, y es del plugin de detekt, no de nuestros scripts. Reportado aguas arriba | `odd/tasks/qa-and-ci.md` § *Avisos de deprecación de Gradle 10* |
+| [#10](https://github.com/Kat404/MetaExorcist/issues/10) F0-06 — cobertura de `:core` | `tools/coverage.py` mide los dos módulos, cada uno con su suelo | `AGENTS.md` § *Las cinco capas de QA* |
+| [#11](https://github.com/Kat404/MetaExorcist/issues/11) F0-07 — proteger `main` | `required_status_checks: [gate]`, `enforce_admins`, PR obligatorio, sin force-push | el comentario de la issue #11, con los tres rechazos observados |
+
+Lo que F0 deja detrás, y que las fases siguientes dan por hecho:
+
+- `main` está protegida y el gate corre en GitHub. **Verificado es un hecho reproducible**, no una
+  afirmación.
+- Cada módulo tiene su lint, su cobertura y su puerta.
+- Un rojo heredado no se tapa: hay tres ejemplos en esta fase —la imagen que no construía, los 53
+  hallazgos de `:core` y el aviso de exiftool— y los tres se resolvieron o se documentaron con su
+  motivo.
