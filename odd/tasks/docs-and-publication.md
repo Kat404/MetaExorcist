@@ -1,0 +1,133 @@
+# F3 — Documentos y publicación: que el repositorio se pueda abrir
+
+Objetivo: que el repositorio se pueda abrir de par en par. Un README que dice la verdad, una
+licencia que no se contradiga, documentos que no afirmen cosas falsas, y nada que huela a la
+máquina de quien lo escribió. Rama: `feat/docs-and-publication` (apila sobre
+`feat/ci-github-actions`, el PR #31, que tiene que mergearse antes). Estrategia de entrega: un
+commit por issue, sin push hasta que el owner lo diga. Test runner: `just qa` para lo que toque
+código; verificación estructural (grep + ejecución de cada comando citado) para lo que no.
+
+Las cinco issues que mandan aquí son la especificación: [F3-01 #23](https://github.com/Kat404/MetaExorcist/issues/23),
+[F3-02 #24](https://github.com/Kat404/MetaExorcist/issues/24), [F3-03 #25](https://github.com/Kat404/MetaExorcist/issues/25),
+[F3-04 #26](https://github.com/Kat404/MetaExorcist/issues/26) y [F3-05 #27](https://github.com/Kat404/MetaExorcist/issues/27).
+
+## Specs
+
+### S1 — El README existe y dice la verdad
+
+> 1. Propósito y alcance: qué anonimiza hoy (ISO-BMFF) y qué **no** (JPEG, HEIF).
+> 2. Estado real: qué existe, qué falta, qué está bloqueado. Nada de prometer lo que no hay.
+> 3. Cómo se compila y se prueba (`just doctor`, `just fixtures`, `just test`, `just qa`).
+> 4. Dependencias y toolchain (JDK 21, ffmpeg, exiftool, mat2).
+> 5. Licencia, contribución y reporte de seguridad (ya existe `SECURITY.md`).
+> 6. Badge de CI cuando exista (F0-02).
+
+> - [ ] `README.md` existe en la raíz y describe el estado real, no el plan.
+> - [ ] Cualquier comando que menciona el README se puede copiar y ejecutar tal cual.
+> - [ ] El README dice explícitamente que JPEG y HEIF todavía no se sanean.
+> - [ ] Enlaza a `SECURITY.md`, `CHANGELOG.md` y `odd/tasks/`.
+
+### S2 — Una sola licencia, y los enlaces apuntan al repositorio real
+
+> 1. Decidir: Apache-2.0 (conserva atribución y es lo que la documentación ya promete) o Unlicense
+>    (dominio público).
+> 2. Dejar **un** fichero de licencia en la raíz, con el texto completo, y que los documentos digan
+>    lo mismo.
+> 3. Corregir los enlaces del CHANGELOG al repositorio real y las URLs de compare/releases.
+> 4. Añadir la licencia a las cabeceras sólo si la decisión lo exige (no es necesario para Apache-2.0).
+
+> - [ ] Existe exactamente un fichero de licencia en la raíz y su nombre coincide con lo que dicen
+>   README, CHANGELOG y `odd/tasks/`.
+> - [ ] `grep -rn 'josel' .` no devuelve nada (o sólo donde sea deliberado y esté justificado).
+> - [ ] Los enlaces del CHANGELOG resuelven al repositorio real.
+
+**Decisión del owner, 2026-12-08**: la licencia es **The Unlicense**, y el fichero se queda como
+`UNLICENSE`. No se crea un `LICENSE`. Esto cambia el punto 1 de la issue #24, que ofrecía las dos
+opciones.
+
+### S3 — Ningún documento afirma algo que el código contradiga
+
+> 1. Corregir cada dato de la lista anterior con la evidencia observada.
+> 2. `init.md`: moverlo a un archivo histórico (por ejemplo `docs/historia/init.md`) con una nota de
+>    que está superseded, o borrarlo. No dejarlo en la raíz.
+> 3. Añadir a `investigation.md` una nota de "estado a 2026-12" que separe lo decidido de lo
+>    histórico.
+> 4. Marcar en cada `odd/tasks/*.md` la fecha de la última verificación.
+
+> - [ ] Ningún documento afirma una versión, una cifra o un estado que contradiga el código o una
+>   medición reproducible.
+> - [ ] `init.md` no está en la raíz o lleva un aviso claro de obsoleto.
+> - [ ] `AGENTS.md` y `odd/tasks/` mencionan la misma versión de Gradle, la misma cobertura y el
+>   mismo sistema operativo de la imagen de CI.
+
+### S4 — Nada de la máquina del owner en el repositorio
+
+> 1. Decidir qué hacer con `.atl/` y `.codegraph/`: ignorarlos (`.gitignore`) o sacarlos del repo.
+> 2. Escanear el historial completo en busca de secretos, tokens y datos personales.
+> 3. Revisar `investigation.md`, `odd/tasks/` y los mensajes de commit: contienen nombres de
+>    usuario, rutas y detalles de la máquina.
+> 4. Revisar `SECURITY.md`: el canal de reporte debe seguir siendo válido cuando el repo sea público.
+> 5. Si se encuentra algo sensible en el historial, reescribir la historia **antes** de publicar (y
+>    asumir que ya está filtrado si el repo se hizo público antes).
+
+> - [ ] `grep -rn '/home/' --include='*' .` no devuelve rutas personales fuera de las que se decidan
+>   conservar.
+> - [ ] El escaneo de secretos sobre el historial completo sale limpio (o con hallazgos justificados
+>   uno a uno).
+> - [ ] `.atl/` y `.codegraph/` están ignorados o eliminados, con la decisión escrita.
+> - [ ] `SECURITY.md` describe un canal de reporte que funciona en un repositorio público.
+
+**Decisión del owner, 2026-12-08**: el historial **no** se reescribe. No es crítico, es incómodo, y
+reescribir la historia de un repositorio ya público es un riesgo mayor que el que evita. El punto 5
+queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
+
+### S5 — `AGENTS.md` explica cómo se trabaja un issue
+
+> 1. Añadir una sección "Cómo se trabaja un issue": rama, un commit por unidad revisable, TDD (RED
+>    antes de tocar producción), gate mínimo (`just qa-fast`, y `just qa` antes de cerrar), y
+>    evidencia en `odd/tasks/`.
+> 2. Añadir la regla de oro del repo: **un rojo heredado no se tapa**; se documenta o se arregla en su
+>    issue.
+> 3. Aclarar qué agentes existen y cómo lanzarlos, o quitar la dependencia de nombres concretos.
+> 4. Corregir las contradicciones de F3-03 (versión de Gradle, cobertura, Alpine/Arch).
+> 5. Indicar el orden de lectura: `AGENTS.md` → `odd/tasks/<feature>.md` → el issue.
+
+> - [ ] `AGENTS.md` describe el flujo completo para trabajar un issue, con los comandos exactos.
+> - [ ] Un agente que sólo lea `AGENTS.md` + el issue puede ejecutar el trabajo sin preguntar nada
+>   sobre el tooling.
+> - [ ] Ninguna afirmación de `AGENTS.md` contradice el código (ver F3-03).
+
+## Tasks
+
+| ID   | Qué                                                          | Specs | Ruta   | Estado |
+| ---- | ------------------------------------------------------------ | ----- | ------ | ------ |
+| `T1` | README: la puerta de entrada, con el estado real              | S1    | inline | Pendiente |
+| `T2` | Licencia (The Unlicense), CHANGELOG y URLs                    | S2    | inline | Pendiente |
+| `T3` | Deriva documental: versiones, cifras y estados falsos          | S3    | inline | Pendiente |
+| `T4` | `AGENTS.md`: cómo se trabaja un issue                          | S5    | inline | Pendiente |
+| `T5` | Auditoría pre-publicación: rutas, secretos y `SECURITY.md`    | S4    | inline | Pendiente |
+
+**Declaración de ruta**: todo inline, y en este orden. `T2` va después de `T1` porque el README
+nombra el fichero de licencia y `T2` lo ajusta: al revés, el README prometería un nombre que
+todavía no es cierto. `T3` va después de `T2` porque la deriva toca `AGENTS.md`, y `T4` también: los
+dos editan el mismo fichero, así que no pueden ir en paralelo.
+
+## Log
+
+- **L1 — 2026-12-09, petición del owner**: "F3 con la excepción de mantener UNLICENSE (no usar
+  LICENSE) y dejar como 'licencia' a The Unlicense".
+- **L2 — 2026-12-09, estado medido al empezar**: 5 PASS · 0 FAIL · 3 NO PROBADO en la matriz de
+  aceptación (los NO PROBADO son el motor de imágenes —criterio 2—, la coherencia de `stsz` tras
+  cirugía SEI —criterio 3— y la lectura no-seekable —criterio 7—). Cobertura: 90 % de
+  instrucciones y 84 % de ramas en `:data-iso`. Gradle 9.5.1, Kotlin 2.4.21, JDK 21. Imagen de CI:
+  **Arch**, no Alpine. Toolchain del host: ffmpeg 9.1, exiftool 13.65, mat2 0.15.0, just 1.59.
+  165 tests, 0 fallos.
+- **L3 — 2026-12-09, un hallazgo que ninguna de las cinco issues anticipaba**: `SECURITY.md` tiene
+  texto damage en tres líneas —«técnica de、软件», «seayi visibles», «quefagaron»— y voseo
+  («si podés»), que el `AGENTS.md` del repo prohíbe. Es un documento público de un repo público:
+  se arregla en esta fase.
+- **L4 — 2026-12-09, el criterio de la issue #24 y su propia cita**: el criterio es
+  «`grep -rn 'josel' .` no devuelve nada (o sólo donde sea deliberado y esté justificado)», y este
+  documento lo cita textualmente en §Specs. Ese es el único `josel` que queda en el repositorio, y
+  es deliberado: es la especificación citándose a sí misma. El criterio lo permite con esa cláusula.
+  La comprobación que vale es `git grep -n josel`, sobre lo que está en el registro.

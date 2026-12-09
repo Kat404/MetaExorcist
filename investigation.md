@@ -712,7 +712,7 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 | H3 | Versioning | SemVer `0.x` · `versionCode` monotónico | ✅ Cerrado |
 | H4 | Branch protection / CODEOWNERS | Ninguna (proyecto unipersonal) | ✅ Cerrado |
 | H5 | changelogs de F-Droid | **Diferidos a v1** (ver A3) | ⏸ Diferido |
-| H6 | LICENSE · README · SECURITY.md | Los tres, **Apache-2.0** | ✅ Cerrado |
+| H6 | UNLICENSE · README · SECURITY.md | Los tres, **The Unlicense** | ✅ Cerrado |
 | `minSdk` | Nivel de API mínimo | Recomendación **26** — nunca respondido | 🔴 **ÚNICO ABIERTO** |
 
 ---

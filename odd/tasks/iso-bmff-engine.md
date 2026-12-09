@@ -75,7 +75,7 @@ Nada fuera de esta lista. Cualquier escritura adicional requiere autorización e
 
 | ID | Tarea | Estado |
 |---|---|---|
-| `ISO-0.1` | Repo, `LICENSE` (Apache-2.0), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
+| `ISO-0.1` | Repo, `UNLICENSE` (The Unlicense), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`, `SECURITY.md`, `CHANGELOG.md` | ✅ Hecho 2026-10-11 |
 | `ISO-0.2` | **Toolchain**: JDK 21, Gradle wrapper, Android SDK | ✅ **Hecho 2026-10-14** — SDK en devDependency local, `local.properties` → `sdk.dir`, cero cambios en el PATH |
 | `ISO-0.3` | Fixture generator (`tools/generate-fixtures.sh`) con exiftool + ffmpeg | ✅ **Hecho 2026-10-12 — 5 fixtures, auto-verificados** |
 | `ISO-0.4` | Bootstrap del build Gradle verificable (`:data-iso` verde, JVM 21) | ✅ Hecho 2026-10-11 |
