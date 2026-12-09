@@ -91,8 +91,10 @@ Criterio de aceptación:
 | ---- | ------------------------------------------------------------------ | ------ | ------ | ------ |
 | `T1` | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | ✅ **Hecho 2026-12-08** — `7e11653` |
 | `T2` | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | ✅ **Hecho 2026-12-08** — `7e11653` |
-| `T3` | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | ✅ **Hecho 2026-12-08** — `ba20133` |
+| `T3` | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | ✅ **Hecho 2026-12-08** — `ba20133`, `ef5250d` |
 | `T4` | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | ✅ **Hecho 2026-12-08** — `299f15d`, `aa861f2` |
+| `T5` | S8: que el segundo run baje de tiempo de verdad                   | S8     | inline | ✅ **Hecho 2026-12-08** — `ef5250d` |
+| `T6` | Probes durables del verificador, como tests                       | S3-S10 | inline | ✅ **Hecho 2026-12-08** — `7d570d3` |
 
 **Declaración de ruta**: todo inline. No hay razón de Writer: son dos unidades de comportamiento
 con superficies de edición disjuntas y chacune por debajo de ~100 líneas escritas. El
@@ -106,8 +108,17 @@ mismo commit. Un commit que deja el árbol en rojo no es revisable.
 
 **Lo que NO está verificado**: el workflow de GitHub Actions nunca se ha ejecutado, porque no se ha
 pusheado nada. Lo que sí está verificado en local es todo lo que el workflow hace: los comandos de
-podman, el montaje del caché, el `--user root` en podman rootless, y `just ci-fresh` completo en
-verde desde un clon simulado. El primer run real en GitHub es la prueba que falta.
+podman, el montaje del caché, el `ARG GRADLE_CACHE`, y `just ci-fresh` completo en verde desde un
+clon simulado — con la imagen de CI y con la de `just ci`. El primer run real en GitHub es la prueba
+que falta.
+
+**Veredicto por `S#`** (verificador independiente, cero bloqueantes):
+
+| | Veredicto |
+| --- | --- |
+| S1, S2, S3, S4, S5, S7, S10 | **metidos** |
+| S6, S9 | **metidos en estructura**; el log real necesita un run en GitHub |
+| S8 | **no metido en el primer veredicto** → corregido en `ef5250d` y medido: 1m04s → 3.1s |
 
 ## Log
 
@@ -161,3 +172,44 @@ verde desde un clon simulado. El primer run real en GitHub es la prueba que falt
 - **L10 — 2026-12-08, verificación pendiente**: se lanzó un verificador independiente sobre
   `0d18fac..92006ff` (Risk item 5, entorno de entrega). Su veredicto por `S#` se incorpora al
   cierre de esta unidad.
+- **L11 — 2026-12-08, veredicto del verificador**: **cero bloqueantes**. S1-S7 y S9-S10 metidos.
+  El refactor de `ExifTiff.kt` se comprobó equivalente byte a byte contra el baseline con un TIFF
+  construido a mano en los dos órdenes de bytes: volcado idéntico (`sha256` el mismo en baseline y
+  en el cambio), los mismos mensajes de error, y las exclusiones de `detekt.yml` silenciando
+  exactamente lo que dicen y nada más. **S8 no se cumplía**: el caché estaba cableado, pero el
+  segundo run no bajaba de tiempo.
+- **L12 — 2026-12-08, por qué S8 no se cumplía y cómo se arregla**: el coste dominante no era el
+  gate, era `podman build`. En un runner nuevo no hay caché de capas, así que la imagen volvía a
+  bajar pacman, el JDK, la distribución de Gradle y todas las dependencias **dentro** de la imagen,
+  donde no ve el `~/.gradle` del host. Montar el caché sólo en el gate no arreglaba nada: el build
+  se lo descargaba todo igual.
+  La corrección: `Containerfile.ci` recibe un `ARG GRADLE_CACHE` que dice dónde se calienta el
+  caché, y el calentamiento corre como **root** —en podman rootless el root del contenedor es el
+  usuario del host, que es el único que puede escribir en un directorio del host—. En CI se
+  construye con `--build-arg GRADLE_CACHE=/cache/gradle -v "$HOME/.gradle":/cache/gradle`, así que
+  el build consume el caché que `actions/cache` restaura.
+  **Medido**: el paso de Gradle pasa de **1m04s** con el caché vacío a **3.1s** con el caché
+  restaurado. El `cp -a` que sembraba la caché desde la imagen también se quitó: machacaba la
+  restaurada, que era justo lo que había que conservar.
+- **L12b — 2026-12-08, el detalle que hacía fallar el camino de CI en local**: un daemon de Gradle
+  vivo en el host retiene el lock del journal del caché, y el contenedor que comparte ese `~/.gradle`
+  se queda esperando. Por eso el caché del runner se monta **sólo en el build** —que corre con
+  `--no-daemon` y no deja ningún daemon detrás— y la imagen se lleva una **copia** del caché dentro,
+  que es la que usa el gate. Así el gate no comparte nada con el `~/.gradle` del runner.
+  Es también la razón de que la imagen de CI lleve la etiqueta `:ci` y no `:latest`: la de `:latest`
+  es la de `just ci`, que lleva el caché horneado y puede correr el gate sin red.
+- **L13 — 2026-12-08, probes durables**: el verificador devolved probes que se han convertido en
+  tests. `ExifTiffLayoutTest` (12 asserts) fija el layout del TIFF con un fichero construido a mano
+  y los offsets contados, que es lo que impide que un refactor futuro del layout pase sin que nadie
+  lo note. `CiContractTest` (6 asserts) convierte en aserciones los contratos del workflow y de la
+  imagen: triggers, permisos mínimos, sin secretos, etiqueta fijada, repositorio montado de solo
+  lectura, y los dos módulos dentro de la imagen con su guarda de humo.
+- **L14 — 2026-12-08, advisories del verificador aceptados o corregidos**: (a) `detekt.yml` relaja
+  `MagicNumber` también en `:data-iso` con `ignoreEnums`/`ignoreRanges`; es inerte ahí, porque
+  `:data-iso` pasaba con la configuración MÁS ESTRICTA del baseline y `maxIssues: 0`, así que no
+  había ningún hallazgo que ocultar. (b) El `grep` de la versión de ffmpeg no estaba anclado y
+  aceptaba `9.10`; ahora exige que el número termine ahí. (c) `tools/lint.sh` —la receta `just
+  lint`— sólo corría detekt de `:data-iso`; ahora corre los dos módulos, que es lo mismo que pedía
+  la issue de que `:core` esté bajo el mismo linter. (d) El `detekt.yml` de `data-iso` sigue
+  diciendo que los plugins "NO están aplicados", que es falso desde antes de este cambio: eso es
+  deriva documental y tiene su issue (`#25`, F3-03), no esta.
