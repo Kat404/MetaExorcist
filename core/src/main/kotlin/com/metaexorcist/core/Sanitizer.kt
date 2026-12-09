@@ -31,9 +31,9 @@ import java.nio.file.StandardCopyOption
  *
  * ## What it does not know yet
  *
- * JPEG is `J1`–`J3` and HEIF is `ISO-1.7`. Both are recognised and both say so by name rather than
- * passing as "unsupported": a user who opens a HEIC photo deserves to know the tool knows what a
- * HEIC is and simply has not got that far yet.
+ * HEIF is `ISO-1.7`: it is recognised and it says so by name rather than passing as "unsupported",
+ * because a user who opens a HEIC photo deserves to know the tool knows what a HEIC is and simply
+ * has not got that far yet.
  */
 object Sanitizer {
     /** Enough bytes to name any format; more than this is the engine's problem, not the door's. */
@@ -54,7 +54,8 @@ object Sanitizer {
         val format = FormatDetector.detect(readHead(source))
         return when (format) {
             FileFormat.ISO_BMFF -> runEngine(format, source, output)
-            FileFormat.JPEG, FileFormat.HEIF -> throw SanitizationException.FormatNotYetSupported(format)
+            FileFormat.JPEG -> runJpegEngine(source, output)
+            FileFormat.HEIF -> throw SanitizationException.FormatNotYetSupported(format)
             FileFormat.UNKNOWN -> throw SanitizationException.UnsupportedFormat(unsupportedMessage())
         }
     }
@@ -111,6 +112,25 @@ object Sanitizer {
             throw SanitizationException.MalformedFile(failure)
         } catch (failure: IndexOutOfBoundsException) {
             throw SanitizationException.MalformedFile(failure)
+        } catch (failure: Throwable) {
+            throw SanitizationException.ReadFailed(failure)
+        }
+
+    /**
+     * Runs the JPEG engine, which rewrites the header and copies the picture through untouched.
+     *
+     * It reads the header in chunks and never holds the picture, so a photograph of any size costs
+     * the same handful of buffers.
+     */
+    private fun runJpegEngine(
+        source: BufferedSource,
+        output: Sink,
+    ): FileFormat =
+        try {
+            output.buffer().use { sink: BufferedSink -> JpegSanitizer.sanitize(source, sink) }
+            FileFormat.JPEG
+        } catch (failure: SanitizationException) {
+            throw failure
         } catch (failure: Throwable) {
             throw SanitizationException.ReadFailed(failure)
         }

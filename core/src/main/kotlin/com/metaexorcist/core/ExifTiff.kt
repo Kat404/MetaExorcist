@@ -174,14 +174,23 @@ class ExifTiff private constructor(
     fun readIfdAt(offset: Int): Ifd = readIfd(offset)
 
     /**
-     * The 32-bit value of [entry], whatever shape it takes.
+     * The value of [entry], whatever shape it takes.
      *
      * A directory pointer is a LONG with one value, so it fits in the entry's own four bytes and is
      * therefore **inline**: `valueOffset` says where the number is, not what it is. When the value is
      * too wide to be inline, `valueOffset` is the offset it lives at, and reading there gives the same
      * answer. One read covers both, and confusing the two once zeroed the wrong region of the file.
+     *
+     * A SHORT is the third shape, and the one that bites: it lives in the **first two bytes** of the
+     * four-byte field, so reading four bytes hands back the value shifted sixteen bits to the left in
+     * a big-endian block — a number that looks plausible and is not.
      */
-    fun valueOf(entry: IfdEntry): Int = readInt(entry.valueOffset)
+    fun valueOf(entry: IfdEntry): Int =
+        if (entry.type == Type.SHORT) {
+            readShort(if (entry.isInline) entry.valueOffset else base + entry.valueOffset)
+        } else {
+            readInt(entry.valueOffset)
+        }
 
     /**
      * The payload byte range [entry]'s value occupies, or `null` when it lies outside the payload.

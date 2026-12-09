@@ -52,7 +52,8 @@ class SanitizerTest {
     }
 
     @Test
-    fun `refuses a JPEG and says which format it would have needed`() {
+    fun `refuses a JPEG it cannot read instead of passing it through`() {
+        // Four bytes: the start of an image and the beginning of a marker, with nothing behind them.
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
 
         val failure =
@@ -60,8 +61,7 @@ class SanitizerTest {
                 Sanitizer.sanitize(Buffer().write(jpeg), Buffer())
             }
 
-        assertTrue(failure is SanitizationException.FormatNotYetSupported, failure.toString())
-        assertEquals(FileFormat.JPEG, (failure as SanitizationException.FormatNotYetSupported).format)
+        assertTrue(failure is SanitizationException.MalformedFile, failure.toString())
     }
 
     @Test

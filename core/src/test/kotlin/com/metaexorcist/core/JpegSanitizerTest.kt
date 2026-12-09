@@ -1,12 +1,14 @@
 package com.metaexorcist.core
 
 import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertNotNull
 
 /**
  * Tests for the JPEG half: [JpegSegments], [ExifTiff] and [JpegSanitizer].
@@ -68,21 +70,27 @@ class JpegSanitizerTest {
             tail()
         }.bytes()
 
-    /** A big- or little-endian TIFF with [ifd0Tags], an optional GPS directory and an optional IFD1. */
+    /**
+     * A big- or little-endian TIFF with [ifd0Tags], an optional GPS directory and an optional IFD1.
+     *
+     * [shorts] are SHORT-typed tags with their value inline, which is how the orientation travels:
+     * an ASCII value would not be the same tag at all.
+     */
     private fun tiffWith(
         ifd0Tags: List<Pair<Int, ByteArray>>,
         gps: ByteArray? = null,
         ifd1: ByteArray? = null,
         big: Boolean = true,
+        shorts: List<Pair<Int, Int>> = emptyList(),
     ): ByteArray {
         val ifd0At = 8
         val pointerCount = if (gps != null) 1 else 0
-        val directorySize = 2 + (ifd0Tags.size + pointerCount) * 12 + 4
+        val directorySize = 2 + (ifd0Tags.size + shorts.size + pointerCount) * 12 + 4
         val valuesAt = ifd0At + directorySize
 
         // Values longer than four bytes live after the directory; the entry carries their offset.
         val values = Biff(big)
-        val entries =
+        val asciiEntries =
             ifd0Tags.map { (tag, value) ->
                 if (value.size > 4) {
                     val at = valuesAt + values.size
@@ -92,6 +100,15 @@ class JpegSanitizerTest {
                     entry(big, tag, ASCII) { value.copyOf(4).forEach { raw(byteArrayOf(it)) } }
                 }
             }
+        // A SHORT lives in the first two bytes of the four-byte field, in the block's order.
+        val shortEntries =
+            shorts.map { (tag, value) ->
+                entry(big, tag, SHORT) {
+                    u16(value)
+                    u16(0)
+                }
+            }
+        val entries = asciiEntries + shortEntries
         val gpsAt = valuesAt + values.size
         val gpsEntry = gps?.let { entry(big, GPS_TAG, LONG) { u32(gpsAt) } }
         val ifd1At = if (ifd1 != null) gpsAt + (gps?.size ?: 0) else 0
@@ -101,7 +118,7 @@ class JpegSanitizerTest {
                 raw(if (big) "MM".toByteArray() else "II".toByteArray())
                 u16(TIFF_MAGIC)
                 u32(ifd0At)
-                u16(ifd0Tags.size + pointerCount)
+                u16(ifd0Tags.size + shorts.size + pointerCount)
                 entries.forEach { raw(it) }
                 gpsEntry?.let { raw(it) }
                 u32(ifd1At)
@@ -245,10 +262,166 @@ class JpegSanitizerTest {
         assertEquals(listOf(0x0201, 0x0202), exif.ifd1!!.entries.map { it.tag })
     }
 
+    // ── J3 · el saneador ──────────────────────────────────────────────────────────────────────────
+
+    /**
+     * The door is what an app calls, so the door is what the first test calls.
+     *
+     * RED: this fails today with `FormatNotYetSupported`, because the JPEG half of the engine is
+     * recognised and nothing more. A green run here would mean the tool sanitizes photographs, and
+     * it does not yet.
+     */
+    @Test
+    fun `J3 the facade sanitizes a JPEG instead of refusing it`() {
+        val out = Buffer()
+        val input = SyntheticFixtures.bytes("gps-ifd0.jpg")
+
+        val handled = Sanitizer.sanitize(Buffer().write(input), out)
+
+        assertEquals(FileFormat.JPEG, handled)
+    }
+
+    @Test
+    fun `J3 the sanitized photo carries nothing but the orientation`() {
+        val clean = sanitized("gps-ifd0.jpg")
+
+        val exif = exifBlockOf(clean)
+        assertNotNull(exif, "the orientation comes back in its own Exif block")
+        assertEquals(
+            listOf(ORIENTATION_TAG),
+            exif.ifd0.entries.map { it.tag },
+            "the Exif that comes back holds the orientation and nothing else",
+        )
+        assertFalse(
+            exif.ifd0.entries.any { it.tag == GPS_TAG },
+            "the GPS pointer must be gone",
+        )
+        assertFalse(exif.hasNextIfd, "IFD1, the thumbnail with its own GPS, must be gone")
+    }
+
+    @Test
+    fun `J3 the orientation survives the removal`() {
+        assertEquals(6, orientationOf(sanitized("gps-ifd0.jpg")), "gps-ifd0.jpg is rotated 90 degrees")
+        assertEquals(6, orientationOf(sanitized("gps-ifd1-thumbnail.jpg")))
+    }
+
+    @Test
+    fun `J3 the camera does not survive the removal`() {
+        val clean = sanitized("gps-ifd0.jpg")
+
+        assertFalse(clean.contains("MetaExorcist"), "the camera's name must be gone")
+        assertFalse(clean.contains("FixtureCam"), "the camera's model must be gone")
+    }
+
+    @Test
+    fun `J3 the picture behind the scan is the same bytes`() {
+        val original = SyntheticFixtures.bytes("gps-ifd0.jpg")
+        val clean = sanitized("gps-ifd0.jpg")
+
+        val originalScan = JpegSegments.walk(original).first { it.marker == JpegSegments.SOS }
+        val cleanScan = JpegSegments.walk(clean).first { it.marker == JpegSegments.SOS }
+
+        assertArrayEquals(
+            original.copyOfRange(originalScan.offset, original.size),
+            clean.copyOfRange(cleanScan.offset, clean.size),
+            "the entropy-coded picture must not be touched",
+        )
+    }
+
+    @Test
+    fun `J3 an XMP packet goes`() {
+        val xmp = "http://ns.adobe.com/xap/1.0/".toByteArray() + byteArrayOf(0) + "junk".toByteArray()
+        val jpeg = jpegOf(segment(0xE1, xmp))
+
+        val clean = sanitized(jpeg)
+
+        assertFalse(clean.contains("xap"), "the XMP packet must be gone")
+        assertFalse(clean.contains("junk"))
+    }
+
+    @Test
+    fun `J3 a JPEG without metadata comes out byte for byte`() {
+        val jpeg = jpegOf(segment(0xE0, ByteArray(16)))
+
+        assertArrayEquals(jpeg, sanitized(jpeg), "nothing to remove means nothing changes")
+    }
+
+    @Test
+    fun `J3 several APP1 segments, the Exif goes and the rest stays`() {
+        val jpeg =
+            jpegOf(
+                segment(0xE1, exifOf(tiffWith(listOf(0x010F to make), gps = gpsIfd()))),
+                segment(0xE1, "another vendor's block".toByteArray()),
+            )
+
+        val clean = sanitized(jpeg)
+
+        assertFalse(clean.contains("MetaExorcist"), "the Exif block goes")
+        assertTrue(clean.contains("another vendor"), "an APP1 that is neither Exif nor XMP stays")
+    }
+
+    @Test
+    fun `J3 a little-endian Exif keeps its orientation`() {
+        val exif = tiffWith(listOf(0x010F to make), big = false, shorts = listOf(ORIENTATION_TAG to 6))
+        val jpeg = jpegOf(segment(0xE1, exifOf(exif)))
+
+        assertEquals(6, orientationOf(sanitized(jpeg)))
+    }
+
+    @Test
+    fun `J3 a file that is not a JPEG is refused`() {
+        val failure =
+            assertThrows(SanitizationException.MalformedFile::class.java) {
+                JpegSanitizer.sanitize(Buffer().write(byteArrayOf(0x01, 0x02, 0x03, 0x04)), Buffer())
+            }
+
+        assertTrue(failure.message.orEmpty().isNotBlank(), "the failure must say what was wrong")
+    }
+
+    @Test
+    fun `J3 a JPEG with no scan is refused`() {
+        assertThrows(SanitizationException.MalformedFile::class.java) {
+            JpegSanitizer.sanitize(Buffer().write(byteArrayOf(0xFF.toByte(), 0xD8.toByte())), Buffer())
+        }
+    }
+
+    /** The sanitized bytes of a fixture, through the same door an app calls. */
+    private fun sanitized(name: String): ByteArray = sanitized(SyntheticFixtures.bytes(name))
+
+    /** The sanitized bytes of a JPEG, through the same door an app calls. */
+    private fun sanitized(jpeg: ByteArray): ByteArray {
+        val out = Buffer()
+        Sanitizer.sanitize(Buffer().write(jpeg), out)
+        return out.readByteArray()
+    }
+
+    /** The Exif block of a JPEG, or `null` when it carries none. */
+    private fun exifBlockOf(jpeg: ByteArray): ExifTiff? {
+        val segment = JpegSegments.walk(jpeg).firstOrNull { it.marker == JpegSegments.APP1 } ?: return null
+        return ExifTiff.read(jpeg.copyOfRange(segment.payloadStart, segment.payloadEnd))
+    }
+
+    /** The orientation a JPEG declares, or `null` when it declares none. */
+    private fun orientationOf(jpeg: ByteArray): Int? {
+        val exif = exifBlockOf(jpeg)
+        val entry = exif?.ifd0?.entries?.firstOrNull { it.tag == ORIENTATION_TAG }
+        return entry?.let { exif.valueOf(it) }
+    }
+
+    /** A JPEG made of the given header segments and a scan. */
+    private fun jpegOf(vararg segments: ByteArray): ByteArray =
+        Buffer()
+            .write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+            .apply { segments.forEach { write(it) } }
+            .write(segment(0xDA, ByteArray(12)))
+            .readByteArray()
+
     private companion object {
         const val TIFF_MAGIC = 42
         const val GPS_TAG = 0x8825
+        const val ORIENTATION_TAG = 0x0112
         const val ASCII = 2
+        const val SHORT = 3
         const val LONG = 4
         const val RATIONAL = 5
     }

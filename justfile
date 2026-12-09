@@ -402,28 +402,52 @@ qa-oracle-fields: qa-files
       echo "  Sin eso la puerta puede filtrar residuo o bloquear ruido sin avisar."; exit 1; \
     fi
 
-# The image half of the product: a gap meter, not a gate
+# The image half of the product: a gate
 #
-# No image engine exists yet, so there is nothing to prove about a sanitized JPEG. What this CAN
-# prove is that the fixtures still carry what verification V1 will need, which is the thing that
-# silently rots: a fixture regenerated without its IFD1 thumbnail would make V1 untestable and
-# nothing else would notice. Reports; never fails the pipeline.
+# The engine sanitizes JPEG now, so this layer can finally answer the question it was built for:
+# does the picture that comes out still carry the location?
+#
+# `exiftool` is the oracle and `grep -c "GPS"` is not: the GPS IFD holds numeric rationals and
+# never the word, so a grep would have passed on the untouched original too. Measured 2026-10-16.
+#
+# Three things are checked on every fixture: the GPS is gone, the orientation survived, and the file
+# still decodes. The last one is the one a byte-compare cannot give: a photo that no decoder can
+# read is not a sanitized photo, it is a broken one.
 [group('qa')]
-[doc('Gap meter for the JPEG half: asserts the V1 fixtures still carry their GPS, and reports the missing engine.')]
+[doc('Gate for the JPEG half: sanitizes every JPEG fixture and fails if the GPS survives.')]
 qa-image: fixtures-check
     @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
+    PROBE=core/src/test/kotlin/com/metaexorcist/core/QaImageProbe.kt; \
+    trap 'rm -f "$PROBE"' EXIT; \
+    cp tools/qa-image-probe.kt "$PROBE"; \
+    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' 2>&1); \
+    if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
+    if [ -z "$(ls "$QA_DIR"/clean-*.jpg 2>/dev/null)" ]; then \
+      echo "✗ el probe no produjo imágenes en $QA_DIR — el veredicto sería vacío, no limpio"; \
+      echo "$out" | tail -12; exit 1; \
+    fi; \
     fail=0; \
-    for jpg in "$FIXTURES"/gps-*.jpg; do \
-      [ -e "$jpg" ] || continue; \
-      gps=$("$EXIFTOOL" -s -G1 -GPS:all "$jpg" 2>/dev/null | wc -l); \
-      printf '  ── %s\n' "$(basename $jpg)"; \
-      if [ "$gps" -gt 0 ]; then printf '     ✓ %s campos GPS presentes para V1\n' "$gps"; \
-      else printf '     ✗ sin GPS — la verificación V1 no tiene contra qué probarse\n'; fail=1; fi; \
+    for orig in "$QA_DIR"/orig-*.jpg; do \
+      [ -e "$orig" ] || continue; \
+      name=$(basename "$orig" | sed 's/^orig-//'); \
+      clean="$QA_DIR/clean-$name"; \
+      printf '  ── %s\n' "$name"; \
+      before=$("$EXIFTOOL" -s -G1 -GPS:all "$orig" 2>/dev/null | wc -l); \
+      after=$("$EXIFTOOL" -s -G1 -GPS:all "$clean" 2>/dev/null | wc -l); \
+      if [ "$before" -eq 0 ]; then printf '     ✗ el original no lleva GPS — el fixture no prueba nada\n'; fail=1; fi; \
+      if [ "$after" -ne 0 ]; then printf '     ✗ %s campos GPS sobreviven en la salida\n' "$after"; fail=1; \
+      else printf '     ✓ %s campos GPS antes, 0 después\n' "$before"; fi; \
+      orientation_before=$("$EXIFTOOL" -s -Orientation "$orig" 2>/dev/null | head -1); \
+      orientation_after=$("$EXIFTOOL" -s -Orientation "$clean" 2>/dev/null | head -1); \
+      if [ "$orientation_before" != "$orientation_after" ]; then \
+        printf '     ✗ la orientación no se conserva: «%s» → «%s»\n' "$orientation_before" "$orientation_after"; fail=1; \
+      else printf '     ✓ la orientación se conserva: %s\n' "$orientation_after"; fi; \
+      if ! ffmpeg -v error -i "$clean" -f null - >/dev/null 2>&1; then \
+        printf '     ✗ la salida no decodifica\n'; fail=1; \
+      else printf '     ✓ la salida decodifica\n'; fi; \
     done; \
-    echo ""; \
-    echo "  · motor de imágenes: NO EXISTE. No hay nada que anonimizar todavía."; \
-    echo "  · V1 (fuga de IFD1) además necesita ExifInterface → bloqueado por ISO-0.2."; \
-    if [ $fail -ne 0 ]; then echo "  · regenera fixtures: 'just fixtures'"; exit 1; fi
+    if [ $fail -ne 0 ]; then echo "  · el motor de imágenes dejó pasar metadatos"; exit 1; fi; \
+    echo "  ✓ las fotos salen sin GPS, con la orientación puesta y decodificando"
 
 # Lint. Reports honestly why it cannot run here instead of pretending it passed
 #
@@ -466,9 +490,13 @@ qa: qa-fast qa-tools qa-oracle build
     @echo ""
     @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
 
-# Everything, including the SEI gap meters (informative, not a gate)
+# Everything, including the SEI gap meter (informative, not a gate)
+#
+# `qa-image` used to be a meter too, and it is a gate now: the engine sanitizes JPEG, so the layer
+# can finally answer the question it was built for — does the photo that comes out still carry the
+# location.
 [group('pipeline')]
-[doc('`qa` plus `qa-sei` and `qa-image`, which report rather than fail.')]
+[doc('`qa` plus the `qa-sei` gap meter and the `qa-image` gate.')]
 qa-all: qa
     @echo ""
     @just qa-sei
