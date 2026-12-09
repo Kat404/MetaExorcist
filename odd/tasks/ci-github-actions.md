@@ -1,0 +1,141 @@
+# F0 — Gate verde y reproducible: fugas del gate y GitHub Actions
+
+Objetivo: que "verificado" deje de ser una afirmación del owner y pase a ser un hecho reproducible
+fuera de su máquina. Rama: `feat/ci-github-actions`. Estrategia de entrega: commits por unidad
+revisable (work-unit commits), sin push ni PR — eso es decisión del owner. Test runner: `just test`
+(Gradle, JUnit 5) sobre `:core` y `:data-iso`; el gate completo es `just qa`; el gate dentro de la
+imagen es `just ci-gate`; desde un clon simulado es `just ci-fresh`.
+
+Las dos issues que mandan aquí son la especificación: [F0-03 #7](https://github.com/Kat404/MetaExorcist/issues/7)
+y [F0-02 #6](https://github.com/Kat404/MetaExorcist/issues/6). Este documento no las sustituye: las
+cita y guarda la evidencia observada.
+
+## Specs
+
+### S1 — La imagen de CI incluye `:core`
+
+> 1. Añadir `COPY --chown=builder:builder core/ /repo/core/` a `Containerfile.ci` (y cualquier otro
+> módulo nuevo).
+
+Criterio de aceptación:
+
+> - [ ] `just ci-fresh` (montaje de solo lectura, sin bind-mount del host) termina verde **y**
+>   ejecuta `:core:test`.
+
+### S2 — `check` cubre los dos módulos
+
+> 2. Hacer que `check` ejecute `:core:check :data-iso:check`.
+
+Criterio de aceptación:
+
+> - [ ] `just check` ejecuta `:core:check` y `:data-iso:check` (verificable en el log).
+
+### S3 — detekt en `:core`, con la misma configuración
+
+> 3. Aplicar detekt en `:core` con la misma configuración (`detekt.yml`) que `:data-iso`.
+
+Criterio de aceptación:
+
+> - [ ] `:core:check` ejecuta detekt con la misma config que `:data-iso`.
+
+### S4 — Todo Gradle pasa por `tools/gw`
+
+> 4. Cambiar `tools/acceptance.py` para invocar `bash tools/gw` en vez de `./gradlew`.
+
+Criterio de aceptación:
+
+> - [ ] `grep -rn '\./gradlew' tools/` no devuelve nada salvo `tools/gw`.
+
+### S5 — Humo: la imagen tiene que servirse sola
+
+> 5. Añadir un test de humo al gate: fallar si `core/src/main` no está dentro de la imagen.
+
+### S6 — El workflow existe y el gate completo termina verde en `main`
+
+> 1. Crear `.github/workflows/ci.yml` con triggers `push` (main) y `pull_request`.
+> 2. Fijar `runs-on: ubuntu-24.04` (o `ubuntu-26.04`), no `ubuntu-latest`.
+> 5. `permissions: contents: read` (y `packages: read` si la imagen es privada). Nada más.
+
+Criterios de aceptación:
+
+> - [ ] Un push a `main` dispara el workflow y el gate completo termina verde.
+> - [ ] Un PR desde un fork también lo dispara (sin secretos requeridos).
+> - [ ] El job usa una etiqueta de Ubuntu fijada, no `ubuntu-latest`.
+
+### S7 — El log demuestra que el gate corrió de verdad
+
+> - [ ] El log muestra `doctor`, `test-fresh`, `qa-playback`, `qa-oracle`, `qa-acceptance` y
+>   `coverage` ejecutándose de verdad (no "UP-TO-DATE").
+
+### S8 — La caché de Gradle sobrevive entre runs
+
+> 3. Publicar la imagen de CI en GHCR con un workflow aparte (o construirla en el job) y **cachear**
+>    `~/.gradle` con `actions/cache`.
+
+Criterio de aceptación:
+
+> - [ ] La caché de Gradle se restaura en el segundo run y el tiempo baja de forma medible.
+
+### S9 — Un fallo real pone el job en rojo
+
+> - [ ] Un fallo provocado a propósito (por ejemplo un test en rojo) pone el job en rojo.
+
+### S10 — El gate corre en el contenedor, no en el host del runner
+
+> 4. Ejecutar `just ci-fresh` (clon simulado, montaje de solo lectura) en vez de `just ci`: así los
+>    fixtures se generan dentro del contenedor y nunca se sobrescriben los del host.
+
+## Tasks
+
+| ID   | Qué                                                                 | Specs  | Ruta   | Estado |
+| ---- | ------------------------------------------------------------------ | ------ | ------ | ------ |
+| T1   | Fugas del gate: imagen, `check`, detekt en `:core`, `tools/gw`     | S1-S5  | inline | En curso |
+| T2   | Los 53 hallazgos de detekt que `:core` arrastra                    | S3     | inline | En curso |
+| T3   | Workflow de GitHub Actions sobre la imagen ya corregida           | S6-S10 | inline | Pendiente |
+| T4   | Evidencia: commits por unidad y registro en `odd/tasks/`           | todas  | inline | Pendiente |
+
+**Declaración de ruta**: todo inline. No hay razón de Writer: son dos unidades de comportamiento
+con superficies de edición disjuntas y chacune por debajo de ~100 líneas escritas. El
+`Verification trigger` sí dispara: ambas unidades tocan el item 5 (entorno de entrega), así que
+hacen falta verificación independiente del diff y `just qa` completo.
+
+## Log
+
+- **L1 — 2026-12-08, petición del owner**: "Verifica dentro de GitHub todas las issues que están
+  subidas para empezar a trabajar en ellas. Creo recordar que son 5 issues 'madre' con sus issues
+  'hijas', empezaremos desde lo fundamental hasta lo más avanzado según cada etapa y sus
+  requisitos. El repositorio ya es público así que ya tenemos la ventajas de los minutos gratis
+  dentro de GitHub Actions, el cual también descrito dentro de las issues. Cuando ya tengas el
+  estado de las issues, sus requisitos y metas hazme question tool para proceder."
+- **L2 — 2026-12-08, decisión del owner** (vía question tool): empezar por **F0-03 → F0-02**. La
+  decisión sobre SEI (`#14`, F1-03) queda **aplazada al final de F1**.
+- **L3 — 2026-12-08, hallazgo no previsto por el issue**: la imagen de CI **no construía**. Los pins
+  `ffmpeg=2:9.0.2-2` y `perl-image-exiftool=13.55-1` ya no existen en los repos de Arch, que van
+  ahora por `ffmpeg 2:9.1` y `perl-image-exiftool 13.65`. El host ya estaba en esas versiones, así
+  que el desfase estaba en el pin, no en el host. RED observado: `error: target not found:
+  ffmpeg=2:9.0.2-2`. Los pins se suben **por familia** (`2:9.1`, `13.65`), sin pkgrel, porque Arch
+  reconstruye paquetes sin cambiar la versión upstream y un pin con pkgrel se rompe con cada
+  reconstrucción aunque los bytes del binario no cambien.
+- **L4 — 2026-12-08, hallazgo no previsto por el issue**: `:core` arrastra **53 hallazgos** de
+  detekt que `:data-iso` no tenía, porque `:core` nunca estuvo bajo el linter. Aplicar detekt
+  (S3) sin resolverlos ponía el gate entero en rojo. El `detekt.yml` del repo prohíbe taparlos
+  ("un baseline que esconde hallazgos sin razón escrita es peor que no tener lint"), así que se
+  resuelven: 38 `MagicNumber` con constantes con nombre, 1 `UseRequire` con `require`, 4 helpers
+  privados muertos borrados, y 3 reglas con exclusión **por fichero y con motivo escrito**
+  (`ReturnCount`, `LoopWithTooManyJumpStatements`, `TooGenericExceptionCaught`).
+- **L5 — 2026-12-08, GREEN observado**: la imagen construye con `core/`, `detekt.yml` y
+  `.editorconfig` dentro; `just check` corre `:core:check` y `:data-iso:check` con detekt en los dos
+  módulos; `just test-fresh` da 153 tests y 0 fallos tras el refactor del lector TIFF.
+- **L6 — 2026-12-08, rojo heredado que el cambio de toolchain destapó**: `just ci-fresh` se paró en
+  `qa-oracle-fields` con `orig-moov-metadata.mp4 campos sin clasificar: Warning`. El campo es el
+  aviso de exiftool *"Meta fullbox found when a simple box was expected"*, que aparece porque ese
+  fixture lleva el `meta` en estilo ISO — la rareza que documenta `AGENTS.md` y que es el objeto de
+  `#17` (F1-06). Exiftool 13.65 empezó a emitir ese aviso y el 13.55 no lo hacía; el host ya estaba
+  en 13.65, así que el rojo estaba latente desde la actualización del toolchain del host y sólo se
+  veía al regenerar los fixtures. Clasificado en `EXPECTED` (es aviso de exiftool, no
+  metadato del fichero, y el saneador borra la caja `meta` entera, así que el fichero limpio no lo
+  lleva) con el motivo escrito en la receta. No se tapa: se clasifica, que es lo que la guarda de
+  deriva pide.
+- **L7 — 2026-12-08, otro hueco de la misma familia**: `tools/ci-fresh.sh` borraba `build/` y
+  `data-iso/build` pero no `core/build`, igual que `just clean` antes del cambio. Un `core/build`
+  viejo se colaba en el clon simulado. Corregido en los dos.
