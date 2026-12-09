@@ -153,11 +153,33 @@ object IsoBmffMoovSanitizer {
      */
     fun sanitize(moov: IsoBmffBox): IsoBmffBox {
         require(moov.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be sanitized, got '${moov.type}'" }
-        return rebuild(moov, payloadOf(sanitizeChildren(moov.payload)))
+        // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
+        // reader would give them.
+        return rebuild(moov, payloadOf(sanitizeChildren(moov.payload, depth = 2)))
     }
 
-    /** Rebuilds the direct children of one container payload, recursing into anything that nests. */
-    private fun sanitizeChildren(payload: ByteArray): List<IsoBmffBox> {
+    /**
+     * Rebuilds the direct children of one container payload, recursing into anything that nests.
+     *
+     * [depth] is the depth of the boxes in [payload]. The cap is [IsoBmffTreeReader.DEFAULT_MAX_DEPTH],
+     * the same one the tree reader uses, and the two refuse the same depths: a limit that only one
+     * of the two applies is a limit that does not exist, because then one pass says the file is fine
+     * and the other says it is broken.
+     *
+     * Without a cap, a file nested ten thousand levels deep took the JVM stack with it, and what
+     * escaped was a `StackOverflowError` — an `Error`, not an exception — which the facade caught as
+     * `Throwable` and reported as a *read* failure.
+     */
+    private fun sanitizeChildren(payload: ByteArray, depth: Int): List<IsoBmffBox> {
+        // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
+        // container that sits exactly at the limit with no children is a file the reader accepts too.
+        if (payload.isEmpty()) return emptyList()
+        if (depth > IsoBmffTreeReader.DEFAULT_MAX_DEPTH) {
+            throw IsoBmffParseException(
+                "Boxes inside '$TYPE_MOOV' nest deeper than the " +
+                    "${IsoBmffTreeReader.DEFAULT_MAX_DEPTH} level limit",
+            )
+        }
         val kept = mutableListOf<IsoBmffBox>()
         for (child in IsoBmffBoxSequence.readAll(Buffer().write(payload), boundedBy = payload.size.toLong())) {
             if (child.size == SIZE_TO_END) {
@@ -171,7 +193,7 @@ object IsoBmffMoovSanitizer {
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
                 child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
-                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload))))
+                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload, depth + 1))))
                 else -> kept.add(child)
             }
         }

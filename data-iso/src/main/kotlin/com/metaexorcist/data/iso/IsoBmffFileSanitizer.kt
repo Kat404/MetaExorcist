@@ -2,7 +2,6 @@ package com.metaexorcist.data.iso
 
 import okio.BufferedSink
 import okio.BufferedSource
-import java.io.EOFException
 
 /**
  * Rewrites a whole MP4 so that every byte outside its `moov` lands on exactly the offset it started
@@ -50,14 +49,25 @@ object IsoBmffFileSanitizer {
     /** The one box rewritten; every other box is copied through. */
     private const val TYPE_MOOV = "moov"
 
-    /** Where the four type bytes sit inside a header. */
-    private const val TYPE_FIELD_OFFSET = 4
-
     /** The window every verbatim copy runs through. */
     private const val COPY_CHUNK_BYTES = 64 * 1024
 
     /** Bytes an 8-byte `largesize` occupies after the fixed header. */
     private const val LARGESIZE_BYTES = 8
+
+    /** Bytes a `uuid` box spends on its extended type, after the fixed header. */
+    private const val EXTENDED_TYPE_BYTES = 16
+
+    /**
+     * The most a box header can be: the fixed part, plus a `largesize`, plus a `uuid` extended type.
+     *
+     * The header is asked for **in one request**. Asking twice —once for the fixed part and once
+     * for the wide one— over-reads the source, and a file whose last box is a `largesize` box then
+     * fails with a truncation that is not there. A large `mdat` at the end of a file is exactly
+     * that shape.
+     */
+    private const val MAX_HEADER_BYTES =
+        IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES + EXTENDED_TYPE_BYTES
 
     /** A byte count that means "until the source is spent", matching the tree reader's own convention. */
     private const val UNBOUNDED = Long.MAX_VALUE
@@ -78,14 +88,30 @@ object IsoBmffFileSanitizer {
         while (!source.exhausted()) {
             val box = peekShape(source)
             when {
+                // A `moov` is rewritten, never copied. Copying it verbatim would leave the metadata
+                // exactly where it was and still report the file as sanitized, which is the one
+                // outcome this whole class exists to prevent.
+                //
+                // The `size == 0` form of a top-level `moov` means "runs to the end of the file",
+                // and that length cannot be preserved when sanitizing shrinks it: the padder exists
+                // to put the missing bytes back so the bytes after the `moov` do not move, and a
+                // `moov` that *is* the file has no bytes after it. Refusing the file says what is
+                // wrong with it; handing back a file that looks clean and is not says nothing.
+                box.type == TYPE_MOOV && box.declaredSize == IsoBmffHeader.SIZE_TO_END ->
+                    throw IsoBmffParseException(
+                        "The '$TYPE_MOOV' at the top level declares size 0, which means it runs to the " +
+                            "end of the file; that length cannot be kept when sanitizing shrinks it, so " +
+                            "the file is refused",
+                    )
+
+                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
+
                 // A `size == 0` box at the top level runs to the end of the file, so it consumes the
                 // rest of the stream and there is nothing left to walk.
                 box.declaredSize == IsoBmffHeader.SIZE_TO_END -> {
                     copyPayload(source, sink, UNBOUNDED)
                     return
                 }
-
-                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
 
                 else -> copyPayload(source, sink, box.declaredSize)
             }
@@ -100,28 +126,21 @@ object IsoBmffFileSanitizer {
     private fun sanitizedMoov(moov: IsoBmffBox): IsoBmffBox =
         IsoBmffMoovPadder.pad(moov, IsoBmffMoovSanitizer.sanitize(moov))
 
-    /** What the next top-level box says about itself, read without consuming anything. */
+    /**
+     * What the next top-level box says about itself, read without consuming anything.
+     *
+     * The header goes through [IsoBmffHeader], the same reader every other path uses, and that is
+     * not tidiness: this path used to parse the size and the type on its own, and it read neither
+     * the `largesize` form nor the `uuid` form correctly. Worse, it never checked that the box could
+     * contain the header that declares it, so a box claiming to be four bytes long was copied as
+     * four bytes and **everything after it slid backwards**: the output came out shorter than the
+     * input, with no error at all.
+     */
     private fun peekShape(source: BufferedSource): Shape {
         val peek = source.peek()
-        return try {
-            peek.request(IsoBmffBox.HEADER_SIZE.toLong())
-            val head = peek.readByteArray(IsoBmffBox.HEADER_SIZE.toLong())
-            val type = head.copyOfRange(TYPE_FIELD_OFFSET, IsoBmffBox.HEADER_SIZE).toString(Charsets.ISO_8859_1)
-            val declared = head.copyOfRange(0, TYPE_FIELD_OFFSET).toBigEndianLong()
-            if (declared != IsoBmffHeader.LARGESIZE_MARKER) {
-                Shape(declared, type)
-            } else {
-                // `size == 1` defers the real length to a 64-bit `largesize` eight bytes further on.
-                peek.request((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
-                val wide = peek.readByteArray((IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES).toLong())
-                val largesize = wide.copyOfRange(IsoBmffBox.HEADER_SIZE, IsoBmffBox.HEADER_SIZE + LARGESIZE_BYTES)
-                Shape(largesize.toBigEndianLong(), type)
-            }
-        } catch (_: EOFException) {
-            throw IsoBmffParseException(
-                "Truncated box: fewer than ${IsoBmffBox.HEADER_SIZE} bytes are left to hold a header",
-            )
-        }
+        peek.request(MAX_HEADER_BYTES.toLong())
+        val header = IsoBmffHeader.read(peek)
+        return Shape(header.declaredSize, header.type)
     }
 
     /**
