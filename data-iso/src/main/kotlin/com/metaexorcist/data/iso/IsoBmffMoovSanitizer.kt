@@ -162,12 +162,18 @@ object IsoBmffMoovSanitizer {
      * Rebuilds the direct children of one container payload, recursing into anything that nests.
      *
      * [depth] is the depth of the boxes in [payload]. The cap is [IsoBmffTreeReader.DEFAULT_MAX_DEPTH],
-     * the same one the tree reader uses: two passes over the same file must not disagree about how
-     * deep a file may be. Without it, a file nested ten thousand levels deep took the JVM stack with
-     * it, and what escaped was a `StackOverflowError` — an `Error`, not an exception — which the
-     * facade caught as `Throwable` and reported as a *read* failure.
+     * the same one the tree reader uses, and the two refuse the same depths: a limit that only one
+     * of the two applies is a limit that does not exist, because then one pass says the file is fine
+     * and the other says it is broken.
+     *
+     * Without a cap, a file nested ten thousand levels deep took the JVM stack with it, and what
+     * escaped was a `StackOverflowError` — an `Error`, not an exception — which the facade caught as
+     * `Throwable` and reported as a *read* failure.
      */
     private fun sanitizeChildren(payload: ByteArray, depth: Int): List<IsoBmffBox> {
+        // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
+        // container that sits exactly at the limit with no children is a file the reader accepts too.
+        if (payload.isEmpty()) return emptyList()
         if (depth > IsoBmffTreeReader.DEFAULT_MAX_DEPTH) {
             throw IsoBmffParseException(
                 "Boxes inside '$TYPE_MOOV' nest deeper than the " +

@@ -44,9 +44,15 @@ internal data class IsoBmffHeader(
      * True when the box declares `size == 0`, the ISO/IEC 14496-12 form that means "runs to the end
      * of the enclosing scope". The scope is *not* the stream at every level: inside a container it
      * is that container, so the payload length can only be resolved by whoever knows the boundary.
+     *
+     * The **32-bit** field is what carries that form. A `largesize` of zero is not the same thing:
+     * `size == 1` defers the length to the 64-bit field, and a `largesize` below the header it
+     * follows is a malformed box, not a box that runs to the end. Reading it as "to the end" made a
+     * file that declared `size == 1` and `largesize == 0` get copied **verbatim, metadata and all**,
+     * and the tool reported it as sanitized.
      */
     val extendsToEnd: Boolean
-        get() = declaredSize == SIZE_TO_END
+        get() = size == SIZE_TO_END
 
     /**
      * Payload bytes for a box with a concrete [declaredSize]. Meaningless when [extendsToEnd], which

@@ -88,14 +88,30 @@ object IsoBmffFileSanitizer {
         while (!source.exhausted()) {
             val box = peekShape(source)
             when {
+                // A `moov` is rewritten, never copied. Copying it verbatim would leave the metadata
+                // exactly where it was and still report the file as sanitized, which is the one
+                // outcome this whole class exists to prevent.
+                //
+                // The `size == 0` form of a top-level `moov` means "runs to the end of the file",
+                // and that length cannot be preserved when sanitizing shrinks it: the padder exists
+                // to put the missing bytes back so the bytes after the `moov` do not move, and a
+                // `moov` that *is* the file has no bytes after it. Refusing the file says what is
+                // wrong with it; handing back a file that looks clean and is not says nothing.
+                box.type == TYPE_MOOV && box.declaredSize == IsoBmffHeader.SIZE_TO_END ->
+                    throw IsoBmffParseException(
+                        "The '$TYPE_MOOV' at the top level declares size 0, which means it runs to the " +
+                            "end of the file; that length cannot be kept when sanitizing shrinks it, so " +
+                            "the file is refused",
+                    )
+
+                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
+
                 // A `size == 0` box at the top level runs to the end of the file, so it consumes the
                 // rest of the stream and there is nothing left to walk.
                 box.declaredSize == IsoBmffHeader.SIZE_TO_END -> {
                     copyPayload(source, sink, UNBOUNDED)
                     return
                 }
-
-                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
 
                 else -> copyPayload(source, sink, box.declaredSize)
             }

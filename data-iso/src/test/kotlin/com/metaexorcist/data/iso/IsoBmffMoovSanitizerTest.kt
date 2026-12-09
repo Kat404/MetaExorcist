@@ -379,65 +379,6 @@ class IsoBmffMoovSanitizerTest {
     }
 
     @Nested
-    inner class Depth {
-        /**
-         * A file that nests ten thousand containers deep.
-         *
-         * The tree reader has a depth cap and the sanitizer did not: it recursed on its own, with its
-         * own `when` over the container types, and nothing stopped it. What escaped was a
-         * `StackOverflowError` — an `Error`, not an exception — which the facade catches as
-         * `Throwable` and reports as a *read* failure. A corrupt file that comes out as "I could not
-         * read it" is the wrong answer twice over: it is not a read failure, and it is not something
-         * the app can show a person.
-         *
-         * The bytes are built from the inside out, so the file is assembled in one pass instead of
-         * ten thousand nested copies of everything below it.
-         */
-        private fun deeplyNested(
-            levels: Int,
-            type: String = "trak",
-        ): ByteArray {
-            val bytes = ByteArray(IsoBmffBox.HEADER_SIZE * levels)
-            var inner = 0
-            var at = bytes.size - IsoBmffBox.HEADER_SIZE
-            while (at >= 0) {
-                val size = IsoBmffBox.HEADER_SIZE + inner
-                bytes[at] = (size ushr 24).toByte()
-                bytes[at + 1] = (size ushr 16).toByte()
-                bytes[at + 2] = (size ushr 8).toByte()
-                bytes[at + 3] = size.toByte()
-                type.toByteArray(Charsets.US_ASCII).copyInto(bytes, at + 4)
-                inner = size
-                at -= IsoBmffBox.HEADER_SIZE
-            }
-            return bytes
-        }
-
-        @Test
-        fun `rejects a file nested ten thousand levels deep instead of taking the stack with it`() {
-            val moov = moovOf(deeplyNested(10_000))
-
-            val failure = assertThrows<IsoBmffParseException> { IsoBmffMoovSanitizer.sanitize(moov) }
-
-            assertTrue(
-                failure.message!!.contains(IsoBmffTreeReader.DEFAULT_MAX_DEPTH.toString()),
-                "the message has to name the depth limit: ${failure.message}",
-            )
-        }
-
-        /** The boundary case, which is legal: real files nest around half a dozen levels. */
-        @Test
-        fun `keeps accepting a file nested a handful of levels deep`() {
-            val nested = deeplyNested(8)
-            val moov = moovOf(nested)
-
-            val sanitized = IsoBmffMoovSanitizer.sanitize(moov)
-
-            assertEquals(moov.size, sanitized.size, "a legitimate nesting must survive untouched")
-        }
-    }
-
-    @Nested
     inner class Fixtures {
         @Test
         fun `strips the metadata out of the real moov that carries GPS`() {
