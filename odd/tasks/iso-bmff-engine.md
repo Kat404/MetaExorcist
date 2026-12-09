@@ -1,8 +1,9 @@
 # ISO-BMFF Engine — Fases 0 y 1
 
 > **Feature doc ODD.** Creado antes del primer write de código.
-> Fuente de requisitos: `init.md` (propuesta), `investigation.md` (investigación + registro de decisiones).
-> Última actualización: **2026-10-11**.
+> Fuente de requisitos: `init.md` (propuesta, hoy en `docs/historia/init.md` — superada),
+> `investigation.md` (investigación + registro de decisiones).
+> Última actualización: **2026-10-11**. **Verificado por última vez el 2026-12-09.**
 
 ---
 

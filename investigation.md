@@ -1,9 +1,29 @@
 # MetaExorcist — Informe de Investigación Técnica
 
 > **Estado:** verificado contra fuentes primarias y formateado el 2026-10-10.
-> **Origen:** Deep Research, a partir del brief ODD de `init.md`.
+> **Origen:** Deep Research, a partir del brief ODD de `init.md` —hoy en `docs/historia/init.md`, **superado**: no lo sigas—.
 > 📌 **Convenciones de ingeniería y decisiones del owner: [§ Registro de decisiones](#-registro-de-decisiones-del-owner).** Actualizado 2026-10-10.
 > ⚠️ **9 afirmaciones del informe original resultaron incorrectas, desactualizadas o contradictorias.** Leé la [Revisión Crítica](#revisión-crítica) antes de ejecutar la Fase 1. Dos de ellas invalidan trabajo que el informe daba por hecho.
+>
+> ## Estado a 2026-12
+>
+> Este documento es un **registro de investigación con sus correcciones**, no una descripción del
+> proyecto. Lo que aquí se escriba puede haber sido corregido más abajo, y casi todo lo ha sido: la
+> Revisión Crítica de la primera parte es el ejemplo. Para el estado real del proyecto están
+> [`README.md`](README.md) y [`odd/tasks/`](odd/tasks/).
+>
+> Lo que cambió desde el 2026-10-10 y que este documento no recogía:
+>
+> | Tema | Lo que decía aquí | Lo que es |
+> |---|---|---|
+> | Arquitectura | `:domain` / `:data` / `:ui`, FFmpeg por NDK, `ExifInterface` | Motor ISO-BMFF en Kotlin/JVM puro, `:data-iso` + `:core`, parser de Exif propio (decisión **D3b**) |
+> | Toolchain | AGP 9.4.1, Gradle 9.6-9.8.1, Kotlin 2.4.20 | AGP 8.13.2, **Gradle 9.5.1**, Kotlin 2.4.21 — ver la matriz y `odd/tasks/app-blocker.md` |
+> | `minSdk` | «ÚNICO ABIERTO» | **29**, decidido el 2026-10-14 |
+> | IFD1 (B9) | «NO VERIFICADO» | **CONFIRMADO**: el thumbnail embebido lleva su propio GPS IFD. Ver arriba |
+> | Licencia | Apache-2.0 | **The Unlicense**, con el fichero `UNLICENSE` en la raíz |
+> | Distribución | `metaexorcist.com` | `github.com/Kat404/MetaExorcist`, **público** desde el 2026-12 |
+> | CI | imagen Alpine | imagen **Arch**, y el gate **también** corre en GitHub Actions |
+> | Lint | detekt y ktlint «NO aplicados» | aplicados en los dos módulos, con la misma configuración |
 
 ---
 
@@ -713,7 +733,7 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 | H4 | Branch protection / CODEOWNERS | Ninguna (proyecto unipersonal) | ✅ Cerrado |
 | H5 | changelogs de F-Droid | **Diferidos a v1** (ver A3) | ⏸ Diferido |
 | H6 | UNLICENSE · README · SECURITY.md | Los tres, **The Unlicense** | ✅ Cerrado |
-| `minSdk` | Nivel de API mínimo | Recomendación **26** — nunca respondido | 🔴 **ÚNICO ABIERTO** |
+| `minSdk` | Nivel de API mínimo | **29**, decidido el 2026-10-14 (un solo camino de escritura, cero permisos de runtime) | ✅ Cerrado |
 
 ---
 
@@ -908,9 +928,9 @@ Reemplaza la tabla obsoleta de [H6.b](#h6b--matriz-de-dependencias).
 
 | Componente | Versión verificada | Nota |
 |---|---|---|
-| Android Gradle Plugin | **9.4.1** | Requiere Gradle 9.6.0 mínimo. Sin máximo de JDK publicado (solo min 17 / default 17) |
-| Gradle | **9.6.0** (default de AGP) / **9.8.1** | Soporta JDK **17 → 27** |
-| Kotlin | **2.4.20** | `jvmTarget` admite hasta 26; bytecodes Java 25 desde Kotlin 2.3.0 |
+| Android Gradle Plugin | **8.13.2** | La única que se ha probado **configurando** con el toolchain actual. AGP 9.4.1 exige Gradle ≥ 9.6 y ni siquiera configura: su Kotlin integrado busca `BaseVariant`, que AGP 9 borró. Ver `odd/tasks/app-blocker.md`. |
+| Gradle | **9.5.1** | Bajado desde 9.8.1 por decisión del owner el 2026-10-16, con el gate entero verde verificado. 9.5 es el último Gradle que AGP 8 acepta. |
+| Kotlin | **2.4.21** | Con AGP 8 **no** funciona: `AgpWithBuiltInKotlinAppliedCheck` carga `BaseExtension`, que AGP 8 borró. Medido, no supuesto. |
 | JDK de build | **21 (LTS)** | Dentro de todas las bandas soportadas |
 | `jvmTarget` / Java level | **17** | Techo oficial Android |
 | material3 | **1.5.0-beta01** | Requerido para Expressive estable |
