@@ -1,8 +1,11 @@
-# Configuración de detekt para :data-iso.
+# Configuración de detekt para :core y :data-iso.
 #
 # Solo se aparta del ruleset por defecto lo que se midió como falso positivo. Todo lo demás se deja
 # como está, incluso si hoy findings: un linter configurado para pasar por construcción no vale
 # como linter, y un baseline que esconde hallazgos sin razón escrita es peor que no tener lint.
+#
+# Cuando una regla se aparta para un fichero, la exclusión lleva el fichero y el motivo. Una
+# excepción sin motivo escrito es exactamente el baseline que este fichero no quiere.
 
 build:
   maxIssues: 0
@@ -13,6 +16,43 @@ style:
     # hallazgos que quita eran `it.code <= 0xFF`, `(acc shl 8) or (byte.toLong() and 0xFF)` y
     # `payload[i].toInt() and 0xFF`: el mismo enmascaramiento escrito de tres formas.
     ignoreNumbers: ['-1', '0', '1', '2', '0xFF', '0xFFL', '0xff', '0x7F', '0x7f']
+    # Los identificadores de tipo de TIFF (BYTE=1, ASCII=2, ...) SON la definición del enum: el
+    # número es el nombre del caso en el formato, y un enum sin sus identificadores no describe el
+    # formato. Sin este interruptor, cada entrada del enum de `:core` es un hallazgo, y la
+    # alternativa —extraer quince constantes que sólo se usan una vez— no mejora nada.
+    #
+    # Esto relaja la regla también en `:data-iso`, y allí no oculta nada: `:data-iso` pasaba con
+    # esta configuración MÁS ESTRICTA y con `maxIssues: 0`, así que no había ni un hallazgo que
+    # ocultar. Si algún día `:data-iso` tiene un enum con números dentro, este interruptor lo
+    # perdona, y entonces hay que decidir si el enum lo merece.
+    ignoreEnums: true
+    # `(0xD0..0xD7)` es el rango de marcadores RST de JPEG. Los dos extremos son el rango entero, no
+    # dos números sueltos: lo que importa es la serie que forman.
+    ignoreRanges: true
+  LoopWithTooManyJumpStatements:
+    # El bucle que recorre los segmentos de un JPEG tiene tres `break` de guarda: no-marcador,
+    # relleno de 0xFF que se come el final del fichero, y tamaño que no avanza. Son tres salidas
+    # distintas de un fichero malformado, y dejarlas en un `if/else` anidado escondería cada guarda
+    # dentro de la anterior. El salto no es el problema de este código; la claridad de detectar un
+    # JPEG corrupto, sí.
+    excludes: ['**/ExifTiff.kt']
+  ReturnCount:
+    # El lector de TIFF y el de segmentos JPEG devuelven pronto en cada guarda de entrada malformada:
+    # `if (at + 12 > bytes.size) return null`, y el mismo patrón en la cabecera y en el directorio.
+    # Escribirlo como una sola salida exigiría anidar condiciones y esconder la guarda detrás de
+    # un `else`, que es peor de leer y más fácil de equivocar. La cuenta de retornos no es el
+    # problema de este código; su legibilidad al detectar un fichero corrupto, sí.
+    excludes: ['**/ExifTiff.kt']
+
+exceptions:
+  TooGenericExceptionCaught:
+    # `Sanitizer` traduce CUALQUIER fallo del motor al vocabulario de dominio, y esa es su razón de
+    # ser: el contrato dice que nada escapa. `Throwable` está en la lista de "demasiado genérico"
+    # porque suele ser un error de diseño, y aquí es deliberado: el `catch (Throwable)` de
+    # `sanitizeFile` borra el temporal antes de re-lanzar, y sin él un `OutOfMemoryError` dejaría un
+    # fichero a medias junto al original. El `IndexOutOfBoundsException` también entra en la lista
+    # por defecto, y en `runEngine` significa exactamente lo que dice: un fichero malformado.
+    excludes: ['**/Sanitizer.kt']
 
 complexity:
   # nextBox queda por encima de los umbrales por defecto y eso es una DECISIÓN PENDIENTE, no un

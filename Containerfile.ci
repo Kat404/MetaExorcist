@@ -4,10 +4,15 @@
 # para los fixtures. Se fusionaron porque los fixtures NO se pueden generar igual fuera del toolchain
 # del host, y eso convertía una imagen "ligera" en dos imágenes del mismo tamaño.
 #
-# POR QUÉ ARCH Y NO ALPINE: `ffmpeg 2:9.0.2` y `perl-image-exiftool 13.55` son las versiones actuales
+# POR QUÉ ARCH Y NO ALPINE: `ffmpeg 2:9.1` y `perl-image-exiftool 13.65` son las versiones actuales
 # de los repos de Arch, que son exactamente las del host. Con Alpine (ffmpeg 6.1.1, exiftool 12.80) el
 # generador fallaba: la clave iTunes ©xyz no aparecía y el payload SEI no se localizaba. Debian trae
-# ffmpeg 5.x y Ubuntu 6.x, así que ninguna glibc ligera da 9.0.2.
+# ffmpeg 5.x y Ubuntu 6.x, así que ninguna glibc ligera da 9.1.
+#
+# LAS VERSIONES SE PINNEAN POR FAMILIA, NO CON EL PKGREL. Arch reconstruye paquetes sin cambiar la
+# versión upstream (`ffmpeg 2:9.1-2.1` en el host, `2:9.1-2` en el repo cuando se syndrome), y un
+# pin con pkgrel se rompe con cada reconstrucción aunque los bytes del binario no cambien. El pin
+# va a la versión upstream, que es la que decide los bytes del fixture.
 #
 # POR QUÉ NO ES UNA IMAGEN PEQUEÑA, Y POR QUÉ DA IGUAL: pesa ~1.4 GB, casi todo por lo que ffmpeg
 # arrastra — libLLVM (165 MB) y mesa/gallium (53 MB). Pero la imagen Alpine anterior pesaba lo mismo,
@@ -32,13 +37,13 @@ RUN set -eux; \
     pacman -Syu --noconfirm --needed --disable-download-timeout \
         bash \
         ca-certificates \
-        ffmpeg=2:9.0.2-2 \
+        ffmpeg=2:9.1 \
         git \
         jdk21-openjdk \
         jq \
         just \
         mat2 \
-        perl-image-exiftool=13.55-1 \
+        perl-image-exiftool=13.65 \
         ripgrep \
     ; \
     true
@@ -47,10 +52,10 @@ RUN set -eux; \
 # trajera otro ffmpeg produciría fixtures distintos sin avisar, que es justo el fallo que la imagen
 # anterior no detectaba.
 RUN set -eux; \
-    ffmpeg -version | head -1 | grep -q '9\.0\.2'; \
-    /usr/bin/vendor_perl/exiftool -ver | grep -qx '13\.55'; \
+    ffmpeg -version | head -1 | grep -Eq 'ffmpeg version n?9\.1([^0-9.]|$)'; \
+    /usr/bin/vendor_perl/exiftool -ver | grep -qx '13\.65'; \
     mat2 --check-dependencies | grep -q 'Exiftool:[[:space:]]*yes'; \
-    echo "toolchain verificado: ffmpeg 9.0.2 · exiftool 13.55 · mat2 con backends"
+    echo "toolchain verificado: ffmpeg 9.1 · exiftool 13.65 · mat2 con backends"
 
 # adelgazar. Nada de esto toca un binario: headers estáticos que solo usa quien compila,
 # documentación, páginas de manual y locales. Una imagen de QA que carga con `man ffmpeg` está pagando
@@ -74,24 +79,54 @@ RUN set -eux; \
 # El JDK va explícito para que Gradle no tenga que adivinarlo, y porque aquí la imagen ES JDK 21: es
 # exactamente lo que detekt necesita para su `--jvm-target`, y lo que `tools/gw` elige en el host.
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
-ENV GRADLE_USER_HOME=/home/builder/.gradle
 # glibc ya trae C.UTF-8; esto no es un truco de Alpine, es decir en voz alta que la JVM lee el locale.
 ENV LANG=C.UTF-8
 
 COPY --chown=builder:builder gradle/ /repo/gradle/
 COPY --chown=builder:builder gradlew /repo/gradlew
 COPY --chown=builder:builder settings.gradle.kts build.gradle.kts gradle.properties /repo/
-# El módulo entra porque settings.gradle.kts lo incluye: sin su directorio, Gradle aborta en la
-# configuración antes de compilar nada.
+# Los DOS módulos entran porque settings.gradle.kts los incluye: sin su directorio, Gradle aborta
+# en la configuración antes de compilar nada. `:core` faltaba, y su ausencia sólo se notaba con el
+# repo bind-mounted encima, que es como la imagen se usaba hasta ahora. En un runner limpio no hay
+# nada que tape el agujero.
+COPY --chown=builder:builder core/ /repo/core/
 COPY --chown=builder:builder data-iso/ /repo/data-iso/
 COPY --chown=builder:builder tools/ /repo/tools/
 COPY --chown=builder:builder justfile /repo/justfile
+# detekt y ktlint leen su configuración de la raíz. Sin estos dos ficheros, el `check` falla
+# dentro de la imagen con un error que no dice "te falta un fichero de configuración".
+COPY --chown=builder:builder detekt.yml .editorconfig /repo/
 
 WORKDIR /repo
 
-# El caché de Gradle se calienta aquí para que el gate no dependa de la red.
-USER builder
+# Humo: la imagen tiene que servirse sola. Esto falla el BUILD de la imagen, y con él el job de CI,
+# si alguien vuelve a dejar un módulo fuera. El fallo es en la construcción, no en el gate: antes
+# de que nada más corra.
+RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -f /repo/detekt.yml
+
+# El caché de Gradle se calienta aquí para que el gate no dependa de la red. Los dos módulos: uno
+# que no se compila en la imagen es un módulo cuyos tests el gate nunca ejecuta.
+#
+# `GRADLE_CACHE` es configurable porque en CI el caché se MONTA desde el runner, y `podman build` no
+# tiene `--user`: para leer un directorio del host el paso tiene que poder correr como root —en
+# podman rootless el root del contenedor es el usuario del host—.
+#
+# Con el valor por defecto no hay montaje: el caché se queda dentro de la imagen, en manos de
+# `builder`, que es lo que hace que `just ci` pueda correr el gate sin red. Con un montaje, el
+# caché warm se COPIA dentro de la imagen para que el gate no tenga que compartir el `~/.gradle` del
+# runner: un daemon de Gradle vivo en el host retiene el lock del journal del caché, y el gate se
+# quedaría esperando. Aquí el warm corre con `--no-daemon`, así que no deja ningún daemon detrás.
+ARG GRADLE_CACHE=/home/builder/.gradle
+ENV GRADLE_USER_HOME=/home/builder/.gradle
+USER root
 RUN chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
-    ./gradlew --no-daemon :data-iso:compileKotlin :data-iso:compileTestKotlin >/dev/null
+    ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
+        :core:compileKotlin :core:compileTestKotlin \
+        :data-iso:compileKotlin :data-iso:compileTestKotlin >/dev/null; \
+    if [ "$GRADLE_CACHE" != "/home/builder/.gradle" ]; then \
+        cp -a "$GRADLE_CACHE/." /home/builder/.gradle/; \
+    fi; \
+    chown -R builder:builder /home/builder/.gradle
+USER builder
 
 CMD ["just", "ci-gate"]

@@ -119,17 +119,21 @@ fixtures-check:
 
 # ===== Build & Check =====
 
-# Assemble and test :data-iso
+# Assemble and test :core and :data-iso
 [group('check')]
-[doc('Assemble and test :data-iso.')]
+[doc('Assemble and test :core and :data-iso.')]
 build:
     @bash tools/gw :core:build :data-iso:build
 
-# Every Gradle check in the module
+# Every Gradle check in every module
+#
+# Both modules are listed because a module whose checks the gate never runs is a module with no
+# checks at all, as far as the gate is concerned. `:core` was missing here while `build` did run
+# it, so the build and the gate disagreed about what "checked" means.
 [group('check')]
-[doc('Every Gradle check in :data-iso.')]
+[doc('Every Gradle check in :core and :data-iso.')]
 check:
-    @bash tools/gw :data-iso:check
+    @bash tools/gw :core:check :data-iso:check
 
 # Clean build artifacts
 #
@@ -140,7 +144,7 @@ check:
 [group('check')]
 [doc('Delete build artifacts. Leaves the fixtures alone.')]
 clean:
-    @rm -rf build .gradle data-iso/build
+    @rm -rf build .gradle core/build data-iso/build
     @echo "✓ artefactos fuera · fixtures intactas"
 
 # Remove the generated fixtures — the suite goes red until `just fixtures`
@@ -350,11 +354,18 @@ qa-acceptance: qa-files
 # reporting a new identifying field, the gate silently starts filtering residue or blocking noise.
 # This recipe takes the inventory and fails on any field that is neither structural nor one the
 # sanitizer is expected to have removed, which is what makes the rename visible instead of inferred.
+#
+# `Warning` está en EXPECTED porque es el aviso de exiftool, no un campo del fichero: en el fixture
+# `moov-metadata.mp4` el `meta` va en estilo ISO (con sus 4 bytes de versión/flags), la rareza que
+# documenta `AGENTS.md`, y exiftool avisa de ello. Es la única forma en que ese aviso puede
+# aparecer, y el saneador borra la caja `meta` entera, así que el fichero limpio no lo lleva. Va en
+# EXPECTED porque eso es exactamente lo que pasa: el sanitizer lo quita. Exiftool 13.65 empezó a
+# emitir este aviso y el 13.55 no lo hacía, que es por lo que el campo no estaba en la lista.
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
     @STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
-    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData)$'; \
+    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning)$'; \
     unclassified=0; \
     for orig in "$QA_DIR"/orig-*.mp4; do \
       [ -e "$orig" ] || continue; \

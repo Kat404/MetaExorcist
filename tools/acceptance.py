@@ -101,7 +101,8 @@ def criterion_1_byte_exact_roundtrip():
     """The writer must reproduce the reader's bytes; the box suites are that proof."""
     proc = subprocess.run(
         [
-            "./gradlew",
+            "bash",
+            "tools/gw",
             ":data-iso:test",
             "--rerun-tasks",
             "--console=plain",

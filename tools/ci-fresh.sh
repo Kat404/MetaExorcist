@@ -26,9 +26,9 @@ cd "$WORK" || exit 2
 
 # Todo lo que una corrida anterior deja detrás y un clon no trae. Los fixtures SÍ se borran: es
 # justo lo que hay que regenerar aquí para probar la ruta completa.
-rm -rf data-iso/src/test/resources/generated build .gradle data-iso/build
+rm -rf data-iso/src/test/resources/generated build .gradle core/build data-iso/build
 echo "  · fixtures: $(ls data-iso/src/test/resources/generated 2>/dev/null | wc -l) (esperado 0)"
-echo "  · artefactos de build: $(ls -d build .gradle data-iso/build 2>/dev/null | wc -l) (esperado 0)"
+echo "  · artefactos de build: $(ls -d build .gradle core/build data-iso/build 2>/dev/null | wc -l) (esperado 0)"
 
 echo ""
 echo "── el generador tiene que producir los MISMOS bytes que el host ──"

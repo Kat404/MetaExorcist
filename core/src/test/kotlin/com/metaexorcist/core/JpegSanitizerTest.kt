@@ -68,30 +68,6 @@ class JpegSanitizerTest {
             tail()
         }.bytes()
 
-    /** An IFD of [tags], holding values longer than four bytes outside itself. */
-    private fun ifd(
-        order: Boolean,
-        tags: List<Pair<Int, ByteArray>>,
-        values: Biff,
-    ): ByteArray =
-        Biff(order).apply {
-            u16(tags.size)
-            tags.forEach { (tag, value) ->
-                if (value.size > 4) {
-                    u16(tag)
-                    u16(ASCII)
-                    u32(1)
-                    u32(values.size)
-                    values.raw(value)
-                } else {
-                    u16(tag)
-                    u16(ASCII)
-                    u32(1)
-                    value.copyOf(4).forEach { raw(byteArrayOf(it)) }
-                }
-            }
-        }.bytes()
-
     /** A big- or little-endian TIFF with [ifd0Tags], an optional GPS directory and an optional IFD1. */
     private fun tiffWith(
         ifd0Tags: List<Pair<Int, ByteArray>>,
@@ -189,10 +165,6 @@ class JpegSanitizerTest {
             .write(segment(0xE1, exif))
             .write(segment(0xDA, ByteArray(12)))
             .readByteArray()
-
-    private fun fixture(name: String): ByteArray =
-        SyntheticFixtures.directory().resolve(name).takeIf { it.isFile }?.readBytes()
-            ?: throw AssertionError("No fixture $name; run just fixtures")
 
     private fun ByteArray.contains(needle: String) = toString(Charsets.ISO_8859_1).contains(needle)
 

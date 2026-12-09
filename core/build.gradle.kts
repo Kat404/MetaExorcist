@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
     id("jacoco")
 }
 
@@ -52,6 +53,15 @@ tasks.test {
     }
 }
 
-// `:core` has no lint block on purpose, mirroring `:data-iso`. detekt defaults `--jvm-target` to the
-// JVM running Gradle, and this machine's default is 27, which it rejects outright. See the same note
-// in `data-iso/build.gradle.kts`.
+// La misma configuración que `:data-iso`, leída del mismo fichero de la raíz. Un linter con otra
+// configuración no es un linter: dos reglas distintas para el mismo código hacen que "detekt está
+// verde" no signifique nada.
+//
+// detekt defaults --jvm-target to the JVM running Gradle. On this machine `java` is JDK 27, which
+// detekt rejects outright with "Invalid value (27) passed to --jvm-target". The module compiles at
+// 17 (Android's ceiling, decision B1), so the analysis has to be pinned to the same target or it
+// analyses a language level nobody ships. See the same note in `data-iso/build.gradle.kts`.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(files("$rootDir/detekt.yml"))
+}

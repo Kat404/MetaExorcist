@@ -1,5 +1,8 @@
 package com.metaexorcist.core
 
+/** Bits in a byte. Every shift in this file moves whole bytes. */
+private const val BYTE_BITS = 8
+
 /**
  * One header segment of a JPEG: where it starts, which marker it carries and where its payload ends.
  *
@@ -12,12 +15,20 @@ class JpegSegment(
     val declaredLength: Int,
 ) {
     /** First payload byte: past the marker and past the length field. */
-    val payloadStart: Int = offset + 4
+    val payloadStart: Int = offset + HEADER_SIZE
 
     /** One past the last payload byte, which is where the next marker can begin. */
-    val payloadEnd: Int = offset + 2 + declaredLength
+    val payloadEnd: Int = offset + MARKER_SIZE + declaredLength
 
     val payloadLength: Int = payloadEnd - payloadStart
+
+    companion object {
+        /** The `0xFF` prefix and the marker byte: the two bytes before the length field. */
+        const val MARKER_SIZE: Int = 2
+
+        /** Marker byte and the two-byte length field: where the payload starts. */
+        const val HEADER_SIZE: Int = MARKER_SIZE + 2
+    }
 }
 
 /**
@@ -62,7 +73,7 @@ object JpegSegments {
         soiOf(bytes) ?: return emptyList()
         val found = mutableListOf<JpegSegment>()
         var at = 2
-        while (at + 4 <= bytes.size) {
+        while (at + JpegSegment.HEADER_SIZE <= bytes.size) {
             if ((bytes[at].toInt() and 0xFF) != MARKER) break
             var cursor = at + 1
             // Fill bytes: a run of 0xFF may precede the real marker.
@@ -81,7 +92,7 @@ object JpegSegments {
 
     private fun readShort(bytes: ByteArray, at: Int): Int {
         if (at + 2 > bytes.size) return 2
-        val high = (bytes[at].toInt() and 0xFF).toLong() shl 8
+        val high = (bytes[at].toInt() and 0xFF).toLong() shl BYTE_BITS
         val low = (bytes[at + 1].toInt() and 0xFF).toLong()
         val declared = (high or low).toInt()
         // A segment shorter than its own two-byte length field is malformed, and clamping here keeps
@@ -129,7 +140,7 @@ class ExifTiff private constructor(
         val valueOffset: Int,
     ) {
         /** Whether the value fitted in the entry's own four bytes instead of living elsewhere. */
-        val isInline: Boolean get() = type.size * count <= 4
+        val isInline: Boolean get() = type.size * count <= LONG_SIZE
     }
 
     private fun readIfd(offset: Int): Ifd {
@@ -140,19 +151,19 @@ class ExifTiff private constructor(
             val at = base + offset + 2 + index * ENTRY_SIZE
             if (at + ENTRY_SIZE > bytes.size) break
             val type = Type.of(readShort(at + 2))
-            val length = readInt(at + 4)
-            val inline = type.size * length <= 4
+            val length = readInt(at + COUNT_FIELD_OFFSET)
+            val inline = type.size * length <= LONG_SIZE
             entries.add(
                 IfdEntry(
                     tag = readShort(at),
                     type = type,
                     count = length,
-                    valueOffset = if (inline) at + 8 else readInt(at + 8),
+                    valueOffset = if (inline) at + VALUE_FIELD_OFFSET else readInt(at + VALUE_FIELD_OFFSET),
                 ),
             )
         }
         val nextAt = base + offset + 2 + count * ENTRY_SIZE
-        val next = if (nextAt + 4 <= bytes.size) readInt(nextAt) else 0
+        val next = if (nextAt + LONG_SIZE <= bytes.size) readInt(nextAt) else 0
         return Ifd(offset, entries, next)
     }
 
@@ -194,24 +205,24 @@ class ExifTiff private constructor(
     fun directoryFootprint(offset: Int): IntRange? {
         val from = base + offset
         if (from < 0 || from + 2 > bytes.size) return null
-        val size = 2 + readShort(from) * ENTRY_SIZE + 4
+        val size = 2 + readShort(from) * ENTRY_SIZE + LONG_SIZE
         if (from + size > bytes.size) return null
         return from until (from + size)
     }
 
-    private fun at(offset: Int) = base + offset
-
     private fun readShort(offset: Int): Int {
         val first = (bytes[offset].toInt() and 0xFF).toLong()
         val second = (bytes[offset + 1].toInt() and 0xFF).toLong()
-        return ((if (bigEndian) first shl 8 else second shl 8) or (if (bigEndian) second else first)).toInt()
+        val high = if (bigEndian) first shl BYTE_BITS else second shl BYTE_BITS
+        val low = if (bigEndian) second else first
+        return (high or low).toInt()
     }
 
     private fun readInt(offset: Int): Int {
         var value = 0L
-        for (step in 0 until 4) {
+        for (step in 0 until LONG_SIZE) {
             val byte = (bytes[offset + step].toInt() and 0xFF).toLong()
-            value = if (bigEndian) (value shl 8) or byte else (value or (byte shl (8 * step)))
+            value = if (bigEndian) (value shl BYTE_BITS) or byte else (value or (byte shl (BYTE_BITS * step)))
         }
         return value.toInt()
     }
@@ -221,8 +232,8 @@ class ExifTiff private constructor(
         offset: Int,
         value: Int,
     ) {
-        for (step in 0 until 4) {
-            val shift = if (bigEndian) 8 * (3 - step) else 8 * step
+        for (step in 0 until LONG_SIZE) {
+            val shift = if (bigEndian) BYTE_BITS * (LONG_SIZE - 1 - step) else BYTE_BITS * step
             bytes[offset + step] = ((value.toLong() ushr shift) and 0xFF).toByte()
         }
     }
@@ -233,13 +244,13 @@ class ExifTiff private constructor(
         count: Int,
         next: Int,
     ) {
-        val at = at(directory.offset)
+        val at = base + directory.offset
         if (bigEndian) {
-            bytes[at] = (count ushr 8).toByte()
+            bytes[at] = (count ushr BYTE_BITS).toByte()
             bytes[at + 1] = count.toByte()
         } else {
             bytes[at] = count.toByte()
-            bytes[at + 1] = (count ushr 8).toByte()
+            bytes[at + 1] = (count ushr BYTE_BITS).toByte()
         }
         writeInt(at + 2 + count * ENTRY_SIZE, next)
     }
@@ -247,6 +258,22 @@ class ExifTiff private constructor(
     companion object {
         /** An IFD entry is twelve bytes whatever the value inside it is. */
         const val ENTRY_SIZE: Int = 12
+
+        /**
+         * A TIFF LONG is four bytes wide.
+         *
+         * Three different things in this format are four bytes: the value field of an entry, the
+         * "next directory" pointer, and the width of a 32-bit integer. They are the same width by
+         * coincidence of the format, not by design of this code, so they share one constant and not
+         * three.
+         */
+        const val LONG_SIZE: Int = 4
+
+        /** Inside an entry: the tag field (2 bytes) and the type field (2), so the count starts here. */
+        private const val COUNT_FIELD_OFFSET: Int = 4
+
+        /** Inside an entry: tag (2) + type (2) + count (4), so the value field starts here. */
+        private const val VALUE_FIELD_OFFSET: Int = 8
 
         /** The tag whose value is a pointer to the GPS image file directory. */
         const val GPS_IFD_TAG: Int = 0x8825
@@ -306,9 +333,7 @@ class ExifTiff private constructor(
                     else -> throw IllegalArgumentException("Exif TIFF byte order is '$order', not MM or II")
                 }
             val magic = if (bigEndian) readBeShort(payload, base + 2) else readLeShort(payload, base + 2)
-            if (magic != TIFF_MAGIC) {
-                throw IllegalArgumentException("Exif TIFF magic is $magic, not $TIFF_MAGIC")
-            }
+            require(magic == TIFF_MAGIC) { "Exif TIFF magic is $magic, not $TIFF_MAGIC" }
             return ExifTiff(payload, base, bigEndian)
         }
 
@@ -321,9 +346,9 @@ class ExifTiff private constructor(
         const val TIFF_BYTE_ORDER_OFFSET: Int = EXIF_HEADER.length + 2
 
         private fun readBeShort(bytes: ByteArray, at: Int): Int =
-            ((bytes[at].toInt() and 0xFF) shl 8) or (bytes[at + 1].toInt() and 0xFF)
+            ((bytes[at].toInt() and 0xFF) shl BYTE_BITS) or (bytes[at + 1].toInt() and 0xFF)
 
         private fun readLeShort(bytes: ByteArray, at: Int): Int =
-            (bytes[at + 1].toInt() and 0xFF) shl 8 or (bytes[at].toInt() and 0xFF)
+            (bytes[at + 1].toInt() and 0xFF) shl BYTE_BITS or (bytes[at].toInt() and 0xFF)
     }
 }

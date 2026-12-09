@@ -65,6 +65,9 @@ object FormatDetector {
     /** Width of the big-endian `size` field every box header starts with. */
     private const val SIZE_FIELD_LENGTH = 4
 
+    /** Bits in a byte: the size field is read one byte at a time, big-endian. */
+    private const val BYTE_BITS = 8
+
     private const val TYPE_OFFSET = 4
 
     private const val TYPE_LENGTH = 4
@@ -148,7 +151,7 @@ object FormatDetector {
     /** The declared length of the first box, or a value that keeps [brands] from reading anything. */
     private fun ByteArray.sizeField(): Int {
         if (size < MINIMUM_HEADER_BYTES) return 0
-        return copyOfRange(0, SIZE_FIELD_LENGTH).fold(0) { acc, b -> (acc shl 8) or (b.toInt() and 0xFF) }
+        return copyOfRange(0, SIZE_FIELD_LENGTH).fold(0) { acc, b -> (acc shl BYTE_BITS) or (b.toInt() and 0xFF) }
     }
 
     /** The [length] bytes at [offset] as text, or `null` when they are not there. */
