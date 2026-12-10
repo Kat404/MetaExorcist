@@ -83,9 +83,9 @@ F1 encima de la mesa.
 
 | ID   | Qué                                                              | Specs | Ruta   | Estado |
 | ---- | ---------------------------------------------------------------- | ----- | ------ | ------ |
-| `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** |
-| `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** |
-| `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ⬜ |
+| `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
+| `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
+| `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ✅ **Hecho 2026-12-09** — `8e45121` |
 | `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ⬜ |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ⬜ |
 | `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ⬜ |
@@ -109,3 +109,73 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   lector y el del saneador eran dos números distintos en dos ficheros, y el del saneador no era un
   número: no había tope. El `Error` escapaba como `ReadFailed`, que dice «no lo pude leer» de un
   fichero que se lee perfectamente y que es estructuralmente imposible.
+- **L4 — 2026-12-09, veredicto del verificador independiente**: **cero bloqueantes** en el diseño,
+  pero dos bloqueantes en el código y un aviso. Los tres eran agujeros de privacidad —la herramienta
+  decía «he limpiado el fichero» y el GPS seguía dentro—:
+
+  | | Qué era | Cómo se cerró |
+  |---|---|---|
+  | **B1** | Un `largesize` de cero se aceptaba como «hasta el final». La forma legal de «hasta el final» es el `size` de 32 bits a cero; un `largesize` de cero significa que la caja es más pequeña que su cabecera. Un fichero con `size == 1` y `largesize == 0` se copiaba **verbatim, metadatos incluidos**. | `extendsToEnd` se deriva del campo de 32 bits, que es el que lleva esa forma. |
+  | **B2** | El tope del saneador quedaba **un nivel** por debajo del del lector: el lector comprueba la profundidad de la caja que lee, el saneador la de los hijos que va a leer. Un contenedor en el nivel 32 sin hijos lo rechazaba uno y lo aceptaba el otro. | Con un `payload` vacío no hay nada que leer, así que no hay profundidad que exceder. |
+  | **A1** | Un `moov` de nivel superior con `size == 0` —un `moov` que *es* el fichero entero— se copiaba verbatim y salía como saneado. | Se rechaza con un mensaje que dice por qué. Negarse a un fichero es mejor que devolver uno que parece limpio y no lo está. |
+
+  Los tests del verificador son superconjuntos de los míos —cazan B1 y B2, que los míos no cazaban—,
+  así que **los míos se retiraron** y los suyos entraron: `IsoBmffTopLevelHeaderTest` (7) e
+  `IsoBmffDepthAgreementTest` (3). El segundo es el que mejor documenta el acuerdo entre las dos
+  pasadas: **el lector y el saneador tienen que rechazar exactamente la misma profundidad**, porque
+  un límite que sólo aplica a una de las dos no es un límite.
+
+- **L5 — 2026-12-09, lo que el verificador dejó como aviso y no como fallo**: el lector rechaza un
+  anidamiento profundo dentro de un `udta`/`meta` que el saneador **borra** (§A2 del informe). Las
+  dos pasadas discrepan, pero en el sentido que no molesta: el lector dice «no lo leo» y el saneador
+  lo borra y sigue ✓. Queda escrito en el KDoc del saneador, que antes afirmaba algo más fuerte de
+  lo cierto.
+- **L6 — 2026-12-09, recheck**: acotado a los dos bloqueantes y al aviso, como manda el contrato de
+  correcciones — una tanda, un recheck, y ni un barrido más. Los tres cerrados, sin regresiones: 176
+  tests verdes, `qa-playback` con los seis `framemd5` idénticos, `qa-oracle` con los seis ficheros
+  sin campo identificativo, y los fixtures reales con el mismo tamaño y el `stco` byte a byte
+  idéntico. El `mdat` con `largesize` al final del fichero se sigue copiando entero ✓ y la forma
+  legal de «hasta el final» (`size == 0` de 32 bits) se sigue aceptando ✓.
+  Y un dato que cambia la lectura de A1: **el agujero estaba en el estado ya publicado**, no sólo en
+  la rama. Un `moov` de nivel superior con `size == 0` salía copiado verbatim, con los metadatos
+  dentro, y la herramienta informaba de que lo había saneado.
+- **L7 — 2026-12-09, T3, la decisión**: el lector **detecta** los 4 bytes de versión/flags y los
+  salta; no se niega a descender en `meta`. El motivo es que los dos estilos no se confunden: la
+  cabecera de un FullBox de versión 0 son cuatro ceros, y el `size` de una caja hija nunca es cero
+  (un `size == 0` dentro de un contenedor no es una hija válida). La alternativa —negarse a descender—
+  habría perdido de vista `hdlr`, `keys` e `ilst` en el fichero de prueba del propio repo, y para una
+  herramienta cuyo oficio es ver metadatos, no verlos es perder justo lo que existe para ver.
+- **L8 — 2026-12-09, T3, lo que la issue no anticipaba**: el wart **no era de laboratorio**. El
+  fixture `moov-metadata.mp4` lleva un `meta` **de estilo ISO** —4 bytes `00 00 00 00` delante de
+  `hdlr`—, escrito por la herramienta que genera el fixture. El lector leía ahí un `size` de cero y
+  se tragaba el resto del `meta`: sus tres hijos no se veían. Y el lector de árbol **no tiene ningún
+  llamador de producción** (medido: `walk()` sólo aparece en los tests; el saneador va por
+  `IsoBmffBoxSequence`), así que este cambio **no mueve ni un byte** de lo que la herramienta sanea:
+  cambia lo que el módulo `:data-iso` informa.
+- **L9 — 2026-12-09, T3, la evidencia**: RED con `just test-one IsoBmffTreeReaderTest` **antes** de
+  tocar producción: 2 de 19 en rojo —`expected: <[moov, meta, hdlr, ilst]> but was:
+  <[moov, meta, ????]>` y `the meta at depth 2 must yield its children, not swallow them ==> expected:
+  <true> but was: <false>`—, y el test de estilo QuickTime en verde, que es lo que prueba que el
+  cambio no toca el otro estilo. GREEN después: los 19 verdes. `just qa` entero verde (suite,
+  `qa-playback` con los seis `framemd5` idénticos, `qa-oracle` con los seis ficheros sin campo
+  identificativo, lint y build) y `just qa-acceptance` sin cambios: 5 PASS, 0 FAIL, 3 NO PROBADO,
+  los mismos tres de siempre.
+- **L10 — 2026-12-09, T3, el riesgo**: `Risk: none`. El cambio no toca ninguna firma pública, ni
+  `CONTAINER_TYPES`, ni la lógica del saneador, ni el layout de un `SampleEntry`; lo único que
+  cambia es lo que el lector informa de un `meta`, y eso es exactamente lo que pedía la issue. El
+  umbral del subagente de auditoría de `AGENTS.md` no lo alcanza (no toca el saneador, no añade un
+  tipo a `CONTAINER_TYPES`, no pasa de ~400 líneas escritas), así que no se lanzó.
+- **L11 — 2026-12-09, T3, la revisión del PR lo encontró**: la heurística que decidía «estos cuatro
+  bytes son version/flags» **confundía un hijo de QuickTime que declara `size == 0`** con el campo de
+  versión: el lector se tragaba el resto del `meta` y **rechazaba un fichero que antes leía**. Ese
+  `size == 0` dentro de un contenedor no es un hijo inválido: es lo que el propio KDoc del lector
+  documenta y resuelve contra el resto del contenedor.
+  El discriminador ahora son **ocho bytes**: los cuatro primeros tienen que ser una cabecera de
+  FullBox —versión 0 o 1 y flags a cero— **y los cuatro siguientes tienen que ser el tamaño del
+  primer hijo**, un número que quepa en el contenedor. En el estilo QuickTime, esos cuatro son el
+  **tipo** del hijo, que no es un tamaño plausible.
+  Con eso caen los dos avisos de la misma revisión: un `meta` que declara **versión 1** se lee bien
+  —antes se leía como si fuera QuickTime— y un `meta` **vacío** ya no deja un resto negativo, porque
+  el guard comprueba el tamaño del payload antes de restar.
+  RED con el código viejo: caen los tres tests nuevos —el de la versión 1, el del hijo con `size == 0`
+  y el del payload vacío—. Con el arreglo, los 22 verdes.

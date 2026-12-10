@@ -165,6 +165,92 @@ class IsoBmffTreeReaderTest {
         }
     }
 
+    /**
+     * The `meta` box is the one container whose payload starts differently depending on who wrote
+     * the file: ISO/IEC 14496-12 makes it a FullBox, so four bytes of version and flags come before
+     * the children, while QuickTime writes the children straight away.
+     */
+    @Nested
+    inner class MetaBox {
+        /** The version/flags field that ISO/IEC 14496-12 writes in front of a `meta`'s children. */
+        private val versionFlags = byteArrayOf(0, 0, 0, 0)
+
+        @Test
+        fun `reads the children of a meta written in ISO style`() {
+            val meta = box("meta", versionFlags + box("hdlr", ByteArray(20)) + box("ilst"))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr", "ilst"), nodes.map { it.type })
+            assertEquals(listOf(1, 2, 3, 3), nodes.map { it.depth })
+        }
+
+        @Test
+        fun `reads the children of a meta written in QuickTime style`() {
+            // No version/flags field in front: the children start at the first byte of the payload.
+            val meta = box("meta", box("hdlr", ByteArray(20)) + box("ilst"))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr", "ilst"), nodes.map { it.type })
+        }
+
+        /**
+         * A QuickTime `meta` whose first child claims a size of zero.
+         *
+         * That child opens with four zeros, exactly like a version/flags field, so a reader that
+         * tells the two layouts apart by those four bytes alone reads it as an ISO `meta`, swallows
+         * the rest of the container as an impossible box, and refuses a file it used to read.
+         */
+        @Test
+        fun `reads a QuickTime meta whose first child claims a size of zero`() {
+            val meta = box("meta", wire(0, "hdlr", ByteArray(12)))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr"), nodes.map { it.type })
+            assertTrue(nodes[2].extendsToEnd, "a size of zero means the child runs to the end of its scope")
+        }
+
+        /** A FullBox declares a version, and the format allows more than the zero. */
+        @Test
+        fun `reads the children of an ISO meta that declares a version of one`() {
+            val meta = box("meta", byteArrayOf(1, 0, 0, 0) + box("hdlr", ByteArray(20)) + box("ilst"))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr", "ilst"), nodes.map { it.type })
+        }
+
+        /**
+         * A `meta` with nothing in it, right in front of a box that declares a size of zero.
+         *
+         * Reading the empty payload as a version/flags field would take four bytes from the sibling
+         * behind it, and leave the container with a negative rest.
+         */
+        @Test
+        fun `reads a meta with an empty payload without a negative rest`() {
+            val nodes = walk(box("moov", box("meta") + wire(0, "free", ByteArray(4))))
+
+            assertEquals(listOf("moov", "meta", "free"), nodes.map { it.type })
+        }
+
+        @Test
+        fun `the real fixture's meta yields its children instead of swallowing them`() {
+            val nodes = walk(SyntheticFixtures.bytes("moov-metadata.mp4"))
+
+            val metas = nodes.filter { it.type == "meta" }
+            assertTrue(metas.isNotEmpty(), "the fixture must contain a meta box")
+            metas.forEach { meta ->
+                val children = nodes.filter { it.parent === meta }
+                assertTrue(
+                    children.any { it.type == "hdlr" },
+                    "the meta at depth ${meta.depth} must yield its children, not swallow them",
+                )
+            }
+        }
+    }
+
     @Nested
     inner class MalformedInput {
         @Test
