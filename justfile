@@ -442,6 +442,10 @@ qa-image: fixtures-check
       if [ "$orientation_before" != "$orientation_after" ]; then \
         printf '     ✗ la orientación no se conserva: «%s» → «%s»\n' "$orientation_before" "$orientation_after"; fail=1; \
       else printf '     ✓ la orientación se conserva: %s\n' "$orientation_after"; fi; \
+      identity=$("$EXIFTOOL" -s -G1 -Make -Model -Software -DateTimeOriginal "$clean" 2>/dev/null); \
+      if [ -n "$identity" ]; then \
+        printf '     ✗ la salida todavía dice quién hizo la foto: %s\n' "$(echo "$identity" | tr '\n' ' ')"; fail=1; \
+      else printf '     ✓ la salida no dice quién hizo la foto\n'; fi; \
       if ! ffmpeg -v error -i "$clean" -f null - >/dev/null 2>&1; then \
         printf '     ✗ la salida no decodifica\n'; fail=1; \
       else printf '     ✓ la salida decodifica\n'; fi; \

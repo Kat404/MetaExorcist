@@ -220,7 +220,6 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   `Risk: none`: la unidad no toca producción —es la red de seguridad, no el motor—, así que no
   cambia el comportamiento de nada; y los cuatro mutantes, aplicados y revertidos, son la prueba
   de que la red nueva muerde.
-<<<<<<< HEAD
 - **L18 — 2026-12-09, T4, la revisión del PR lo encontró**: los offsets que estos tests fijan son
   un contrato con el toolchain que hizo el fixture, y el rojo tenía que decirlo. Ahora el mensaje de
   fallo lleva las versiones con las que se generaron los fixtures —las lee del manifiesto que
@@ -230,8 +229,6 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   fixtures, no tres: los que faltaban son los multi-chunk (`sei-mixed-sei`, `sei-multichunk`,
   `sei-stz2`), que son los que más formas tienen de desincronizarse y los que más se benefician de
   una expectativa de offsets independiente.
->>>>>>> 718178a (docs(odd): las cuatro aserciones débiles, con su mutante cada una)
-=======
 - **L19 — 2026-12-09, T5, la decisión que desbloqueaba `J3`**: el `APP1` de Exif **se sustituye
   entero**, no se reescribe. El bloqueo que `J3` llevaba desde el 2026-10-16 era de *reescritura*:
   borrar bytes sueltos de un Exif exige saber exactamente cuáles son —cuatro dentro de la entrada,
@@ -263,7 +260,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   y **no** toca `COM` (comentarios), `APP13` (bloque de Photoshop, que puede llevar IPTC y GPS) ni
   `APP2` (perfil de color). Tampoco hay lectura de `HEIC`. Está escrito en el KDoc del saneador: es
   una lista de lo que la herramienta cubre, no una promesa de que barre el formato.
-- **L19 — 2026-12-09, T5, el verificador independiente**: **cero bloqueantes**, los siete criterios
+- **L24 — 2026-12-09, T5, el verificador independiente**: **cero bloqueantes**, los siete criterios
   de aceptación de la issue **MET**, y `S5` **MET** en sus cinco puntos. La foto que sale está bien:
   el `APP1` reinyectado es byte a byte el esperado, la imagen del `SOS` en adelante es idéntica, y
   de las ventanas del Exif original **ninguna** reaparece en la salida salvo las del bloque nuevo.
@@ -292,7 +289,7 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   límites del KDoc y el fixture real) y cuatro del `valueOf`. Los tres ficheros que el verificador
   dejó no compilaban juntos —el segundo esperaba un `JpegTestData` más rico— y se reconciliaron
   antes de entrar.
-- **L20 — 2026-12-09, T5, el recheck acotado**: los cinco avisos **cerrados**, comprobados con las
+- **L25 — 2026-12-09, T5, el recheck acotado**: los cinco avisos **cerrados**, comprobados con las
   sondas **originales** del verificador y sin buscar nada nuevo:
   - un `APP2`, un `APP0`, un `COM` y un `APP13` que empiecen por las palabras de Exif **sobreviven**;
   - un Exif con el offset de IFD0 desbordado **se descarta y la imagen sobrevive**;
@@ -304,3 +301,22 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   **desbordamiento** del offset de IFD0 —el test de Exif corrupto corrompía el *magic*, no el offset—,
   y el **marcador suelto** no estaba probado, sólo los bytes de relleno. Con sus siete tests nuevos
   —cinco de geometría y dos del `justfile`— el hueco queda cerrado: en la base fallan **7 de 7**.
+- **L26 — 2026-12-09, T5, la revisión del PR encontró dos blockers**: el **XMP extendido** —
+  `http://ns.adobe.com/xmp/extension/`, su propio `APP1` y el mismo GPS dentro— sobrevivía porque
+  el prefijo no coincidía, y el README decía que el XMP se borra. Ahora es un segundo prefijo en la
+  misma rama, con su test. Y la **lectura del valor de la orientación** estaba fuera del `try`: una
+  entrada corrupta abortaba el saneado entero, en contra de lo que promete el KDoc. Ahora la lectura
+  también está dentro, y hay un test que fija el contrato: un bloque corrupto → la foto sale limpia.
+  Los seis avisos, cerrados:
+  - **A1** · `valueOf` suma `base` en las entradas que no son inline. La rama `else` leía en el índice
+    del payload en vez de en el del bloque TIFF, y el KDoc nuevo decía «whatever shape it takes».
+  - **A2** · el probe ya no supone que la salida mengüe: un JPEG sin metadatos sale del mismo tamaño,
+    y el tamaño no es un contrato. Lo que el fichero tiene que cumplir lo mide la capa de abajo.
+  - **A3** · la puerta mira también `Make`/`Model`/`Software`/`DateTimeOriginal`, que es lo que el
+    README promete y lo que ninguna puerta comprobaba.
+  - **A4** · un probe huérfano ya no pone la suite entera en rojo: sin `QA_DIR` el test se salta, y la
+    receta que lo usa sigue exigiendo sus ficheros.
+  - **A5** · la cabecera ya no se recorre entera en cada trozo, sólo cuando el trozo puede traer el
+    marcador. Era un coste cuadrático con un perfil ICC de varios megabytes.
+  - **A6** · el `payloadStart` de un marcador standalone cuenta también los bytes de relleno, que la
+    geometría de `payloadEnd` ya contaba.

@@ -23,7 +23,8 @@ class JpegSegment(
     val standalone: Boolean = false,
 ) {
     /** First payload byte: past the marker and past the length field. */
-    val payloadStart: Int = if (standalone) offset + MARKER_SIZE else offset + HEADER_SIZE + fillBytes
+    val payloadStart: Int =
+        if (standalone) offset + MARKER_SIZE + fillBytes else offset + HEADER_SIZE + fillBytes
 
     /** One past the last payload byte, which is where the next marker can begin. */
     val payloadEnd: Int = offset + MARKER_SIZE + declaredLength + fillBytes
@@ -207,12 +208,10 @@ class ExifTiff private constructor(
      * four-byte field, so reading four bytes hands back the value shifted sixteen bits to the left in
      * a big-endian block — a number that looks plausible and is not.
      */
-    fun valueOf(entry: IfdEntry): Int =
-        if (entry.type == Type.SHORT) {
-            readShort(if (entry.isInline) entry.valueOffset else base + entry.valueOffset)
-        } else {
-            readInt(entry.valueOffset)
-        }
+    fun valueOf(entry: IfdEntry): Int {
+        val at = if (entry.isInline) entry.valueOffset else base + entry.valueOffset
+        return if (entry.type == Type.SHORT) readShort(at) else readInt(at)
+    }
 
     /**
      * The payload byte range [entry]'s value occupies, or `null` when it lies outside the payload.

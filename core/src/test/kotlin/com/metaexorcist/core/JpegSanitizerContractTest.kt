@@ -173,6 +173,60 @@ class JpegSanitizerContractTest {
         assertEquals(6, orientationOf(clean), "the orientation survives the padding bytes")
     }
 
+    @Test
+    fun `an extended XMP packet goes with the standard one`() {
+        // The extended XMP has its own namespace and its own `APP1`, and it carries the same GPS:
+        // when the metadata does not fit in the standard packet, the rest goes there.
+        val extended =
+            "http://ns.adobe.com/xmp/extension/".toByteArray() +
+                byteArrayOf(0) +
+                "GPGGA,19.07,N".toByteArray()
+        val jpeg =
+            JpegTestData.jpeg(
+                JpegTestData.segment(
+                    APP1,
+                    JpegTestData.exifPayload(JpegTestData.tiff(bigEndian = true, orientation = 6)),
+                ),
+                JpegTestData.segment(APP1, extended),
+            )
+
+        val clean = sanitized(jpeg)
+
+        assertFalse(clean.containsBytes("xmp/extension".toByteArray()), "the extended XMP must go too")
+        assertFalse(clean.containsBytes("GPGGA".toByteArray()), "and so must the GPS inside it")
+    }
+
+    @Test
+    fun `a corrupt orientation entry leaves the picture clean instead of failing the file`() {
+        // The orientation is declared as a SHORT of three, which does not fit in the entry, and its
+        // offset points outside the payload. Reading it throws; the file must still be sanitized.
+        val tiff = JpegTestData.tiff(bigEndian = true, orientation = 6).copyOf()
+        tiff[14] = 0
+        tiff[15] = 0
+        tiff[16] = 0
+        tiff[17] = 3
+        tiff[18] = 0x7F.toByte()
+        tiff[19] = 0xFF.toByte()
+        tiff[20] = 0xFF.toByte()
+        tiff[21] = 0xF0.toByte()
+        val jpeg =
+            JpegTestData.jpeg(
+                JpegTestData.segment(APP1, JpegTestData.exifPayload(tiff)),
+            )
+
+        val clean = sanitized(jpeg)
+
+        assertFalse(
+            JpegSegments.walk(clean).any { it.marker == APP1 },
+            "a block whose own offsets point nowhere is a block that goes",
+        )
+        assertArrayEquals(
+            jpeg.copyOfRange(scanOffset(jpeg), jpeg.size),
+            clean.copyOfRange(scanOffset(clean), clean.size),
+            "and the picture behind the scan is still there, byte for byte",
+        )
+    }
+
     private fun jpegWithExif(bigEndian: Boolean, orientation: Int?): ByteArray =
         JpegTestData.jpeg(
             JpegTestData.segment(APP1, JpegTestData.exifPayload(JpegTestData.tiff(bigEndian, orientation))),
