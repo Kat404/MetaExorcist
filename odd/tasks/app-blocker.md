@@ -1,5 +1,16 @@
-# `A1` bloqueado: ninguna AGP estable construye con Gradle 9.8.1
+# `A1`: el bloqueo de versiones está RESUELTO (2026-12-09)
 
+> **RESUELTO el 2026-12-09.** Este documento narraba un bloqueo que **ya no existe**. El módulo
+> `:app` sigue **sin estar en el árbol**, pero no por incompatibilidad de versiones: la pareja
+> **AGP 8.13.2 + Kotlin 2.4.21 + Gradle 9.5.1** —el toolchain del repo, sin tocar una versión—
+> **configura y construye**. Lo que faltaba era la **forma de declarar los plugins**. Ver
+> [§ El bloqueo resuelto](#el-bloqueo-resuelto) al final.
+>
+> Lo que sigue aquí es el registro de lo que se midió para llegar ahí: la matriz de intentos, el
+> error literal de cada uno y la causa. **El registro afirmaba que NINGUNA AGP 8.x tiene
+> `BaseExtension`: falso.** Todas de 8.2.2 a 8.13.2 la tienen, y la diferencia la marcaba la forma
+> de declarar los plugins, no la versión.
+>
 > **Revisado el 2026-12-09.** El Gradle del wrapper bajó a **9.5.1** por decisión del owner, con el
 > gate entero verde verificado, así que la combinación que se probó contra 9.8.1 ya no es la del repo.
 > La matriz de intentos y la razón de cada fracaso siguen siendo válidas; lo que hay que volver a
@@ -116,8 +127,69 @@ Entre las dos queda un hueco, y no es de este repositorio.
 |---|---|
 | Kotlin anterior a 2.4 (2.3.x) con AGP 8.13 | La matriz oficial dice que Kotlin 2.3 pide AGP 8.2.2–8.13. **Es lo único que no se ha probado y es la primera coisa que hay que probar.** |
 | Esperar a AGP 9.5+ o Kotlin 2.5 estable | Sin fecha, y mientras tanto el motor sigue sin consumidor |
-| Un AGP anterior a la retirada de `BaseExtension` | Habría que averaged何时 se retiró; 8.8.2 ya no la tiene, así que la ventana es anterior |
+| Un AGP anterior a la retirada de `BaseExtension` | Habría que ver cuándo se retiró; 8.8.2 ya no la tiene, así que la ventana es anterior |
 
 **Lo que no se va a hacer:** bajar Kotlin en `:data-iso` y `:core` para salvar `:app`. El motor está
 verificado con 2.4.21 y su suite entera; rebajarlo por un módulo que aún no existe cambia lo que sí
 funciona para arreglar lo que no.
+
+---
+
+## El bloqueo resuelto
+
+**Medido el 2026-12-09.** Todo lo de arriba era cierto, y todo lo de arriba estaba malinterpretado.
+
+### La forma que funciona
+
+```kotlin
+// settings.gradle.kts — el bloque de plugins TIENE que estar en un `plugins { }`
+plugins {
+    id("com.android.application") version "8.13.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+}
+```
+
+```kotlin
+// app/build.gradle.kts — y se aplican SIN versión
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+```
+
+Con esa forma, **AGP 8.13.2 + Kotlin 2.4.21 + Gradle 9.5.1** configuran, compilan un APK real de
+2.6 MB, y la suite del motor sigue verde. **Sin tocar una versión del toolchain.**
+
+### Por qué esa forma lo cambia todo
+
+El diagnóstico del plugin de Kotlin (`AgpWithBuiltInKotlinAppliedCheck`) ** castea la extensión
+`"android"` del AGP a `com.android.build.gradle.BaseExtension`**. Con el AGP y el KGP en
+*classloaders* distintos, el cast falla y el error sale como «class not found» — un error que parece
+de versión y no lo es. La forma de declararlos es lo que decide si comparten classloader.
+
+### Lo que este documento tenía mal
+
+| Se afirmaba | Realidad |
+|---|---|
+| «Ninguna AGP 8.x tiene `BaseExtension`» | **Falso.** Todas de AGP 8.2.2 a 8.13.2 la tienen. |
+| «Kotlin 2.4.21 con cualquier AGP 8 estable es un fallo del plugin» | El fallo era la declaración, no la pareja de versiones |
+| «Hay que bajar Kotlin a 2.3.x» | No hace falta: 2.4.21 funciona |
+
+### Lo que queda por hacer
+
+El módulo `:app` **sigue sin estar en el árbol**, y esa es la siguiente unidad (decidida por el owner
+el 2026-12-09, junto con `#19`):
+
+| Pieza | Qué |
+|---|---|
+| `A1` | `plugins { }` en la raíz, `include(":app")`, `app/build.gradle.kts`, `AndroidManifest.xml` sin permisos, un fichero Kotlin que llama a `:core`, y `just build` que cubra `:app` |
+| `#19` | El SDK de Android en la imagen de CI (la imagen es **Arch**, no Alpine), para que la puerta se construya también fuera de la máquina del owner |
+
+**El wrapper de Gradle no se toca para forzar nada**, y `:core` y `:data-iso` no se tocan: el motor
+está verificado con 2.4.21 y su suite entera.
+
+### Una trampa que costó una medición
+
+Al medir referencias a clases dentro de los jars del plugin de Kotlin, la variante `-gradle82.jar`
+**no existe** para KGP 2.5.0 y devuelve un 404 de 554 bytes. Medir eso da un **falso negativo de
+«0 referencias»**. La conclusión correcta salió de la variante que sí existe.

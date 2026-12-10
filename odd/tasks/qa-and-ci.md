@@ -209,10 +209,16 @@ El criterio 3 (SEI) **ya no se espera**. Medido el 2026-10-14: ninguna cámara d
 en un NAL SEI, el fixture hubo que inyectarlo a mano y exiftool 13.55 tampoco lo lee. `ISO-1.9` se
 queda **sin cablear a propósito**, con su parser escrito y probado por si aparece un encoder de verdad.
 El criterio 3 seguirá en `NO PROBADO`, y eso es correcto: la matriz no sabe mentir a propósito.
+**Desde el 2026-12-09 el hueco además tiene suelo**: `just qa-sei` lo mide fichero a fichero y
+**falla si crece** — la salida no puede llevar más GPS que la entrada. La capa pasó de medidor a
+puerta.
 
-Lo que sí hay que medir en QA, y está planificado en [`core-and-app.md`](./core-and-app.md): el
-**criterio 8**, que sigue siendo `NO PROBADO` porque no hay fixture de 1 GB. Es la prueba de que
-`mdat` no se materializa, y en un móvil con 4 GB de RAM es la diferencia entre funcionar y no.
+El **criterio 8 ya está medido** (2026-10-16): 1.06 GiB con heap de 64 MB, 350 frames idénticos
+después de pasarlo, y `just qa-large` lo deja en PASS. Era lo que faltaba por medir en QA y ya no
+lo está.
+
+Lo que queda sin probar en la matriz son el **criterio 3** (fuera de alcance por decisión escrita) y
+el **criterio 7** (fuentes no seekable: `ISO-1.8`, que es del alcance de 1.0 y no del de 0.x).
 
 ## Work unit 2 — RUTA B de ktlint + plan de los 5 de `nextBox` (2026-10-13)
 

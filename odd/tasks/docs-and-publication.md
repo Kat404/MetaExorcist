@@ -97,6 +97,22 @@ queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
 >   sobre el tooling.
 > - [ ] Ninguna afirmación de `AGENTS.md` contradice el código (ver F3-03).
 
+### S6 — El README, en inglés
+
+> 1. El README es la puerta de entrada del repositorio: es lo primero que lee alguien que llega desde
+>    fuera, y por eso tiene que ser legible para quien **no** es el owner.
+> 2. Traducir el README al inglés, con el mismo contenido y el mismo tono: sin florituras y sin
+>    adornos.
+> 3. El contenido tiene que ser el **estado real**, no el estado de la última vez que se escribió: las
+>    cifras se miden, no se copian.
+> 4. Lo que el motor **no** hace se dice igual de claro que lo que sí: un hueco declarado no es verde
+>    disfrazado.
+
+> - [ ] El README está en inglés.
+> - [ ] Cada cifra del README viene de una medición de esta corrida, no de una copia.
+> - [ ] Los huecos del motor aparecen nombrados, con su suelo o con su motivo.
+> - [ ] Los enlaces del README apuntan a ficheros que existen.
+
 ## Tasks
 
 | ID   | Qué                                                          | Specs | Ruta   | Estado |
@@ -106,6 +122,7 @@ queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
 | `T3` | Deriva documental: versiones, cifras y estados falsos          | S3    | inline | ✅ **Hecho 2026-12-09** |
 | `T4` | `AGENTS.md`: cómo se trabaja un issue                          | S5    | inline | ✅ **Hecho 2026-12-09** |
 | `T5` | Auditoría pre-publicación: rutas, secretos y `SECURITY.md`    | S4    | inline | ✅ **Hecho 2026-12-09** |
+| `T6` | README en inglés, con el estado real **medido** en esta corrida | S6    | inline | ✅ **Hecho 2026-12-09** |
 
 **Declaración de ruta**: todo inline, y en este orden. `T2` va después de `T1` porque el README
 nombra el fichero de licencia y `T2` lo ajusta: al revés, el README prometería un nombre que
@@ -113,6 +130,22 @@ todavía no es cierto. `T3` va después de `T2` porque la deriva toca `AGENTS.md
 dos editan el mismo fichero, así que no pueden ir en paralelo.
 
 ## Log
+
+- **L10 — 2026-12-09, petición del owner (verbatim)**: "Adicionalmente me gustaría que hicieras el
+  @README.md en inglés para mayor compatibilidad a nivel global."
+- **L11 — 2026-12-09, estado medido al traducir, y lo que había cambiado desde `L2`**: la matriz de
+  aceptación está en **6 PASS · 0 FAIL · 2 NO PROBADO** (el criterio 2, el motor de imágenes, es PASS
+  desde el 2026-12-09); la suite está en **223 tests, 0 fallos**; la cobertura es **92 % de
+  instrucciones y 84 % de ramas en `:data-iso`** y **88 % / 79 % en `:core`** — dos módulos, dos
+  números. `L2` ya no vale: el README se escribe con lo medido hoy, no con lo copiado.
+- **L12 — 2026-12-09, el `:app` ya no está bloqueado por versiones**: el README en español afirmaba que
+  «ninguna combinación estable de AGP, Kotlin y Gradle configura el módulo». **Es falso**: la forma de
+  declarar los plugins era el problema, no las versiones → [`app-blocker.md`](./app-blocker.md).
+  El README dice la verdad: el módulo **sigue sin estar en el árbol**, y el bloqueo que tenía ya no
+  existe.
+- **L13 — 2026-12-09, lo que el README en inglés NO afirma**: la foto JPEG se sanea, pero el motor **no
+  lee** los comentarios `COM`, ni el bloque `APP13`, ni el perfil `APP2`. El README lo dice, porque un
+  "`COM` se lleva por delante" es exactamente el tipo de verde disfrazado que este repo no admite.
 
 - **L1 — 2026-12-09, petición del owner**: "F3 con la excepción de mantener UNLICENSE (no usar
   LICENSE) y dejar como 'licencia' a The Unlicense".
