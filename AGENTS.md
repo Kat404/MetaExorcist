@@ -11,8 +11,11 @@ Codegraph · revisión nativa gentle-ai (RDD) · registro ODD en `odd/tasks/`.
 
 **El hecho arquitectónico que decide todo lo demás:** `:data-iso` es un módulo JVM **separado**, no un
 paquete dentro de `:app` (decisión D3b). Por eso la suite corre sin Android SDK. Cuando la suite se
-pone roja, el parser está mal — no le falta algo a la máquina. `:app` todavía no existe; ninguna
-receta o tarea puede asumir que sí.
+pone roja, el parser está mal — no le falta algo a la máquina. `:app` **existe desde el 2026-12-10**
+(`odd/tasks/app-module.md`): es un módulo Android de verdad, y `just build` lo compila — lo que
+significa que **`just build` y `just qa` necesitan el SDK de Android**, aunque `just test` y
+`just qa-fast` sigan sin él. La app aún **no tiene pantalla**: SAF, modal y los dos modos de guardado
+son las unidades `A2`–`A6`, y ninguna receta puede asumir que existen.
 
 ## Búsqueda e indexado de código
 
@@ -99,7 +102,7 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 
 | Receta | Qué hace |
 | --- | --- |
-| `just doctor` | Verifica toolchain y oráculos. Falla fuerte si falta algo duro; el SDK ausente es informativo, no error. |
+| `just doctor` | Verifica toolchain y oráculos. Falla fuerte si falta algo duro; el SDK de Android ya es duro, porque `:app` lo necesita. |
 | `just fixtures` | Genera los fixtures sintéticos. Determinista y autoverificado. Cuesta tiempo real. |
 | `just fixtures-check` | Second tall: falla ruidosamente si no hay fixtures. Dependencia de `test`. |
 | `just test` | La suite JVM de `:core` y `:data-iso`. Sin SDK Android. |
@@ -113,6 +116,7 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 | `just qa-image` | Medidor de hueco de la mitad JPEG: ¿los fixtures de V1 siguen trayendo su GPS? |
 | `just qa-acceptance` | Matriz de los 8 criterios: `PASS`, `FAIL` o `NO PROBADO` con su motivo. |
 | `just qa-oracle-fields` | Falla si mat2 expone un campo que la allowlist no clasifica. |
+| `just qa-manifest` | **Falla si el manifest de la app declara un permiso.** Cero permisos en runtime, comprobado. |
 | `just coverage` | Cobertura de `:data-iso` por clase y total. |
 | `just lint` | detekt + ktlint. **Ya van también dentro de `check`**, así que `just qa` los corre. |
 | `just qa-fast` | `test` + `qa-playback`. El gate de pre-commit. |
@@ -121,8 +125,8 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 | `just qa-large` | Criterio 8: un GiB con heap de 64 MB, y los frames comparados. |
 | `just odd` | Checklist y próximo paso del registro ODD. |
 | `just codegraph` | Estado del índice. |
-| `just build` | Compila `:core` y `:data-iso`. |
-| `just check` | detekt + ktlint de los dos módulos. |
+| `just build` | Compila `:core`, `:data-iso` y `:app`. El SDK de Android es necesario para el último. |
+| `just check` | detekt + ktlint de los dos módulos JVM. `:app` todavía no entra: el lint sobre fuentes Android es otra unidad. |
 | `just clean` | Artefactos de build. **No toca los fixtures.** |
 | `just clean-fixtures` | Borra los fixtures; `test` se pone rojo hasta `just fixtures`. |
 | `just ci` | Construye la imagen y corre **el gate entero dentro**. |
@@ -140,7 +144,7 @@ no la debes inventar en un reporte. `just --show <receta>` muestra el cuerpo y e
 > `just clean` ejecutaba `clean` de verdad y borraba `build/qa` mientras anunciaba lo contrario.
 > Usa comillas.
 
-## Las cinco capas de QA no se sustituyen entre sí
+## Las seis capas de QA no se sustituyen entre sí
 
 Cada capa responde una pregunta distinta. Una verde no dice nada sobre las otras:
 
@@ -164,6 +168,10 @@ Cada capa responde una pregunta distinta. Una verde no dice nada sobre las otras
    Antes esto sólo abría el informe de `:data-iso`, así que la cifra que se citaba era **la del
    motor, no la del proyecto**. Si lees un porcentaje de cobertura en cualquier sitio, mira de qué
    módulo es: son dos números y no uno.
+6. **`qa-manifest`** — ¿la app pide algo al sistema? La app se declara **cero permisos en runtime**, y
+   esa promesa se **ejecuta**: la capa lee `app/src/main/AndroidManifest.xml` y falla al primer
+   permiso que encuentra. Una promesa que nadie ejecuta es un comentario, y un permiso pedido por
+   descuido es el mismo tipo de fallo que un metadato que sobrevive.
 
 `qa-sei` y `qa-image` no son capas: son **medidores de hueco conocido**, y por eso reportan en vez de
 fallar. Los gates son `qa-oracle` y `qa-acceptance`.

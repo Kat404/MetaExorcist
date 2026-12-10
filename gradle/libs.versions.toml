@@ -8,11 +8,13 @@ ktlint = "14.2.0"
 detekt = "1.23.8"
 # AGP 8.13.2 on Gradle 9.5.1, and both numbers are forced. AGP 9.4.1 is the latest stable but its own
 # built-in Kotlin still reaches for `com.android.build.gradle.api.BaseVariant`, which AGP 9 deleted, so
-# it cannot be configured at all on Gradle 9.8.1 or on 9.5. AGP 8.x does NOT work with Kotlin
-# 2.4.21: the Kotlin plugin's `AgpWithBuiltInKotlinAppliedCheck` loads
-# `com.android.build.gradle.BaseExtension` without a guard, and AGP 8 deleted that class, so the
-# combination fails at configuration time. 9.5 is the last Gradle AGP 8 accepts. See
-# odd/tasks/app-blocker.md for the full matrix.
+# it cannot be configured at all on Gradle 9.8.1 or on 9.5. 9.5 is the last Gradle AGP 8 accepts.
+#
+# What blocked `:app` was NOT the version pair but the FORM of the declaration: the Kotlin plugin's
+# `AgpWithBuiltInKotlinAppliedCheck` casts the AGP "android" extension to
+# `com.android.build.gradle.BaseExtension` without a guard, and the cast only works when AGP and
+# Kotlin share a classloader. Declaring both plugins in the root `plugins { }` with `apply false` and
+# applying them per module without a version is what puts them there. See odd/tasks/app-blocker.md.
 agp = "8.13.2"
 androidx-core-ktx = "1.17.0"
 androidx-activity = "1.11.0"

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CERO PERMISOS EN RUNTIME (spec S2 de odd/tasks/app-module.md).
+
+  El acceso a ficheros va por el Storage Access Framework, así que el usuario elige el fichero y la
+  app nunca pide READ_EXTERNAL_STORAGE ni nada parecido. Un <uses-permission> aquí sería el mismo
+  tipo de fallo que un metadato que sobrevive a la sanitización: decir que se limpió y no haberlo
+  limpiado.
+
+  `just qa-manifest` ejecuta esta promesa en vez de confiar en ella: lee este fichero y falla si
+  aparece un permiso.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
