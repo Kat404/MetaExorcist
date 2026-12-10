@@ -203,29 +203,79 @@ class IsoBmffTreeReader(
         header: IsoBmffHeader,
         payloadSize: Long,
     ): Long {
-        if (header.type != TYPE_META || !startsWithVersionFlags()) return payloadSize
+        if (header.type != TYPE_META || !startsWithVersionFlags(payloadSize)) return payloadSize
         discard(VERSION_FLAGS_SIZE.toLong(), header.type)
         return if (payloadSize == UNBOUNDED) UNBOUNDED else payloadSize - VERSION_FLAGS_SIZE
     }
 
     /**
-     * Whether the payload of a `meta` starts with the four bytes of version and flags.
+     * Whether the payload of a `meta` starts with the version/flags field of ISO/IEC 14496-12.
      *
-     * ISO/IEC 14496-12 writes `meta` as a FullBox — version 0, flags 0 — so the field reads as four
-     * zero bytes. QuickTime writes the children straight away, and the first of them is a box header
-     * whose size is never zero. The two are told apart by those four bytes. The only file that could
-     * read as both is one whose first child claims a size of zero, which is not a valid child: it is
-     * reported as a broken box rather than swallowed.
+     * The two layouts look the same from the first four bytes, and that is the whole difficulty:
+     *
+     * - **ISO style**: `version/flags`(4), and then the first child, which opens with its own
+     *   `size`(4).
+     * - **QuickTime style**: the first child straight away, which also opens with its own `size`(4) —
+     *   and a size of zero means "this box runs to the end of its scope", which this reader
+     *   resolves against the container that holds it.
+     *
+     * A QuickTime child whose size is zero therefore opens with four zeros, exactly like a
+     * version/flags field of zero, and reading it as one would swallow the rest of the `meta` as
+     * an impossible box. What tells the two apart is the four bytes that follow: in the ISO layout
+     * they are the **size of the first child**, a number that fits in the container, and in the
+     * QuickTime layout they are the child's **type**, which is not a plausible size.
+     *
+     * @param payloadSize how many bytes the payload holds, to tell a truncated one from a full one.
      */
-    private fun startsWithVersionFlags(): Boolean {
-        val head =
-            try {
-                source.peek().readByteArray(VERSION_FLAGS_SIZE.toLong())
-            } catch (_: EOFException) {
-                return false
-            }
-        return head.all { it == ZERO_BYTE }
+    private fun startsWithVersionFlags(payloadSize: Long): Boolean {
+        val head = peekBytes(VERSION_FLAGS_SIZE)
+        return when {
+            payloadSize < VERSION_FLAGS_SIZE -> false
+            head == null -> false
+            else -> isFullBoxHeader(head) && firstChildSizeFits(payloadSize)
+        }
     }
+
+    /** Whether four bytes are the header of a FullBox: a version byte and three flag bytes. */
+    private fun isFullBoxHeader(head: ByteArray): Boolean {
+        val versionFits = head[0] <= MAX_FULL_BOX_VERSION
+        val flagsAreZero = head.drop(1).all { it == ZERO_BYTE }
+        return versionFits && flagsAreZero
+    }
+
+    /**
+     * Whether the four bytes after the version/flags field are the size of the first child.
+     *
+     * In the ISO layout they are, and a size that fits in the container. In the QuickTime layout
+     * they are the child's type, which is not a plausible size.
+     */
+    private fun firstChildSizeFits(payloadSize: Long): Boolean {
+        val eight = peekBytes(VERSION_FLAGS_SIZE + CHILD_SIZE_FIELD)
+        val childSize = eight?.let { be32(it, VERSION_FLAGS_SIZE) }
+        return when {
+            // Too short to hold a child header, so it cannot be the QuickTime layout.
+            payloadSize < VERSION_FLAGS_SIZE + CHILD_SIZE_FIELD -> true
+            childSize == null -> false
+            else -> childSize in MINIMUM_BOX_SIZE..(payloadSize - VERSION_FLAGS_SIZE)
+        }
+    }
+
+    /** The next [count] bytes of the source, without consuming them, or `null` if there are fewer. */
+    private fun peekBytes(count: Int): ByteArray? =
+        try {
+            source.peek().readByteArray(count.toLong())
+        } catch (_: EOFException) {
+            null
+        }
+
+    /** The 32-bit big-endian number at [offset] of [bytes]. */
+    private fun be32(
+        bytes: ByteArray,
+        offset: Int,
+    ): Long =
+        bytes.copyOfRange(offset, offset + LONG_SIZE).fold(0L) { acc, byte ->
+            (acc shl BYTE_BITS) or (byte.toLong() and BYTE_MASK)
+        }
 
     /**
      * Throws the payload of a leaf away, byte for byte, without ever holding it.
@@ -322,6 +372,24 @@ private const val TYPE_META: String = "meta"
 
 /** How wide the version/flags field of a FullBox is. */
 private const val VERSION_FLAGS_SIZE: Int = 4
+
+/** The highest version a FullBox of this format is allowed to declare. */
+private const val MAX_FULL_BOX_VERSION: Int = 1
+
+/** How wide the `size` field of a box header is. */
+private const val CHILD_SIZE_FIELD: Int = 4
+
+/** How wide a 32-bit number is. */
+private const val LONG_SIZE: Int = 4
+
+/** Keeps only the low byte, so a signed Kotlin byte reads back as its unsigned value. */
+private const val BYTE_MASK: Long = 0xFF
+
+/** Bits in a byte. Every shift in this file moves whole bytes. */
+private const val BYTE_BITS: Int = 8
+
+/** The smallest a box can be: its own header and nothing else. */
+private const val MINIMUM_BOX_SIZE: Long = 8
 
 /** The byte every field of a version-0, flags-0 FullBox holds. */
 private const val ZERO_BYTE: Byte = 0

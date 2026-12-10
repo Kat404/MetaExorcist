@@ -195,6 +195,46 @@ class IsoBmffTreeReaderTest {
             assertEquals(listOf("moov", "meta", "hdlr", "ilst"), nodes.map { it.type })
         }
 
+        /**
+         * A QuickTime `meta` whose first child claims a size of zero.
+         *
+         * That child opens with four zeros, exactly like a version/flags field, so a reader that
+         * tells the two layouts apart by those four bytes alone reads it as an ISO `meta`, swallows
+         * the rest of the container as an impossible box, and refuses a file it used to read.
+         */
+        @Test
+        fun `reads a QuickTime meta whose first child claims a size of zero`() {
+            val meta = box("meta", wire(0, "hdlr", ByteArray(12)))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr"), nodes.map { it.type })
+            assertTrue(nodes[2].extendsToEnd, "a size of zero means the child runs to the end of its scope")
+        }
+
+        /** A FullBox declares a version, and the format allows more than the zero. */
+        @Test
+        fun `reads the children of an ISO meta that declares a version of one`() {
+            val meta = box("meta", byteArrayOf(1, 0, 0, 0) + box("hdlr", ByteArray(20)) + box("ilst"))
+
+            val nodes = walk(box("moov", meta))
+
+            assertEquals(listOf("moov", "meta", "hdlr", "ilst"), nodes.map { it.type })
+        }
+
+        /**
+         * A `meta` with nothing in it, right in front of a box that declares a size of zero.
+         *
+         * Reading the empty payload as a version/flags field would take four bytes from the sibling
+         * behind it, and leave the container with a negative rest.
+         */
+        @Test
+        fun `reads a meta with an empty payload without a negative rest`() {
+            val nodes = walk(box("moov", box("meta") + wire(0, "free", ByteArray(4))))
+
+            assertEquals(listOf("moov", "meta", "free"), nodes.map { it.type })
+        }
+
         @Test
         fun `the real fixture's meta yields its children instead of swallowing them`() {
             val nodes = walk(SyntheticFixtures.bytes("moov-metadata.mp4"))

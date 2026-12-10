@@ -165,3 +165,17 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   cambia es lo que el lector informa de un `meta`, y eso es exactamente lo que pedía la issue. El
   umbral del subagente de auditoría de `AGENTS.md` no lo alcanza (no toca el saneador, no añade un
   tipo a `CONTAINER_TYPES`, no pasa de ~400 líneas escritas), así que no se lanzó.
+- **L11 — 2026-12-09, T3, la revisión del PR lo encontró**: la heurística que decidía «estos cuatro
+  bytes son version/flags» **confundía un hijo de QuickTime que declara `size == 0`** con el campo de
+  versión: el lector se tragaba el resto del `meta` y **rechazaba un fichero que antes leía**. Ese
+  `size == 0` dentro de un contenedor no es un hijo inválido: es lo que el propio KDoc del lector
+  documenta y resuelve contra el resto del contenedor.
+  El discriminador ahora son **ocho bytes**: los cuatro primeros tienen que ser una cabecera de
+  FullBox —versión 0 o 1 y flags a cero— **y los cuatro siguientes tienen que ser el tamaño del
+  primer hijo**, un número que quepa en el contenedor. En el estilo QuickTime, esos cuatro son el
+  **tipo** del hijo, que no es un tamaño plausible.
+  Con eso caen los dos avisos de la misma revisión: un `meta` que declara **versión 1** se lee bien
+  —antes se leía como si fuera QuickTime— y un `meta` **vacío** ya no deja un resto negativo, porque
+  el guard comprueba el tamaño del payload antes de restar.
+  RED con el código viejo: caen los tres tests nuevos —el de la versión 1, el del hijo con `size == 0`
+  y el del payload vacío—. Con el arreglo, los 22 verdes.
