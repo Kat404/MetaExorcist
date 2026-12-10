@@ -580,7 +580,7 @@ ci: ci-build
 
 # The gate the container runs: no network needed from here on
 [group('ci')]
-[doc('The in-container gate: doctor, tools lint, fixtures, suite, playback, oracle, acceptance, coverage. No network.')]
+[doc('The in-container gate: doctor, tools lint, fixtures, suite, playback, oracle, image gate, SEI floor, permissions gate, acceptance, coverage, build. No network.')]
 ci-gate:
     @just doctor
     @just qa-tools
