@@ -327,14 +327,14 @@ qa-sei: qa-files
       name=$(basename "$orig" | sed 's/^orig-//'); \
       clean="$QA_DIR/clean-$name"; \
       [ -e "$clean" ] || continue; \
-      before=$(grep -c 'GPGGA' "$orig" 2>/dev/null || true); \
-      after=$(grep -c 'GPGGA' "$clean" 2>/dev/null || true); \
+      before=$(grep -cE 'G[PN][A-Z]{3},' "$orig" 2>/dev/null || true); \
+      after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null || true); \
       before=${before:-0}; after=${after:-0}; \
       if [ "$after" -gt "$before" ]; then \
-        printf '  ✗ %s: el hueco del SEI ha CRECIDO — %s GPGGA en la entrada, %s en la salida\n' "$name" "$before" "$after"; \
+        printf '  ✗ %s: el hueco del SEI ha CRECIDO — %s sentencias NMEA en la entrada, %s en la salida\n' "$name" "$before" "$after"; \
         fail=1; \
       else \
-        printf '  ✓ %s: %s GPGGA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
+        printf '  ✓ %s: %s sentencias NMEA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
       fi; \
     done; \
     echo ""; \
@@ -506,20 +506,20 @@ qa-fast: test qa-playback
 
 # Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `build`.')]
-qa: qa-fast qa-tools qa-oracle qa-image build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `build`.')]
+qa: qa-fast qa-tools qa-oracle qa-image qa-sei build
     @echo ""
     @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
 
-# Everything, including the SEI gap meter (informative, not a gate)
+# Everything: `qa` already carries the image gate and the SEI ceiling.
 #
-# `qa-image` is inside `qa` already: the image half has an engine and a gate of its own, and a
-# pre-push gate that left the photographs out would be a gate about half the product.
+# Both halves of the product have an engine and a gate of their own now, so the pre-push gate covers
+# the photographs and the declared hole of the video too.
 [group('pipeline')]
-[doc('`qa` plus the `qa-sei` gap meter.')]
+[doc('`qa`, which already includes the image gate and the SEI ceiling.')]
 qa-all: qa
     @echo ""
-    @just qa-sei
+    @echo "✓ gate completo: suite, medio intacto, fotos sin GPS y el hueco del SEI acotado"
 
 # ===== CI (Podman) =====
 
