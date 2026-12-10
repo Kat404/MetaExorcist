@@ -292,3 +292,15 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   límites del KDoc y el fixture real) y cuatro del `valueOf`. Los tres ficheros que el verificador
   dejó no compilaban juntos —el segundo esperaba un `JpegTestData` más rico— y se reconciliaron
   antes de entrar.
+- **L20 — 2026-12-09, T5, el recheck acotado**: los cinco avisos **cerrados**, comprobados con las
+  sondas **originales** del verificador y sin buscar nada nuevo:
+  - un `APP2`, un `APP0`, un `COM` y un `APP13` que empiecen por las palabras de Exif **sobreviven**;
+  - un Exif con el offset de IFD0 desbordado **se descarta y la imagen sobrevive**;
+  - los bytes de relleno y el marcador suelto `FF 01` **dejan el `SOS` en su sitio**, y la imagen sale
+    byte a byte idéntica, sin un solo byte huérfano;
+  - el diagnóstico de `qa-image` **imprime el test que falla**, el mensaje y la traza;
+  - y `just qa` corre la puerta de imágenes **una sola vez**.
+  Y el verificador encontró dos huecos reales en los tests ya comprometidos: nada fijaba el
+  **desbordamiento** del offset de IFD0 —el test de Exif corrupto corrompía el *magic*, no el offset—,
+  y el **marcador suelto** no estaba probado, sólo los bytes de relleno. Con sus siete tests nuevos
+  —cinco de geometría y dos del `justfile`— el hueco queda cerrado: en la base fallan **7 de 7**.
