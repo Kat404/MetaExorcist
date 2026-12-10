@@ -143,7 +143,7 @@ tools/**
 | `N3` | Contrato de errores de dominio, sin okio ni excepciones crudas | S4 | inline | ✅ **Hecho 2026-10-14** — `SanitizationException`, 4 casos |
 | `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ✅ **Hecho 2026-10-14** — el probe de QA llama a `Sanitizer`, los 6 fixtures con `framemd5` idéntico |
 | `N4` | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ✅ **Hecho 2026-10-16** — 1.06 GiB con heap de 64 MB, 350 frames idénticos. Criterio 8 en PASS |
-| `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | 🟡 **DESBLOQUEADO 2026-12-09** — el bloqueo no eran las versiones: AGP 8.13.2 + Kotlin 2.4.21 + Gradle 9.5.1 configuran y construyen, si los plugins se declaran en el `plugins { }` de la raíz y se aplican en el módulo sin versión. El módulo **sigue sin estar en el árbol** → [`app-blocker.md`](./app-blocker.md) |
+| `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ✅ **Hecho 2026-12-10** — el módulo está en el árbol, compila un APK de 3.2 MB y el manifest declara **cero** permisos, con puerta que lo ejecuta → [`app-module.md`](./app-module.md) |
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
@@ -159,24 +159,22 @@ V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 ## Próximo paso
 
-El motor ISO-BMFF está terminado, y el motor de JPEG también. Esto no es otra capa: es el camino que
+El motor ISO-BMFF está terminado, y el motor de JPEG también. El módulo `:app` también: está en el
+árbol, se construye, y la imagen de la CI lo compila. Esto ya no es una capa más: es el camino que
 falta.
 
-1. **`A1`** — el módulo `:app` de verdad en el árbol: el `plugins { }` de la raíz, `include(":app")`,
-   el manifest sin permisos y la llamada a `:core`. El bloqueo ya está **medido y resuelto** →
-   [`app-blocker.md`](./app-blocker.md). Es la siguiente unidad, decidida por el owner el 2026-12-09.
-2. **`#19`** — el SDK de Android en la imagen de CI, para que la puerta se construya también fuera de
-   la máquina del owner.
-3. **`A2` → `A3` → `A4`** — SAF con los **dos modos** (copia por defecto, replacement opcional), modal
-   **por tanda** con omisión en ajustes, y el replacement limitado al destino elegido. **A2 sin `A1`
-   es una pantalla vacía**, por eso el orden importa y no es negociable.
-4. Después, en este orden: **`T1`** (telemetría, el único sitio donde somos superiores) e
+1. **`A2`** — SAF con los **dos modos** (copia por defecto, replacement opcional), con el original
+   intacto en modo copia. Es la unidad que trae la pantalla y el SAF, y la primera que puede quitar
+   una interfaz de verdad. **A2 sin `A1` sería una pantalla vacía**, por eso el orden importa.
+2. **`A3`** → **`A4`** — modal **por tanda** con omisión persistente en ajustes, y el replacement
+   limitado al destino elegido.
+3. Después, en este orden: **`T1`** (telemetría, el único sitio donde somos superiores) e
    **`ISO-1.7`** (HEIC, vertical 3).
 
 **Lo que ya no está pendiente, para que no se vuelva a proponer:** `V1` (hecha el 2026-10-14), `N4`
 —el criterio 8, medido con 1.06 GiB y heap de 64 MB el 2026-10-16— y `J1`–`J3` (2026-10-16 y
 2026-12-09; el criterio 2 es PASS desde el 2026-12-09, y la puerta de imágenes lo mide con
-`exiftool`).
+`exiftool`). `A1` también: el 2026-12-10, en [`app-module.md`](./app-module.md).
 
 **Lo que NO se va a hacer, y por qué, para que no se reabra el debate cada semana:**
 
@@ -263,16 +261,6 @@ _(se completa al cerrar cada unidad)_
   colarse con `R3-001` ni con las filas de API. Y el "Próximo paso" se imprimía con un único `awk`
   sobre todos los documentos, de modo que un párrafo obsoleto en cualquiera de ellos se leía como si
   fuera el plan vigente: ahora cada sección va etiquetada con su fichero.
-- **L7** — 2026-12-09, el bloqueo de `A1` **cayó**, y no era de versiones. Medido: **AGP 8.13.2 +
-  Kotlin 2.4.21 + Gradle 9.5.1** configuran y construyen un APK real, **sin tocar una versión**,
-  siempre que los plugins se declaren en el `plugins { }` de la raíz y se apliquen en el módulo sin
-  versión. La causa: el diagnóstico del plugin de Kotlin castea la extensión `"android"` del AGP a
-  `com.android.build.gradle.BaseExtension`, y con los dos plugins en classloaders distintos el cast
-  falla y sale como «class not found» — un error que parece de versión y no lo es. La matriz de
-  intentos, el error literal de cada uno y lo que este documento tenía mal están en
-  [`app-blocker.md`](./app-blocker.md). El módulo **sigue sin estar en el árbol**: eso es `A1`, la
-  siguiente unidad.
-
 ---
 
 ## J3 · por qué estaba a medias, y cómo se cerró

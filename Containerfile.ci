@@ -42,6 +42,7 @@ RUN set -eux; \
     pacman -Syu --noconfirm --needed --disable-download-timeout \
         bash \
         ca-certificates \
+        curl \
         ffmpeg=2:9.1 \
         git \
         jdk21-openjdk \
@@ -52,6 +53,7 @@ RUN set -eux; \
         ripgrep \
         ruff \
         ty \
+        unzip \
     ; \
     true
 
@@ -89,6 +91,40 @@ ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 # glibc ya trae C.UTF-8; esto no es un truco de Alpine, es decir en voz alta que la JVM lee el locale.
 ENV LANG=C.UTF-8
 
+# EL SDK DE ANDROID, y por qué está aquí.
+#
+# La imagen es Arch y Arch **no tiene paquetes del SDK**: el `android-sdk` del AUR no es una fuente
+# reproducible, y una imagen cuyas versiones no se pueden fijar no es una imagen de QA. Así que se baja el
+# MISMO zip que usa el host —cmdline-tools build 15859902, que es la 22.0— y se instalan los MISMOS
+# paquetes que el host tiene: `platforms;android-36`, `build-tools;36.0.0` y `platform-tools`.
+#
+# El SHA256 del zip se COMPRUEBA, igual que se comprueba la versión de ffmpeg: un zip distinto con el
+# mismo nombre instalaría un SDK distinto, y la puerta construiría otra cosa que la del host.
+#
+# Las licencias se aceptan antes de instalar, no después: `sdkmanager` las pide y en una imagen no hay
+# quien conteste. `yes |` las acepta todas, que es lo que hace el instalador en modo no interactivo.
+#
+# Esto engorda la imagen ~350 MB (el zip son 181 MB, y el SDK instalado ocupa más). A cambio, la puerta
+# compila `:app` DENTRO de la imagen, que es justo lo que la hacía imposible: sin esto, el módulo
+# Android sólo se construía en la máquina del owner.
+ENV ANDROID_HOME=/opt/android-sdk
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+RUN set -eux; \
+    mkdir -p "$ANDROID_HOME/cmdline-tools"; \
+    curl -fsSL -o /tmp/cmdline-tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"; \
+    echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/cmdline-tools.zip" \
+        | sha256sum -c -; \
+    unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools; \
+    mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"; \
+    rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip; \
+    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null; \
+    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+        "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null; \
+    rm -rf "$ANDROID_HOME/.temp"; \
+    chmod -R a+rX "$ANDROID_HOME"; \
+    echo "SDK instalado: $(cat "$ANDROID_HOME/cmdline-tools/latest/source.properties" | grep Pkg.Revision)"
+
 COPY --chown=builder:builder gradle/ /repo/gradle/
 COPY --chown=builder:builder gradlew /repo/gradlew
 COPY --chown=builder:builder settings.gradle.kts build.gradle.kts gradle.properties /repo/
@@ -98,6 +134,7 @@ COPY --chown=builder:builder settings.gradle.kts build.gradle.kts gradle.propert
 # nada que tape el agujero.
 COPY --chown=builder:builder core/ /repo/core/
 COPY --chown=builder:builder data-iso/ /repo/data-iso/
+COPY --chown=builder:builder app/ /repo/app/
 COPY --chown=builder:builder tools/ /repo/tools/
 COPY --chown=builder:builder justfile /repo/justfile
 # detekt y ktlint leen su configuración de la raíz. Sin estos dos ficheros, el `check` falla
@@ -109,10 +146,21 @@ WORKDIR /repo
 # Humo: la imagen tiene que servirse sola. Esto falla el BUILD de la imagen, y con él el job de CI,
 # si alguien vuelve a dejar un módulo fuera. El fallo es en la construcción, no en el gate: antes
 # de que nada más corra.
-RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -f /repo/detekt.yml
+#
+# El SDK también se comprueba aquí: si la descarga falla o el instalador no instala lo que hace
+# falta, el fallo tiene que ser el build de la imagen, no un error de Gradle tres minutos después.
+RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -d /repo/app/src/main \
+    && test -f /repo/detekt.yml \
+    && test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+    && test -d "$ANDROID_HOME/platforms/android-36" \
+    && test -d "$ANDROID_HOME/build-tools/36.0.0"
 
 # El caché de Gradle se calienta aquí para que el gate no dependa de la red. Los dos módulos: uno
 # que no se compila en la imagen es un módulo cuyos tests el gate nunca ejecuta.
+#
+# `:app` entra también, y con él el SDK: el warm compila el APK, así que la imagen baja el AGP, el
+# Kotlin Android y las dependencias de `androidx` —que es lo que hace que el gate pueda construir
+# el módulo sin red—.
 #
 # `GRADLE_CACHE` es configurable porque en CI el caché se MONTA desde el runner, y `podman build` no
 # tiene `--user`: para leer un directorio del host el paso tiene que poder correr como root —en
@@ -126,10 +174,17 @@ RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -f /r
 ARG GRADLE_CACHE=/home/builder/.gradle
 ENV GRADLE_USER_HOME=/home/builder/.gradle
 USER root
-RUN chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
+# El `set -eux` de este paso no es decoración. SIN él, un Gradle que falla NO aborta el shell: el `;`
+# que sigue al comando deja el paso con código 0, la imagen se Etiqueta igual, y el gate de después
+# corre contra un caché de Gradle frío —que necesita red— sin que nadie se entere. Medido el
+# 2026-12-10: un módulo sin su directorio en la imagen se saltaba este fallo y la imagen salía
+# "construida". Con `set -eux`, el fallo es el del build de la imagen, que es donde debe estar.
+RUN set -eux; \
+    chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
     ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
         :core:compileKotlin :core:compileTestKotlin \
-        :data-iso:compileKotlin :data-iso:compileTestKotlin >/dev/null; \
+        :data-iso:compileKotlin :data-iso:compileTestKotlin \
+        :app:assembleDebug >/dev/null; \
     if [ "$GRADLE_CACHE" != "/home/builder/.gradle" ]; then \
         cp -a "$GRADLE_CACHE/." /home/builder/.gradle/; \
     fi; \

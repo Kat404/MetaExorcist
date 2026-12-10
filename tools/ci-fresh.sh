@@ -26,9 +26,16 @@ cd "$WORK" || exit 2
 
 # Todo lo que una corrida anterior deja detrás y un clon no trae. Los fixtures SÍ se borran: es
 # justo lo que hay que regenerar aquí para probar la ruta completa.
-rm -rf data-iso/src/test/resources/generated build .gradle core/build data-iso/build
+#
+# `local.properties` también se borra, y es el mismo caso: está gitignorado, así que un clon no lo
+# trae, y el que hay en el host apunta al SDK **de la máquina del owner** —una ruta que en el
+# contenedor no existe—. El SDK del contenedor lo da `ANDROID_HOME`, y el AGP cae a él cuando
+# `sdk.dir` no existe: medido, con `sdk.dir` inválido el build sigue, con un aviso.
+rm -rf data-iso/src/test/resources/generated build .gradle core/build data-iso/build app/build
+rm -f local.properties
 echo "  · fixtures: $(ls data-iso/src/test/resources/generated 2>/dev/null | wc -l) (esperado 0)"
-echo "  · artefactos de build: $(ls -d build .gradle core/build data-iso/build 2>/dev/null | wc -l) (esperado 0)"
+echo "  · artefactos de build: $(ls -d build .gradle core/build data-iso/build app/build 2>/dev/null | wc -l) (esperado 0)"
+echo "  · local.properties: $([ -f local.properties ] && echo presente || echo ausente) (esperado ausente)"
 
 echo ""
 echo "── el generador tiene que producir los MISMOS bytes que el host ──"

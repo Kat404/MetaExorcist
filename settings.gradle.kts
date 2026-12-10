@@ -11,11 +11,10 @@ pluginManagement {
     // version. Applied per module, the second resolution fails with "the plugin is already on the
     // classpath with an unknown version". Declaring them here puts each on the root classpath once,
     // with a version, which is what makes the per-module `alias` calls resolve.
-    // Declarados pero sin aplicar: `:app` está bloqueado por incompatibilidad de toolchain, y su
-    // historia medida está en odd/tasks/app-blocker.md. Gradle se bajó a 9.5.1 y el gate entero sigue
-    // verde; lo que falta es una pareja AGP + Kotlin que se pueda configurar.
-    // id("com.android.application") version "8.13.2" apply false
-    // id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+    //
+    // The Android plugins are declared in the ROOT `build.gradle.kts`, not here: `pluginManagement`
+    // is about WHERE a plugin comes from, and what decides whether `:app` can be configured at all is
+    // whether the AGP and the Kotlin plugin share a classloader. See odd/tasks/app-blocker.md.
 }
 
 dependencyResolutionManagement {
@@ -29,4 +28,4 @@ rootProject.name = "MetaExorcist"
 
 include(":core")
 include(":data-iso")
-// include(":app")  A1 BLOQUEADO — ver odd/tasks/app-blocker.md
+include(":app")

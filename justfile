@@ -71,25 +71,30 @@ doctor:
     elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
     else missing exiftool "NO está en PATH en esta máquina; está en /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "lo necesita qa-oracle; sin él no hay oráculo diferencial"; fi; \
-    echo "── Android SDK (devDependency local; no hace falta tocar el PATH) ──"; \
+    echo "── Android SDK (lo necesita :app; :core y :data-iso siguen sin él) ──"; \
     sdk=""; \
-    if [ -f local.properties ]; then sdk=$(sed -n 's/^sdk\.dir=//p' local.properties); fi; \
-    if [ -z "$sdk" ]; then sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.local/share/android-sdk}}"; fi; \
-    if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then \
+    for candidate in \
+        "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
+        "${ANDROID_SDK_ROOT:-}" \
+        "${ANDROID_HOME:-}" \
+        "$HOME/.local/share/android-sdk"; do \
+      [ -n "$candidate" ] || continue; \
+      if [ -x "$candidate/cmdline-tools/latest/bin/sdkmanager" ]; then sdk="$candidate"; break; fi; \
+    done; \
+    if [ -n "$sdk" ]; then \
       ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') en ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
         if [ -d "$sdk/$pkg" ]; then ok "$label" "instalado"; \
-        else echo "  · $label AUSENTE — instálalo con sdkmanager usando ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
+        else missing "$label" "AUSENTE — sin esto :app no compila; instálalo con sdkmanager usando ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
       done; \
       echo "  · si mueves el SDK, actualiza sdk.dir en local.properties (está gitignorado)"; \
     else \
-      echo "  · sdk        AUSENTE — bloquea ExifInterface, la verificación V1 y todo :app"; \
-      echo "               instálalo con cmdline-tools y apunta local.properties -> sdk.dir"; \
+      missing sdk "AUSENTE — bloquea :app y la verificación V1; instálalo con cmdline-tools y apunta local.properties -> sdk.dir"; \
     fi; \
     echo ""; \
     if [ $fail -ne 0 ]; then echo "QA degradado: falta toolchain dura."; exit 1; fi; \
-    echo "Toolchain completo. :data-iso corre entero sin el SDK; el SDK es lo que desbloquea :app y la verificación V1."
+    echo "Toolchain completo. :core y :data-iso corren enteros sin el SDK; el SDK es lo que construye :app."
 
 # Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
 #
@@ -119,17 +124,25 @@ fixtures-check:
 
 # ===== Build & Check =====
 
-# Assemble and test :core and :data-iso
+# Assemble and test every module
+#
+# `:app` is in here because a module the build never touches is a module nobody notices is broken.
+# That was the whole point of the `A1` blocker: `just build` was scoped to the two JVM modules, so
+# the app could rot in the tree without a single red. `:app:assembleDebug` also needs the Android
+# SDK, which `just doctor` now checks as a hard dependency.
 [group('check')]
-[doc('Assemble and test :core and :data-iso.')]
+[doc('Assemble and test :core, :data-iso and :app.')]
 build:
-    @bash tools/gw :core:build :data-iso:build
+    @bash tools/gw :core:build :data-iso:build :app:assembleDebug
 
 # Every Gradle check in every module
 #
 # Both modules are listed because a module whose checks the gate never runs is a module with no
 # checks at all, as far as the gate is concerned. `:core` was missing here while `build` did run
 # it, so the build and the gate disagreed about what "checked" means.
+#
+# `:app` is NOT in here: it has no lint configuration yet, and detekt and ktlint on Android
+# sources is its own unit with its own settings. The app IS built by `just build`.
 [group('check')]
 [doc('Every Gradle check in :core and :data-iso.')]
 check:
@@ -470,6 +483,20 @@ qa-image: fixtures-check
     if [ $fail -ne 0 ]; then echo "  · el motor de imágenes dejó pasar metadatos"; exit 1; fi; \
     echo "  ✓ las fotos salen sin GPS, con la orientación puesta y decodificando"
 
+# The app asks the system for NOTHING
+#
+# Spec S2 of `odd/tasks/app-module.md`: the app reaches files through the Storage Access Framework,
+# so the user picks the file and the app never asks for `READ_EXTERNAL_STORAGE`. The product's claim
+# is that it requests no permission at all, and a claim nobody executes is a comment.
+#
+# This layer READS the manifest and fails on the first permission it finds. It needs no SDK and no
+# build, so it runs everywhere the gate runs — which is the point: a permission added by accident
+# turns the gate red the same day it is added.
+[group('qa')]
+[doc('Gate for the app: fails if the manifest declares any runtime permission.')]
+qa-manifest:
+    @python3 tools/qa-manifest.py
+
 # Lint. Reports honestly why it cannot run here instead of pretending it passed
 #
 # detekt derives --jvm-target from the JVM running Gradle. `java` on this host is 27, a value detekt
@@ -506,20 +533,21 @@ qa-fast: test qa-playback
 
 # Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `build`.')]
-qa: qa-fast qa-tools qa-oracle qa-image qa-sei build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
+qa: qa-fast qa-tools qa-oracle qa-image qa-sei qa-manifest build
     @echo ""
     @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
 
 # Everything: `qa` already carries the image gate and the SEI ceiling.
 #
 # Both halves of the product have an engine and a gate of their own now, so the pre-push gate covers
-# the photographs and the declared hole of the video too.
+# the photographs and the declared hole of the video too. And the app has its own: it declares zero
+# permissions, and that is checked, not asserted.
 [group('pipeline')]
-[doc('`qa`, which already includes the image gate and the SEI ceiling.')]
+[doc('`qa`, which already includes the image gate, the SEI ceiling and the permissions gate.')]
 qa-all: qa
     @echo ""
-    @echo "✓ gate completo: suite, medio intacto, fotos sin GPS y el hueco del SEI acotado"
+    @echo "✓ gate completo: suite, medio intacto, fotos sin GPS, hueco del SEI acotado y cero permisos"
 
 # ===== CI (Podman) =====
 
@@ -552,7 +580,7 @@ ci: ci-build
 
 # The gate the container runs: no network needed from here on
 [group('ci')]
-[doc('The in-container gate: doctor, tools lint, fixtures, suite, playback, oracle, acceptance, coverage. No network.')]
+[doc('The in-container gate: doctor, tools lint, fixtures, suite, playback, oracle, image gate, SEI floor, permissions gate, acceptance, coverage, build. No network.')]
 ci-gate:
     @just doctor
     @just qa-tools
