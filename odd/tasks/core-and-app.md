@@ -49,7 +49,8 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
 - **S4** · Todo error que sale de la fachada es un **tipo del dominio**, traducible a un mensaje en
   español, sin okio ni `IndexOutOfBoundsException` ni `OutOfMemoryError` llegándose al usuario.
 - **S5** · La memoria está **acotada por `moov`**, nunca por el fichero. Con un vídeo de 1 GB el pico
-  no crece. Esto ya está escrito en el código y **todavía no está medido**: es el criterio 8.
+  no crece. Esto ya está escrito en el código y **medido desde el 2026-10-16**: es el criterio 8, y
+  está en PASS —1.06 GiB con heap de 64 MB y los frames idénticos (`N4` más abajo).
 - **S6** · La app se declara **cero permisos en runtime**. El acceso a ficheros va por el Storage
   Access Framework, así que el usuario elige y la app nunca pide `READ_EXTERNAL_STORAGE`.
 - **S7** · Hay **dos modos de guardado**, y el owner los redujo de tres a dos el 2026-10-14 porque los
@@ -171,8 +172,9 @@ El motor ISO-BMFF está terminado. Esto no es otra capa: es el camino que falta.
    importa y no es negociable.
 4. **`N4`** — criterio 8: fixture de 1 GB y pico de memoria medido. Barato, y en un móvil es la
    diferencia entre funcionar y reventar.
-5. Después, en este orden: **`J1`–`J3`** (parser JPEG propio, cierra el criterio 2), **`T1`**
-   (telemetría, el único sitio donde somos superiores), y **`ISO-1.7`** (HEIC, vertical 3).
+5. Después, en este orden: **`T1`** (telemetría, el único sitio donde somos superiores) e
+   **`ISO-1.7`** (HEIC, vertical 3). **`J1`–`J3` ya están hechas** (2026-10-16 y 2026-12-09): el
+   criterio 2 es PASS desde el 2026-12-09, y la puerta de imágenes lo mide con `exiftool`.
 
 **Lo que NO se va a hacer, y por qué, para que no se reabra el debate cada semana:**
 

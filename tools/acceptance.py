@@ -49,6 +49,26 @@ def deep(buf, off, end, wanted):
     return found
 
 
+def criterion_2_no_raw_gps():
+    """La salida no debe llevar GPS: en las fotos, con exiftool, que es el oráculo real.
+
+    El criterio depende del motor de imágenes (F1-05), que existe desde el 2026-12-09, y su prueba
+    ES la puerta de imágenes: `just qa-image` sanitiza cada fixture, cuenta con `exiftool` los
+    campos GPS que quedan, comprueba que la orientación se conserva y que la salida decodifica.
+    Un `grep -c GPS` no valdría: el IFD GPS guarda racionales numéricos y nunca la palabra.
+    """
+    gate = subprocess.run(
+        ["just", "qa-image"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if gate.returncode != 0:
+        failures = [line.strip() for line in gate.stdout.splitlines() if "✗" in line]
+        return False, "; ".join(failures)[:200] or "la puerta de imágenes falla"
+    return True, "la puerta de imágenes está verde: 0 campos GPS en las fotos"
+
+
 def criterion_4_moov_never_grows():
     """The resulting moov must never be larger than the original one."""
     for orig in sorted(QA.glob("orig-*.mp4")):
@@ -145,7 +165,12 @@ MATRIX = [
         "V3",
         criterion_1_byte_exact_roundtrip,
     ),
-    ("2", "el archivo de salida no contiene GPS en crudo", "V1", None),
+    (
+        "2",
+        "el archivo de salida no contiene GPS en crudo",
+        "V1",
+        criterion_2_no_raw_gps,
+    ),
     ("3", "el MP4 resultante se reproduce y stsz es coherente", "V2", None),
     (
         "4",
@@ -175,13 +200,14 @@ MATRIX = [
 ]
 
 REASONS = {
-    "2": "NO PROBADO — el motor de imágenes ya existe (desde el 2026-12-09) y `just qa-image` "
-    "mide que la foto sale con 0 campos GPS; V1 pedía la verificación con ExifInterface, que no "
-    "se hace porque el motor trae su propio parser.",
-    "3": "NO PROBADO por decisión — la coherencia de `stsz` tras cirugía SEI no se va a hacer: el "
-    "2026-12-09 se decidió no cablear la cirugía (ver `odd/tasks/iso-1-9-sei.md`). La reproducción "
-    "sí se prueba en `just qa-playback`, y `just qa-sei` acota el hueco: falla si crece.",
-    "7": "NO PROBADO — es ISO-1.8 (lectura seekable + fallback no seekable).",
+    "3": "NO PROBADO por decisión — la coherencia de `stsz` tras cirugía SEI se DESCARTÓ el "
+    "2026-12-09 (ver `odd/tasks/iso-1-9-sei.md` §Work unit 4): el hueco es sintético y cablearlo "
+    "exige una tabla de muestras y dos pasadas sobre una fuente reabrible, con una dependencia "
+    "con ISO-1.8 sin construir. La reproducción sí se prueba en `just qa-playback`, y `just qa-sei` "
+    "acota el hueco: falla si crece.",
+    "7": "NO PROBADO — entra en el alcance de 1.0, no en el de 0.x: la app leerá de un "
+    "`ContentResolver`, que no es seekable, y las dos rutas tienen que dar el mismo resultado. Lo "
+    "desbloquea ISO-1.8 (lectura seekable + fallback no seekable).",
 }
 
 
