@@ -7,8 +7,9 @@ Metadata anonymization tool for Android video and photos. It reads an MP4, a MOV
 strips everything that says where and when it was recorded, and leaves the media intact byte for
 byte.
 
-**There is no app yet.** This is the engine and its front door, measured and verified; the Android
-app is the end of the road and it is not there yet. That is explained below, without adornment.
+**There is no app yet.** This is the engine and its front door, measured and verified, plus the
+Android module that wraps them — which builds, and declares **zero** runtime permissions. What is
+missing is the screen. That is explained below, without adornment.
 
 ## What it does today
 
@@ -43,8 +44,10 @@ the rest of the media stream. MetaExorcist removes identity, it does not re-enco
 - **GPS inside an SEI NAL in `mdat`.** A declared gap with a floor under it: `just qa-sei` measures
   it file by file and **fails if the gap grows** — the output may never carry more GPS than the
   input did. The gap is not hidden; it is bounded.
-- **No app, no CLI, no installer.** What there is, is a library with a front door
-  (`Sanitizer.sanitize`) and its cold facade.
+- **No screen, no CLI, no installer.** The Android module exists and builds — an APK with **zero
+  runtime permissions**, checked by a gate that fails the day a permission appears — but the file
+  picker, the per-batch confirmation and the two save modes are still open work. What there is, is a
+  library with a front door (`Sanitizer.sanitize`) and its cold facade.
 
 These four are open work and each one has its issue. The full list is in
 [`odd/tasks/`](odd/tasks/), which is the project's execution record.
@@ -68,14 +71,16 @@ What is measured, and does not stay at the level of words:
 | Suite | 223 tests, 0 failures |
 | Fixtures | the ones the CI container generates and the host's are **the same bytes** |
 
-The `:app` module — the Android app — is **not in the tree yet**, and the reason has changed. The
-blocker used to be version compatibility: no stable combination of Android Gradle Plugin, Kotlin and
-Gradle configured the module with the current toolchain. That was measured to the last error and is
-written in [`odd/tasks/app-blocker.md`](odd/tasks/app-blocker.md), with the attempt matrix and the
-literal error of each attempt. The versions turned out to be fine: **AGP 8.13.2 + Kotlin 2.4.21 +
-Gradle 9.5.1** work, as long as the plugins are declared in the root `plugins { }` and applied in
-the module without a version. The module itself is the next piece of work. The Gradle wrapper was
-not touched to force anything.
+The `:app` module — the Android app — **is in the tree since 2026-12-10**, and it builds: an APK
+of 3.2 MB, with **zero runtime permissions**, and a gate that fails the day a permission appears. It
+has **no screen yet**: the file picker, the per-batch confirmation and the two save modes are `A2`
+to `A6`, and each has its own issue.
+
+The blocker that kept the module out of the tree was measured to the last error and written in
+[`odd/tasks/app-blocker.md`](odd/tasks/app-blocker.md), with the attempt matrix and the literal error
+of each attempt. It was never the versions: **AGP 8.13.2 + Kotlin 2.4.21 + Gradle 9.5.1** work, as
+long as the plugins are declared in the root `plugins { }` and applied in the module without a
+version. The Gradle wrapper was not touched to force anything.
 
 ## Build and test
 
@@ -85,8 +90,8 @@ Everything goes through [`just`](https://github.com/casey/just). The real list o
 ```sh
 just doctor        # check the toolchain and warn about what is missing
 just fixtures      # generate the synthetic fixtures (costs real time: ffmpeg and exiftool for real)
-just test          # the JVM suite of :core and :data-iso
-just qa            # the full gate: suite, media intact, differential oracle, image gate, SEI floor, build
+just test          # the JVM suite of :core and :data-iso — no Android SDK needed
+just qa            # the full gate: suite, media intact, differential oracle, image gate, SEI floor, permissions gate, build
 ```
 
 The full gate **inside the QA image**, from a clean clone, which is how CI runs it:
@@ -117,10 +122,12 @@ reason that has nothing to do with the code.
 | mat2 | 0.15 | the differential oracle: field by field, against MetaExorcist |
 | just | 1.59 | the recipes |
 | podman | 6.x | the QA image |
+| Android SDK | cmdline-tools 22.0, platform 36, build-tools 36.0.0 | build `:app` — and only `:app` |
 
 `exiftool` is not in this machine's `PATH`: it lives at `/usr/bin/vendor_perl/exiftool`. All Gradle
 goes through `tools/gw`, which is the one place where the JDK requirement the analysis accepts
-lives.
+lives. The Android SDK is a local dependency of `:app` only: `just test` and `just qa-fast` run
+without it, but `just build` and `just qa` do not.
 
 ## How it is used, today
 
