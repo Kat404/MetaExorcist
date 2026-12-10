@@ -137,6 +137,16 @@ vive en `/opt/android-sdk` y llega al build por `ANDROID_HOME`/`ANDROID_SDK_ROOT
 de Gradle del warm, que ahora baja el AGP y las dependencias de `androidx`. Es el precio de que la
 puerta construya el módulo Android **dentro** de la imagen y no sólo en la máquina del owner.
 
+**Lo que cuesta en tiempo**: el job de la CI pasa de **3 m 35 s a 6 m 13 s**. La causa es el warm:
+ahora compila `:app` también, así que baja el AGP y el Kotlin Android, y la imagen descarga el zip
+del SDK. El `timeout-minutes` del workflow son 60, así que hay margen de sobra; pero el doble de
+tiempo es el precio de que la puerta construya el módulo **fuera** de la máquina del owner.
+
+**Un aviso que sale y es inocuo**: `SDK processing. This version only understands SDK XML versions up
+to 3 but an SDK XML file of version 4 was encountered`. Es el AGP 8.13.2 hablando de un SDK más
+nuevo que él. No rompe nada —el APK se empaqueta igual— pero avisa, y un aviso en todos los runs
+es ruido que enseña a ignorar los avisos.
+
 **Una decisión que NO es de esta unidad**: el SDK se instala en la imagen, pero `just doctor` lo
 sigue tratando como dependencia DURA —antes era informativa porque `:app` no existía. Lo que sigue
 siendo cierto es que `:core` y `:data-iso` corren enteros sin él, y eso no lo toca nadie.
@@ -246,3 +256,23 @@ eso, el build del contenedor arrastra el aviso del AGP por una ruta que allí no
   `dependencies` **no** lo baja (resuelve el grafo, no el artefacto); la tarea `test` sí. El rojo se
   documenta aquí, **no se tapa**: se volvió a correr y pasó. Arreglarlo —que el warm de la imagen
   resuelva también el runtime classpath— es trabajo aparte, y **no** entra en esta unidad.
+- **L6 — 2026-12-10, las dos unidades, publicadas**: el README en inglés es el **PR #49** (mergido) y
+  esta unidad es el **PR #50** (mergido). Los cinco PRs de la pila —#42, #43, #44, #45 y #47— se
+  mergearon antes, en ese orden, con dos conflictos resueltos a mano: ver **L4** en
+  `core-and-app.md`.
+- **L7 — 2026-12-10, el 429 ha vuelto a morder, y ahora en el BUILD de la imagen**: el gate del PR #51
+  salió en rojo en **1 m 34 s** —mucho menos que los 6 m 13 s del PR #50, que pasó—, y el motivo fue
+  el mismo de **L5**: un **HTTP 429 de Maven Central**, esta vez resolviendo las dependencias
+  transitivas del AGP (`tink`, `flatbuffers`, `tensorflow-lite-metadata`, `grpc`…).
+
+  **Lo que este caso deja ver, y es lo bueno**: el fallo ocurrió en el **warm**, y el warm abortó el
+  build de la imagen —«Error: building at STEP ...: exit status 1»— en vez de etiquetar una imagen
+  rota. Eso es el `set -eux` de esta unidad funcionando: el mismo 429 que antes habría salido con una
+  imagen "construida" y un gate que necesitaba red sin que nadie lo supiera.
+
+  **El riesgo que introduce esta unidad**: la imagen ahora necesita Maven Central en el build, para
+  las ~40 dependencias que arrastra el AGP. Maven Central limita por IP, y una ráfaga de jobs lo
+  tumba. **El caché de Gradle de la CI lo amortigua**: el warm baja esas dependencias al caché del
+  runner, y `actions/cache` las guarda —medido: el caché pasó de **291 MB a 454 MB** con el AGP
+  dentro—, así que los runs siguientes las restauran y no las vuelven a pedir. El primer run tras un
+  cambio del catálogo de versiones es el que paga.
