@@ -55,11 +55,11 @@ Estas cosas son trabajo abierto y cada una tiene su issue. La lista completa est
 
 Los ocho criterios de aceptación del motor, medidos por `just qa-acceptance`:
 
-- **5 PASS · 0 FAIL · 3 NO PROBADO**
+- **6 PASS · 0 FAIL · 2 NO PROBADO**
 
-Los tres que no están probados son la coherencia de `stsz` tras cirugía dentro de `mdat` —que no se
-va a hacer, por decisión—, la lectura de fuentes no seekable, y la verificación V1 de las fotos por
-la vía de ExifInterface. **Un NO PROBADO aquí es deuda declarada, no verde disfrazado**: el gate
+Los dos que no están probados son la coherencia de `stsz` tras cirugía dentro de `mdat` —que se
+descartó por decisión el 2026-12-09, con su coste medido— y la lectura de fuentes no seekable, que
+entra en el alcance de 1.0. **Un NO PROBADO aquí es deuda declarada, no verde disfrazado**: el gate
 imprime el motivo al lado de cada uno.
 
 Lo que sí está medido y no se queda en la palabra:
