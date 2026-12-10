@@ -473,9 +473,10 @@ El plan está en [`core-and-app.md`](./core-and-app.md) y manda sobre el orden d
    fichero fragmentado real: no existen `stsz`, `stco`, `co64` ni `stsc`. Los offsets viven en
    `tfhd`/`trun` dentro de cada `traf`, repartidos por varios `moof`, y no hay `moov` que rellenar
    para preservar la geometría. **No es el mismo motor sobre más cajas: es otro problema.**
-5. Lo siguiente, en orden: **fachada de formato + escritura atómica → cerrar la vertical MP4 →
-   módulo `:app` con SAF y cero permisos**. Después la mitad JPEG con parser propio, luego `TELEM`,
-   luego HEIC.
+5. Lo siguiente, en orden: **módulo `:app` con SAF y cero permisos** → `TELEM` (telemetría, el único
+   sitio donde somos superiores) → `ISO-1.7` (HEIC). La fachada de formato y la escritura atómica
+   están hechas desde el 2026-10-14 (`N1`–`N3`, `V1`), y la mitad JPEG con parser propio desde el
+   2026-12-09 (`J1`–`J3`).
 
 ## Justificación de cambios aceptados
 
