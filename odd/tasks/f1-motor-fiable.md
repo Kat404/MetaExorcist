@@ -86,7 +86,7 @@ F1 encima de la mesa.
 | `T1` | F1-01: la copia de nivel superior valida la cabecera            | S1    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
 | `T2` | F1-02: el saneador de `moov` tiene tope de profundidad            | S2    | inline | ✅ **Hecho 2026-12-09** — PR #41 |
 | `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ✅ **Hecho 2026-12-09** — `8e45121` |
-| `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ⬜ |
+| `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ✅ **Hecho 2026-12-09** — `adc1528` |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ⬜ |
 | `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ⬜ |
 
@@ -179,3 +179,50 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   el guard comprueba el tamaño del payload antes de restar.
   RED con el código viejo: caen los tres tests nuevos —el de la versión 1, el del hijo con `size == 0`
   y el del payload vacío—. Con el arreglo, los 22 verdes.
+- **L12 — 2026-12-09, T4, las cuatro aserciones débiles**: todas con la misma forma —el test pasaba
+  aunque el comportamiento estuviera roto— y todas en `:data-iso`:
+  1. **El test de marcas de tiempo daba por bueno un prefijo `0,0,0,0`**, que es la versión y los
+     flags en cero —y la producción los **preserva**—, así que un saneador que pusiera a cero el
+     byte de versión pasaba. Ahora los flags llevan `0x001234`, que es la única forma de distinguir
+     «preservado» de «puesto a cero».
+  2. **El test de los offsets del fixture aceptaba uno de siete tipos** en cada posición (`ftyp`,
+     `free`, `mdat`, `moov`, `uuid`, `skip`, `moof`). Si el tipo correcto es uno solo, se escribe
+     el tipo solo.
+  3. **El test del SEI afirmaba un delta de «66 bytes»** sin decir qué bytes cambiaban. Ahora
+     compara byte a byte contra el NAL con el mensaje del GPS quitado, y ese quitado se calcula a
+     mano: el campo ff-coded se lee hacia atrás, a partir de donde empieza la carga útil.
+  4. **El recorrido de las cajas de nivel superior sumaba los tamaños que devolvía el parser bajo
+     prueba**: la expectativa salía del código que tenía que probar. Los offsets ahora son
+     constantes medidas en el fichero con `grep -abo`.
+- **L13 — 2026-12-09, T4, los cuatro mutantes**: cada aserción nueva se comprobó con un mutante a
+  mano, aplicado y revertido:
+
+  | Caso | Mutante | Observado |
+  |---|---|---|
+  | marcas de tiempo | `zeroTimestamps` rellena desde el byte 0 | 6 tests en rojo: «array contents differ at index [0], expected: <1> but was: <0>» |
+  | offsets del fixture | la expectativa de un offset a `skip` | rojo: «expected 'skip' at byte 36 but found 'free'»; la comprobación de los siete lo habría dejado pasar |
+  | SEI | el saneador **blanca** el mensaje en vez de quitarlo | mismo tamaño y sin `GPGGA`: el test viejo pasaba, el nuevo cae: «array lengths differ, expected: <7> but was: <104>» |
+  | recorrido | `payloadSize` descuenta un byte de más | rojo en los tres fixtures |
+
+  Y una honestidad que toca escribir: **el cuarto mutante también lo habría cazado el recorrido
+  viejo**. Su defecto no era ciego, era **autorreferencial** —decidía lo correcto con los números
+  del código bajo prueba, así que sólo podía confirmar que el parser era coherente consigo mismo,
+  nunca que coincidía con el fichero.
+- **L14 — 2026-12-09, T4, la evidencia**: `just qa` verde entero. `just coverage` **sube**:
+  `:data-iso` de 90 %/84 % a **92 %/85 %**, `:core` igual en 85 %/68 %. Y un riesgo que hereda esta
+  unidad: los offsets escritos a mano son un contrato con la versión de FFmpeg, así que
+  `IsoBmffBoxSequenceTest` se ha summedido a ese contrato con la misma dependencia que
+  `IsoBmffFindingsTest`. Los dos mensajes de aserción lo dicen, para que quien los vea mire el
+  fixture y no el parser.
+  `Risk: none`: la unidad no toca producción —es la red de seguridad, no el motor—, así que no
+  cambia el comportamiento de nada; y los cuatro mutantes, aplicados y revertidos, son la prueba
+  de que la red nueva muerde.
+- **L15 — 2026-12-09, T4, la revisión del PR lo encontró**: los offsets que estos tests fijan son
+  un contrato con el toolchain que hizo el fixture, y el rojo tenía que decirlo. Ahora el mensaje de
+  fallo lleva las versiones con las que se generaron los fixtures —las lee del manifiesto que
+  escribe el generador— y dice qué hacer: regenerar con ese toolchain o actualizar los offsets.
+  Antes decía «esto es deriva, no un bug del parser» sin decir cómo salir de ahí.
+  Y el test que comprueba el orden de las cajas de nivel superior pasa a cubrir **los seis**
+  fixtures, no tres: los que faltaban son los multi-chunk (`sei-mixed-sei`, `sei-multichunk`,
+  `sei-stz2`), que son los que más formas tienen de desincronizarse y los que más se benefician de
+  una expectativa de offsets independiente.

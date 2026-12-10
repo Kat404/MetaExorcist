@@ -26,6 +26,11 @@ import org.junit.jupiter.api.Test
  * has to resynchronize instead of trusting the chain.
  */
 class IsoBmffSeiSanitizerTest {
+    /** The bit that says an ff-coded field carries on in the next byte. */
+    private companion object {
+        const val CONTINUATION = 0x80
+    }
+
     private val signature = "METAGHOSTFIXTURE".toByteArray(Charsets.US_ASCII)
 
     private val gpsPayload =
@@ -228,7 +233,7 @@ class IsoBmffSeiSanitizerTest {
 
         val output = IsoBmffSeiSanitizer.removeUserData(nal, signature)
 
-        assertEquals(nal.size - 66, output.size, "66 bytes is the measured size of that message")
+        assertArrayEquals(nalWithoutGpsMessage(nal), output, "only the GPS message may go, byte for byte")
         assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the GPS must be gone")
     }
 
@@ -238,9 +243,38 @@ class IsoBmffSeiSanitizerTest {
 
         val output = IsoBmffSeiSanitizer.removeUserData(nal, signature)
 
-        assertEquals(nal.size - 66, output.size)
+        assertArrayEquals(nalWithoutGpsMessage(nal), output, "only the GPS message may go, byte for byte")
         assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the GPS must be gone")
         assertTrue(String(output, Charsets.ISO_8859_1).contains("x264"), "the encoder's own message must survive")
+    }
+
+    /**
+     * Where the message carrying the signature sits inside a NAL, worked out by hand.
+     *
+     * The payload begins with the signature, so the ff-coded size field ends exactly where the
+     * payload begins, and that field is found by walking back over the bytes that carry the
+     * continuation bit. The payload type sits one byte in front of the field, and the payload runs
+     * as far as the size the field declares. Nothing here calls the sanitizer's parser, so the
+     * expectation does not come out of the code under test.
+     */
+    private fun gpsMessageIn(nal: ByteArray): IntRange {
+        val payloadAt = nal.indexOf(signature)
+        check(payloadAt > 1) { "the fixture must carry the signature" }
+        var sizeStart = payloadAt - 1
+        while (sizeStart >= 0 && (nal[sizeStart].toInt() and CONTINUATION) != 0) sizeStart--
+        var payloadLength = 0L
+        var shift = 0
+        for (index in sizeStart until payloadAt) {
+            payloadLength = payloadLength or ((nal[index].toLong() and 0x7F) shl shift)
+            shift += 7
+        }
+        return (sizeStart - 1) until (payloadAt + payloadLength.toInt())
+    }
+
+    /** The NAL with the message that carries the signature taken out, byte for byte. */
+    private fun nalWithoutGpsMessage(nal: ByteArray): ByteArray {
+        val message = gpsMessageIn(nal)
+        return nal.copyOfRange(0, message.first) + nal.copyOfRange(message.last + 1, nal.size)
     }
 
     private fun ByteArray.containsSubsequence(needle: ByteArray): Boolean {

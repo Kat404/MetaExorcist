@@ -43,4 +43,18 @@ object SyntheticFixtures {
     fun path(name: String): File = File(directory(), name)
 
     fun bytes(name: String): ByteArray = path(name).readBytes()
+
+    /**
+     * The toolchain that generated the fixtures, as the manifest records it.
+     *
+     * The bytes of a fixture are a function of the ffmpeg and the exiftool that made them, so a
+     * test that pins an offset goes red when either changes. This is what a red test has to say, so
+     * the person reading it knows that the fixture moved and not the parser.
+     */
+    fun toolchain(): String {
+        val manifest = File(directory(), "MANIFEST.md")
+        if (!manifest.isFile) return "the manifest that says which toolchain made the fixtures is missing"
+        val line = manifest.readLines().firstOrNull { it.startsWith("exiftool ") }?.trim()
+        return line?.replace("`", "") ?: "unknown"
+    }
 }
