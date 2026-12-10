@@ -73,9 +73,15 @@ doctor:
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "lo necesita qa-oracle; sin él no hay oráculo diferencial"; fi; \
     echo "── Android SDK (lo necesita :app; :core y :data-iso siguen sin él) ──"; \
     sdk=""; \
-    if [ -f local.properties ]; then sdk=$(sed -n 's/^sdk\.dir=//p' local.properties); fi; \
-    if [ -z "$sdk" ]; then sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.local/share/android-sdk}}"; fi; \
-    if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then \
+    for candidate in \
+        "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
+        "${ANDROID_SDK_ROOT:-}" \
+        "${ANDROID_HOME:-}" \
+        "$HOME/.local/share/android-sdk"; do \
+      [ -n "$candidate" ] || continue; \
+      if [ -x "$candidate/cmdline-tools/latest/bin/sdkmanager" ]; then sdk="$candidate"; break; fi; \
+    done; \
+    if [ -n "$sdk" ]; then \
       ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') en ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \

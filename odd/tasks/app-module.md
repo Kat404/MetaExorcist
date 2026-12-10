@@ -89,10 +89,15 @@ AGENTS.md
 | `T3` | La **puerta de permisos**: el manifest se ejecuta, no se lee | S2 | inline | ✅ **Hecho 2026-12-10** |
 | `T4` | `just build` cubre `:app`, y `just doctor` sabe que el SDK ya no es informativo | S4, S5 | inline | ✅ **Hecho 2026-12-10** |
 
-**Declaración de ruta**: todo inline, y en este orden. `T1` va antes que `T2` porque el warm de la
-imagen tiene que compilar `:app`, y no puede compilar lo que no existe. `T3` va después de `T2` porque
-la puerta necesita el manifest que `T2` escribe. `T4` va al final porque `just build` debe cubrir un
-módulo que ya compila.
+**Declaración de ruta**: todo inline. `T1` va antes que `T2` porque el warm de la imagen tiene que
+compilar `:app`, y no puede compilar lo que no existe. `T3` va después de `T2` porque la puerta
+necesita el manifest que `T2` escribe. `T4` va al final porque `just build` debe cubrir un módulo
+que ya compila.
+
+**Los cuatro task salen en UN commit, y es a propósito.** Partirlos dejaría un commit que instala
+350 MB de SDK en la imagen sin que nada lo use, y otro que mete un módulo Android que la imagen no
+compila — que es exactamente el fallo que `app-blocker.md` le reprochaba a `just build`: un módulo
+que el gate no ve. La unidad de comportamiento es una: **el módulo existe y el gate lo construye**.
 
 ## Checks aplicables
 
@@ -189,6 +194,29 @@ tiene que estar.
 `junit-platform-launcher`, que es `testRuntimeOnly` y que el warm no baja porque compila, no ejecuta.
 La tarea `dependencies` **no** lo baja (resuelve el grafo, no el artefacto); la tarea `test` sí. Se
 queda para otra unidad, y está anotado en **L5**.
+
+### El `local.properties` del host, que viajaba al contenedor
+
+El primer `just ci-fresh` en verde falló, y el motivo era del entorno y no del código: **el
+`local.properties` del host viajaba al contenedor**. Está gitignorado —un clon no lo trae—, pero
+`ci-fresh.sh` copia el árbol entero del host, así que la copia traía `sdk.dir=/home/josel/...`, una
+ruta que en el contenedor no existe. El `doctor` leía ese `sdk.dir` a ciegas y declaraba el SDK
+**ausente**, cuando el SDK estaba en `/opt/android-sdk`.
+
+Medido, y la lección es de dos partes:
+
+1. **El AGP cae a `ANDROID_HOME` cuando `sdk.dir` no existe.** Con un `sdk.dir` inválido, el build
+   **pasa** (exit 0, APK producido) y sólo avisa: `sdk.dir property in local.properties file.
+   Problem: Directory does not exist`. Es el AGP who decide, no una suposición.
+2. **El `doctor` no puede creerse un `sdk.dir` declarado**: tiene que comprobar que el SDK **existe**
+   en algún sitio. Ahora prueba las candidatas en orden —`local.properties`, `ANDROID_SDK_ROOT`,
+   `ANDROID_HOME`, `~/.local/share/android-sdk`— y se queda con la primera que **tiene** el
+   `sdkmanager`. Un `doctor` que comprueba una ruta declarada pero inexistente es un `doctor` que
+   miente.
+
+Y el `ci-fresh.sh` borra el `local.properties` de la copia, porque un clon limpio no lo trae. Sin
+eso, el build del contenedor arrastra el aviso del AGP por una ruta que allí no existe.
+
 
 ## Log
 
