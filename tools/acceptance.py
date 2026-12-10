@@ -175,8 +175,12 @@ MATRIX = [
 ]
 
 REASONS = {
-    "2": "NO PROBADO — el motor de imágenes no existe; la verificación V1 además necesita ExifInterface (ISO-0.2).",
-    "3": "PARCIAL — la reproducción se prueba en `just qa-playback`; la coherencia de stsz tras cirugía SEI es ISO-1.9.",
+    "2": "NO PROBADO — el motor de imágenes ya existe (desde el 2026-12-09) y `just qa-image` "
+    "mide que la foto sale con 0 campos GPS; V1 pedía la verificación con ExifInterface, que no "
+    "se hace porque el motor trae su propio parser.",
+    "3": "NO PROBADO por decisión — la coherencia de `stsz` tras cirugía SEI no se va a hacer: el "
+    "2026-12-09 se decidió no cablear la cirugía (ver `odd/tasks/iso-1-9-sei.md`). La reproducción "
+    "sí se prueba en `just qa-playback`, y `just qa-sei` acota el hueco: falla si crece.",
     "7": "NO PROBADO — es ISO-1.8 (lectura seekable + fallback no seekable).",
 }
 

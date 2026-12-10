@@ -11,7 +11,7 @@ app Android es el final del camino y aún no está. Se explica más abajo, sin a
 
 ## Qué hace hoy
 
-El motor trabaja con el formato ISO-BMFF (MP4, MOV, 3GP) y borra de su `moov`:
+**Vídeo (ISO-BMFF: MP4, MOV, 3GP).** Borra de su `moov`:
 
 | Qué borra | Dónde vive |
 |---|---|
@@ -24,19 +24,31 @@ Y lo hace sin tocar los fotogramas: el contenido de `mdat` se copia byte a byte,
 offsets (`stco`/`co64`) quedan idénticas a las del original. El vídeo que sale se reproduce igual
 que el que entró — eso no es una promesa, lo comprueba `framemd5` en cada corrida del gate.
 
+**Fotos (JPEG).** Borra el bloque `APP1` de Exif entero y el de XMP, y devuelve un `APP1` nuevo con
+**sólo la orientación**. La foto sale con la cámara, el modelo, el software, la hora y el GPS fuera, y
+**sin quedar girada**: los píxeles nunca se giraron, lo dijo la etiqueta, así que borrarla sin más
+dejaría la foto sideways en casi todos los visores. El `IFD1` —el thumbnail embebido, que trae su
+propio GPS— se va con el bloque.
+
 Lo que **no** toca, y por qué está bien que no toque: los fotogramas, la pista de audio, los
 subtítulos y el resto del flujo de medios. MetaExorcist borra identidad, no recodifica.
 
 ## Qué NO hace todavía
 
-- **JPEG.** Se lee (hay un parser de segmentos y otro de TIFF/Exif, con sus tests) y **no se
-  sanea**: la foto sale intacta y la herramienta lo dice por su nombre en vez de fingir que la ha
-  limpiado. El hueco conocido es el GPS que sobrevive dentro del thumbnail de `IFD1`.
+- **El GPS dentro de un SEI de `mdat`.** Es el único hueco que queda en el vídeo, y está
+  **declarado a propósito**. El saneador de SEI está escrito y probado, pero cablearlo exige una
+  tabla de muestras que no existe y un saneador de fichero en dos pasadas que depende de ISO-1.8,
+  que tampoco está construido. Ninguna cámara de consumo escribe GPS ahí —Android lo pone en
+  `moov/udta/©xyz` e iPhone en átomos de info oculta, y los dos se borran hace rato—, así que el
+  2026-12-09 se decidió no cablearlo. `just qa-sei` lo mide en cada corrida y **falla si el hueco
+  crece**. La evidencia está en [`odd/tasks/iso-1-9-sei.md`](odd/tasks/iso-1-9-sei.md).
+- **En una foto, `COM`, `APP13` y `APP2`** —comentarios, bloque de Photoshop y perfil de color— no
+  se tocan: el motor quita el `APP1` de Exif y el de XMP, y no barre la cabecera entera.
 - **HEIF/HEIC.** Se reconoce y se rechaza con un mensaje que dice lo que es. No se lee.
 - **No hay app, ni CLI, ni instalador.** Lo que hay es una librería con una puerta de entrada
   (`Sanitizer.sanitize`) y su fachada en frío.
 
-Estas tres cosas son trabajo abierto y cada una tiene su issue. La lista completa está en
+Estas cosas son trabajo abierto y cada una tiene su issue. La lista completa está en
 [`odd/tasks/`](odd/tasks/), que es el registro de ejecución del proyecto.
 
 ## Estado real
@@ -45,17 +57,18 @@ Los ocho criterios de aceptación del motor, medidos por `just qa-acceptance`:
 
 - **5 PASS · 0 FAIL · 3 NO PROBADO**
 
-Los tres que no están probados son el motor de imágenes, la coherencia de `stsz` tras cirugía
-dentro de `mdat`, y la lectura de fuentes no seekable. **Un NO PROBADO aquí es deuda declarada, no
-verde disfrazado**: el gate imprime el motivo al lado de cada uno.
+Los tres que no están probados son la coherencia de `stsz` tras cirugía dentro de `mdat` —que no se
+va a hacer, por decisión—, la lectura de fuentes no seekable, y la verificación V1 de las fotos por
+la vía de ExifInterface. **Un NO PROBADO aquí es deuda declarada, no verde disfrazado**: el gate
+imprime el motivo al lado de cada uno.
 
 Lo que sí está medido y no se queda en la palabra:
 
 | | Medida |
 |---|---|
 | Memoria acotada | 1.06 GiB procesados con un heap de **64 MB**, con los 350 frames idénticos |
-| Cobertura | 90 % de instrucciones y 84 % de ramas en `:data-iso` |
-| Suite | 165 tests, 0 fallos |
+| Cobertura | 92 % de instrucciones y 85 % de ramas en `:data-iso`; 88 % y 79 % en `:core` |
+| Suite | 212 tests, 0 fallos |
 | Fixtures | los que genera el contenedor de CI y los del host son **los mismos bytes** |
 
 El bloque `:app` —la app Android— está **bloqueado**, y el motivo está medido y escrito: ninguna

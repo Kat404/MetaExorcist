@@ -3,9 +3,10 @@
 > Rama `feat/iso-bmff-engine`. Work unit **derivado** de `iso-bmff-engine.md` (fila `ISO-1.9`), que
 > queda como índice. Este documento es el que manda.
 >
-> **Verificado por última vez el 2026-12-09.** La cirugía sigue sin cablearse, a propósito: `mdat` se
-> copia verbatim y el hueco del GPS dentro de un SEI sigue abierto y medido (`just qa-sei` lo reporta
-> sin fallar). Decidir si se cablea quedó **aplazado al final de F1** por el owner.
+> **Decidido el 2026-12-09: NO se cablea.** La cirugía sigue sin cablearse, a propósito: `mdat` se
+> copia verbatim y el hueco del GPS dentro de un SEI sigue abierto y **declarado**, con su techo
+> medido en cada corrida (`just qa-sei` falla si el hueco crece). La decisión, su evidencia y su
+> coste están en «Work unit 4 — la decisión», al final de este documento.
 >
 > **Origen de la especificación:** investigación del 2026-10-13 contra la salida real de FFmpeg sobre
 > los fixtures del proyecto, no contra documentación. Cada afirmación medida lleva su cifra.
@@ -331,3 +332,59 @@ tabla, lo cual es falso: una única pasada hacia delante no puede tener las dos 
 puede materializar (S11, criterio 8). Por tanto hacen falta **dos pasadas sobre una fuente reabrible**:
 la primera extrae `moov` sin tocar `mdat`, la segunda reescribe. Eso cambia la firma pública de
 `IsoBmffFileSanitizer`, y encaja con `ISO-1.8` (lectura seekable), que sigue sin construir.
+---
+
+## Work unit 4 — la decisión (2026-12-09)
+
+**Decidido: NO se cablea.** Y el hueco queda **declarado y acotado**, no escondido.
+
+### Por qué
+
+El hueco es **sintético**. Medido, no supuesto:
+
+| Hecho | Dónde está medido |
+|---|---|
+| Android pone el GPS en `moov/udta/©xyz`, e iPhone en átomos de info oculta — los dos se borran desde ISO-1.4 | §1 de este documento y `qa-oracle` |
+| Ninguna cámara de consumo escribe GPS dentro de un SEI de H.264 | el fixture hubo que **inyectarlo a mano** con el filtro `h264_metadata` de FFmpeg |
+| `exiftool` 13.55 **ni siquiera lo lee** | el oráculo habitual es ciego a este hueco |
+| `mat2` es ciego a esto a propósito | `AGENTS.md` |
+
+### Y el coste de cerrarlo, medido
+
+No es «un sanitizador más». Cerrarlo exige, en este orden:
+
+1. **`IsoBmffSampleTable`**, que **no existe**: tiene que leer `stsz` y `stz2` —con los **tres
+   anchos de campo**—, `stco`/`co64`, `stsc` y `avcC`, y rechazar con un mensaje claro cuando el
+   tamaño nuevo no cabe en el ancho declarado.
+2. **El parche de `moov`**: `stsz`/`stz2` con el tamaño nuevo, y el desplazamiento de `stco`/`co64`
+   de los chunks siguientes.
+3. **`IsoBmffFileSanitizer` en dos pasadas**, porque los cinco fixtures de este repo ponen `mdat`
+   **antes** que `moov` —medido— y una pasada hacia delante no puede tener las dos cosas. Eso cambia
+   la **firma pública** del saneador de fichero y depende de **ISO-1.8** (lectura seekable), que
+   **sigue sin construir**.
+
+Y el riesgo residual **no se puede cerrar**: los decodificadores de hardware de Android 15/16 no se
+verifican sin un dispositivo (§4). Una unidad que no puede cerrar su propio riesgo no es una puerta.
+
+### Qué se hace, entonces
+
+1. **`just qa-sei` pasa de medidor a puerta con techo.** Mide el hueco fichero a fichero y **falla si
+   crece**: la salida no puede llevar más GPS del que llevaba la entrada. Una capa que sólo informa
+   es un informe; esta tiene suelo, y el suelo es el hueco medido.
+   - El seuil se comprobó con un fichero de salida alterado a mano: «✗ moov-metadata.mp4: el hueco ha
+     CRECIDO — 0 GPGGA en la entrada, 1 en la salida».
+2. **La issue #14 se cierra como decisión documentada**, no como «hecho»: los criterios de aceptación
+   que pedían el cableado **no se cumplen, y se dice por qué**.
+3. **El README declara el hueco** en «Qué NO hace todavía», con la fecha y el motivo.
+4. **La matriz de aceptación** dice «NO PROBADO por decisión» en el criterio 3, con el motivo y el
+   puntero a este documento.
+5. **`IsoBmffSeiSanitizer` se queda**: escrito, con sus 14 tests, y sin un solo llamador de
+   producción. Es la prueba de que el camino existe, y queda listo por si el coste del punto 1-3
+   cambia algún día.
+
+### Lo que NO se decide aquí
+
+Que el hueco **no se cablee hoy** no es que no se pueda. Si algún día cambia la ecuación —una cámara
+que escriba GPS en un SEI, o ISO-1.8 construido por otra razón—, las tres piezas de arriba están
+medidas y el orden está escrito. Lo que se decide es el **coste de hoy**: una unidad grande que abre
+una dependencia con otra fase entera, a cambio de un hueco que ningún consumidor real produce.

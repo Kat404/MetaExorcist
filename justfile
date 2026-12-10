@@ -308,22 +308,39 @@ qa-oracle: qa-files
       else printf '  ✗ %-24s aún expone: %s\n' "$(basename $clean)" "$(echo $left | tr '\n' ' ')"; res=1; fi; \
     done; exit $res
 
-# Does the SEI GPS survive? mat2 is blind here, so this is the only oracle
+# The SEI gap: a declared hole, with a ceiling
 #
-# `mdat` is copied verbatim on purpose, so a GPS payload inside an H.264 SEI NAL is
-# EXPECTED to survive until ISO-1.9 does the surgery. This recipe exists so that
-# expectation is measured on every run instead of assumed: a hit here means the gap
-# is still open, which is information, not a broken build. It reports and never
-# fails the pipeline — the gate is `qa-oracle`.
+# The GPS inside a SEI of `mdat` survives, because the SEI sanitizer is written and tested but not
+# wired: wiring it needs a sample table that does not exist and a two-pass file sanitizer that
+# depends on ISO-1.8, which is not built either. On 2026-12-09 that was decided, with the evidence
+# in `odd/tasks/iso-1-9-sei.md`.
+#
+# So the hole is declared, not hidden. This layer measures it per file and FAILS if it grows: the
+# output may never carry more GPS than the input did. A layer that only reports is a report; this one
+# has a floor, and the floor is the measured gap.
 [group('qa')]
-[doc('Gap meter: does GPS inside an mdat SEI NAL survive? Reports; does not fail.')]
+[doc('The declared SEI gap: fails if the GPS inside mdat grows beyond what the input carried.')]
 qa-sei: qa-files
-    @if grep -q 'GPGGA' $QA_DIR/clean-*.mp4 2>/dev/null; then \
-      echo "  ⚠ el GPS dentro de un SEI de mdat SOBREVIVE — hueco abierto, ISO-1.9 pendiente"; \
-      grep -c 'GPGGA' $QA_DIR/clean-*.mp4 2>/dev/null | sed 's/^/     /'; \
-    else \
-      echo "  ✓ ningún GPGGA sobrevive en la salida"; \
-    fi
+    @fail=0; \
+    for orig in "$QA_DIR"/orig-*.mp4; do \
+      [ -e "$orig" ] || continue; \
+      name=$(basename "$orig" | sed 's/^orig-//'); \
+      clean="$QA_DIR/clean-$name"; \
+      [ -e "$clean" ] || continue; \
+      before=$(grep -c 'GPGGA' "$orig" 2>/dev/null || true); \
+      after=$(grep -c 'GPGGA' "$clean" 2>/dev/null || true); \
+      before=${before:-0}; after=${after:-0}; \
+      if [ "$after" -gt "$before" ]; then \
+        printf '  ✗ %s: el hueco del SEI ha CRECIDO — %s GPGGA en la entrada, %s en la salida\n' "$name" "$before" "$after"; \
+        fail=1; \
+      else \
+        printf '  ✓ %s: %s GPGGA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
+      fi; \
+    done; \
+    echo ""; \
+    echo "  · hueco DECLARADO: el GPS dentro de un SEI de mdat sobrevive por decisión"; \
+    echo "    (odd/tasks/iso-1-9-sei.md). Esta capa falla sólo si el hueco crece."; \
+    if [ $fail -ne 0 ]; then echo "  · el hueco se ha ampliado: eso no es el hueco declarado"; exit 1; fi
 
 # The lint of tools/, which decides whether the QA meters are trustworthy
 #
