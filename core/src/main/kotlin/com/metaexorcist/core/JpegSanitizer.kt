@@ -54,6 +54,16 @@ object JpegSanitizer {
     /** The twenty-nine bytes an XMP `APP1` payload starts with. */
     private val XMP_HEADER = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
 
+    /**
+     * The extended XMP, in its own `APP1`.
+     *
+     * When the metadata does not fit in the standard XMP packet, the rest goes here — with its own
+     * namespace, and with the same GPS inside it. Lightroom, Photoshop and several cameras write it,
+     * so leaving it behind is leaving the metadata behind.
+     */
+    private val XMP_EXTENSION_HEADER =
+        "http://ns.adobe.com/xmp/extension/\u0000".toByteArray(Charsets.US_ASCII)
+
     /** The marker of the segment that carries both Exif and XMP. */
     private const val APP1_MARKER = JpegSegments.APP1
 
@@ -62,6 +72,15 @@ object JpegSanitizer {
 
     /** How much is read at a time while looking for the scan. */
     private const val CHUNK = 64 * 1024
+
+    /** How many bytes a marker takes: the `0xFF` and the marker byte. */
+    private const val MARKER_BYTES: Int = 2
+
+    /** The byte that opens every marker. */
+    private const val MARKER_BYTE: Byte = 0xFF.toByte()
+
+    /** The byte of the marker that starts the scan. */
+    private const val SCAN_BYTE: Byte = 0xDA.toByte()
 
     /** The two bytes a JPEG opens with. */
     private const val SOI_LENGTH = 2
@@ -117,6 +136,7 @@ object JpegSanitizer {
                     if (orientation != null) out.write(exifSegmentWith(orientation))
                 }
                 segment.marker == APP1_MARKER && payload.startsWith(XMP_HEADER) -> Unit
+                segment.marker == APP1_MARKER && payload.startsWith(XMP_EXTENSION_HEADER) -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
@@ -136,12 +156,32 @@ object JpegSanitizer {
     private fun readHeader(source: BufferedSource): Buffer {
         val header = Buffer()
         val chunk = ByteArray(CHUNK)
-        while (!findsScan(header)) {
+        // The last bytes of the previous chunk, so a marker split across two of them is still seen.
+        var tail = ByteArray(0)
+        var spent = false
+        while (!spent) {
             val read = source.read(chunk, 0, chunk.size)
-            if (read == -1) break
-            header.write(chunk, 0, read)
+            if (read == -1) {
+                spent = true
+            } else {
+                val fresh = chunk.copyOf(read)
+                header.write(fresh)
+                // The walk is O(header) and this runs on every chunk, so a big header would cost
+                // its square. The cheap scan first: only walk when this chunk might hold the
+                // marker.
+                spent = holdsScanMarker(tail + fresh) && findsScan(header)
+                tail = fresh.copyOfRange(fresh.size - MARKER_BYTES, fresh.size)
+            }
         }
         return header
+    }
+
+    /** Whether [bytes] hold the two bytes that start the scan. */
+    private fun holdsScanMarker(bytes: ByteArray): Boolean {
+        for (index in 0 until bytes.size - 1) {
+            if (bytes[index] == MARKER_BYTE && bytes[index + 1] == SCAN_BYTE) return true
+        }
+        return false
     }
 
     /** Whether the header read so far already holds the marker that starts the scan. */
@@ -172,7 +212,11 @@ object JpegSanitizer {
                 null
             }
         val entry = exif?.ifd0?.entries?.firstOrNull { it.tag == ORIENTATION_TAG }
-        return entry?.let { exif.valueOf(it) }
+        return try {
+            entry?.let { exif.valueOf(it) }
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        }
     }
 
     /**

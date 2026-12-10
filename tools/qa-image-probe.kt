@@ -1,5 +1,6 @@
 package com.metaexorcist.core
 
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Paths
@@ -33,12 +34,14 @@ class QaImageProbe {
     @Test
     fun `write the original and sanitized copy of every JPEG fixture`() {
         val fixtures = File(FIXTURES_DIR)
-        val outputDir =
-            File(
-                requireNotNull(System.getenv("QA_DIR")) {
-                    "QA_DIR is not set; run this through `just qa-image`"
-                },
-            )
+        // A probe left behind by an interrupted run must not turn the whole suite red: without
+        // QA_DIR there is nothing to write, and the recipe that owns this file is not running.
+        val outputDirPath = System.getenv("QA_DIR")
+        Assumptions.assumeTrue(
+            outputDirPath != null,
+            "QA_DIR is not set: this probe only runs through `just qa-image`",
+        )
+        val outputDir = File(outputDirPath!!)
         outputDir.mkdirs()
 
         val sources = fixtures.listFiles { file -> file.extension == "jpg" }.orEmpty().sortedBy { it.name }
@@ -56,13 +59,9 @@ class QaImageProbe {
             source.copyTo(reference, overwrite = true)
             check(reference.length() == source.length()) { "${source.name}: reference copy is not byte-exact" }
 
-            // The Exif block goes, so the file has to come out smaller. A file that did not shrink
-            // would mean the block is still in there, and a layer below that only counted GPS fields
-            // would have nothing to say about it.
-            check(target.toFile().length() < source.length()) {
-                "${source.name}: the sanitized file is ${target.toFile().length()} bytes and the " +
-                    "original is ${source.length()}; the Exif block should have gone"
-            }
+            // The size is NOT a contract: a JPEG without metadata comes out the same size, and one
+            // whose Exif is smaller than the orientation block we write comes out BIGGER. What the
+            // file must satisfy is measured by the layer below, with exiftool and a decoder.
 
             // No temporary may survive the run. The facade deletes it on failure, and a file left
             // behind here would be the first sign that it stopped doing so.
