@@ -88,7 +88,7 @@ F1 encima de la mesa.
 | `T3` | F1-06: el `meta` de estilo ISO                                   | S6    | inline | ✅ **Hecho 2026-12-09** — `8e45121` |
 | `T4` | F1-04: la suite prueba lo que dice                                | S4    | inline | ✅ **Hecho 2026-12-09** — `adc1528` |
 | `T5` | F1-05: el saneador de JPEG                                       | S5    | inline | ✅ **Hecho 2026-12-09** — `ea2b560` |
-| `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ⬜ |
+| `T6` | F1-03: la decisión del SEI, con el resto de F1 encima            | S3    | inline | ✅ **Hecho 2026-12-09** — no se cablea; el hueco queda declarado y acotado |
 
 **Declaración de ruta**: todo inline. `T1` y `T2` van en el mismo corte porque tocan la misma zona
 de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 lo pide así.
@@ -282,3 +282,33 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
     marcador. Era un coste cuadrático con un perfil ICC de varios megabytes.
   - **A6** · el `payloadStart` de un marcador standalone cuenta también los bytes de relleno, que la
     geometría de `payloadEnd` ya contaba.
+- **L24 — 2026-12-09, T6, la decisión del SEI**: **no se cablea**, y el hueco queda **declarado y
+  acotado**. El motivo es que el hueco es **sintético**: ninguna cámara de consumo escribe GPS en un
+  SEI de H.264 —Android lo pone en `moov/udta/©xyz` e iPhone en átomos de info oculta, y los dos se
+  borran desde ISO-1.4—, el fixture hubo que **inyectarlo a mano** con el filtro `h264_metadata` de
+  FFmpeg, y `exiftool` 13.55 ni siquiera lo lee.
+  Y el coste de cerrarlo es una unidad grande: `IsoBmffSampleTable` (que no existe, con los **tres
+  anchos de `stz2`**), el parche de `moov`, y `IsoBmffFileSanitizer` en **dos pasadas** —porque los
+  cinco fixtures ponen `mdat` antes que `moov`, medido— con **cambio de firma pública** y una
+  dependencia con **ISO-1.8**, que sigue sin construir. Y el riesgo residual no se puede cerrar: los
+  decodificadores de hardware de Android 15/16 no se verifican sin un dispositivo.
+  El detalle completo, con las medidas, está en [`iso-1-9-sei.md`](./iso-1-9-sei.md) §Work unit 4.
+- **L25 — 2026-12-09, T6, lo que se hizo con la decisión**: `just qa-sei` pasa de **medidor** a
+  **puerta con techo**: mide el hueco fichero a fichero y **falla si crece** —la salida no puede
+  llevar más GPS del que llevaba la entrada—. El techo se comprobó con una salida alterada a mano:
+  «✗ moov-metadata.mp4: el hueco ha CRECIDO — 0 GPGGA en la entrada, 1 en la salida». La matriz de
+  aceptación dice «NO PROBADO **por decisión**» en el criterio 3, con el motivo y el puntero; el
+  criterio 2 ya no dice que el motor de imágenes no existe (existe desde el 2026-12-09 y
+  `just qa-image` lo mide); y el README declara el hueco en «Qué NO hace todavía», con la fecha y el
+  motivo.
+  `IsoBmffSeiSanitizer` se queda escrito, con sus 14 tests y **sin un solo llamador de producción**:
+  es la prueba de que el camino existe.
+- **L26 — 2026-12-09, T6, la revisión del PR afiló el techo**: la puerta medía **una** sentencia
+  NMEA —`GPGGA`— y el hueco declarado es «GPS dentro de un SEI». Un `GPRMC`, un `GNRMC` o una
+  codificación binaria del mismo dato pasaban el techo sin que nadie se enterase. Ahora mide el
+  patrón entero —`G[PN][A-Z]{3},`—, que cubre el `GP` del GPS y el `GN` del GNSS.
+  Con un matiz que la sonda no dice y que conviene escribir: el fixture inyecta el GPS **sin** el
+  prefijo `$` del NMEA estándar, así que el patrón que propone la revisión (`\$GP(GGA|RMC|…)`)
+  habría medido **cero** en todos los ficheros y el techo no habría medido nada.
+  Y el techo **entra en el gate de pre-push**: `just qa` incluye ahora `qa-sei`, porque un techo
+  que sólo se mira en `qa-all` está a medio camino de ser un informe.
