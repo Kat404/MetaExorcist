@@ -77,7 +77,9 @@ class IsoBmffFindingsTest {
                     bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1),
                     "$name: expected '$type' at byte $at but found " +
                         "'${bytes.copyOfRange(at, at + 4).toString(Charsets.ISO_8859_1)}'. " +
-                        "If the fixture changed, this is toolchain drift, not a parser bug.",
+                        "If the fixture changed, this is toolchain drift, not a parser bug: the " +
+                        "fixtures were made with ${SyntheticFixtures.toolchain()}. Regenerate them " +
+                        "with that toolchain, or update the offsets this test pins.",
                 )
             }
         }

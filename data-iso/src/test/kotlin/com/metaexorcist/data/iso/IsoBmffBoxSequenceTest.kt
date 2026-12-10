@@ -42,6 +42,9 @@ class IsoBmffBoxSequenceTest {
             "moov-after-mdat.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3145),
             "moov-metadata.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3145),
             "sei-h264-gps.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3211),
+            "sei-mixed-sei.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3214),
+            "sei-multichunk.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3211),
+            "sei-stz2.mp4" to listOf("ftyp" to 0, "free" to 32, "mdat" to 40, "moov" to 3211),
         )
 
     /** The 32-bit size a box header declares at [at], read by hand from the raw bytes. */
@@ -115,7 +118,17 @@ class IsoBmffBoxSequenceTest {
     @Nested
     inner class Fixtures {
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = ["moov-after-mdat.mp4", "moov-metadata.mp4", "sei-h264-gps.mp4"])
+        @ValueSource(
+            strings =
+                [
+                    "moov-after-mdat.mp4",
+                    "moov-metadata.mp4",
+                    "sei-h264-gps.mp4",
+                    "sei-mixed-sei.mp4",
+                    "sei-multichunk.mp4",
+                    "sei-stz2.mp4",
+                ],
+        )
         fun `round trips a real fixture byte for byte`(name: String) {
             val file = SyntheticFixtures.path(name)
             assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
@@ -130,7 +143,17 @@ class IsoBmffBoxSequenceTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = ["moov-after-mdat.mp4", "moov-metadata.mp4", "sei-h264-gps.mp4"])
+        @ValueSource(
+            strings =
+                [
+                    "moov-after-mdat.mp4",
+                    "moov-metadata.mp4",
+                    "sei-h264-gps.mp4",
+                    "sei-mixed-sei.mp4",
+                    "sei-multichunk.mp4",
+                    "sei-stz2.mp4",
+                ],
+        )
         fun `parses the top level box order of a real fixture`(name: String) {
             val file = SyntheticFixtures.path(name)
             assertTrue(file.isFile) { "Missing fixture ${file.path}. Generate it with ./tools/generate-fixtures.sh" }
@@ -154,7 +177,9 @@ class IsoBmffBoxSequenceTest {
                     type,
                     original.copyOfRange(at + 4, at + 8).toString(Charsets.ISO_8859_1),
                     "${file.name}: the box at byte offset $at is not the '$type' the raw bytes put there. " +
-                        "If the fixture changed, this is toolchain drift, not a parser bug.",
+                        "If the fixture changed, this is toolchain drift, not a parser bug: the fixtures " +
+                        "were made with ${SyntheticFixtures.toolchain()}. Regenerate them with that " +
+                        "toolchain, or update the offsets this test pins.",
                 )
             }
             // The last box reaches the end of the file, and its own size field says so.

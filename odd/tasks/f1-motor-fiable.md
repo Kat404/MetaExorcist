@@ -217,3 +217,12 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   `Risk: none`: la unidad no toca producción —es la red de seguridad, no el motor—, así que no
   cambia el comportamiento de nada; y los cuatro mutantes, aplicados y revertidos, son la prueba
   de que la red nueva muerde.
+- **L15 — 2026-12-09, T4, la revisión del PR lo encontró**: los offsets que estos tests fijan son
+  un contrato con el toolchain que hizo el fixture, y el rojo tenía que decirlo. Ahora el mensaje de
+  fallo lleva las versiones con las que se generaron los fixtures —las lee del manifiesto que
+  escribe el generador— y dice qué hacer: regenerar con ese toolchain o actualizar los offsets.
+  Antes decía «esto es deriva, no un bug del parser» sin decir cómo salir de ahí.
+  Y el test que comprueba el orden de las cajas de nivel superior pasa a cubrir **los seis**
+  fixtures, no tres: los que faltaban son los multi-chunk (`sei-mixed-sei`, `sei-multichunk`,
+  `sei-stz2`), que son los que más formas tienen de desincronizarse y los que más se benefician de
+  una expectativa de offsets independiente.
