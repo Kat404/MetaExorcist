@@ -327,6 +327,7 @@ qa-sei: qa-files
       name=$(basename "$orig" | sed 's/^orig-//'); \
       clean="$QA_DIR/clean-$name"; \
       [ -e "$clean" ] || continue; \
+<<<<<<< HEAD
       before=$(grep -cE 'G[PN][A-Z]{3},' "$orig" 2>/dev/null || true); \
       after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null || true); \
       before=${before:-0}; after=${after:-0}; \
@@ -335,6 +336,16 @@ qa-sei: qa-files
         fail=1; \
       else \
         printf '  ✓ %s: %s sentencias NMEA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
+=======
+      before=$(grep -c 'GPGGA' "$orig" 2>/dev/null || true); \
+      after=$(grep -c 'GPGGA' "$clean" 2>/dev/null || true); \
+      before=${before:-0}; after=${after:-0}; \
+      if [ "$after" -gt "$before" ]; then \
+        printf '  ✗ %s: el hueco del SEI ha CRECIDO — %s GPGGA en la entrada, %s en la salida\n' "$name" "$before" "$after"; \
+        fail=1; \
+      else \
+        printf '  ✓ %s: %s GPGGA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
+>>>>>>> 94726a0 (docs(qa): el hueco del SEI se declara y se acota, no se esconde)
       fi; \
     done; \
     echo ""; \

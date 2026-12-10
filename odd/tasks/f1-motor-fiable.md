@@ -357,3 +357,65 @@ de código —el paso que reescribe `moov` y el que lo copia— y la issue #13 l
   y **no** toca `COM` (comentarios), `APP13` (bloque de Photoshop, que puede llevar IPTC y GPS) ni
   `APP2` (perfil de color). Tampoco hay lectura de `HEIC`. Está escrito en el KDoc del saneador: es
   una lista de lo que la herramienta cubre, no una promesa de que barre el formato.
+- **L19 — 2026-12-09, T5, el verificador independiente**: **cero bloqueantes**, los siete criterios
+  de aceptación de la issue **MET**, y `S5` **MET** en sus cinco puntos. La foto que sale está bien:
+  el `APP1` reinyectado es byte a byte el esperado, la imagen del `SOS` en adelante es idéntica, y
+  de las ventanas del Exif original **ninguna** reaparece en la salida salvo las del bloque nuevo.
+  En la base, sus nueve sondas fallaban 9 de 9 (RED ✓) y un `SHORT` big-endian valía **393216** en
+  vez de 6.
+  Los cinco avisos que dejó son reales, y están cerrados **en una sola tanda**:
+  1. **El corte de Exif/XMP no se limitaba a `APP1`**: cualquier segmento que empezara por las
+     palabras de Exif se borraba en silencio, incluidos los que el KDoc dice que no toca. Ahora sólo
+     se inspecciona un `APP1`.
+  2. **Un Exif con offsets imposibles escapaba como `ReadFailed`**: el corte de rango del lector de
+     TIFF se desborda con un offset enorme, y el `IndexOutOfBoundsException` que sale de ahí no lo
+     cazaba el saneador. El corte se escribe del revés —para que no desborde— y el saneador caza
+     también los errores de índice.
+  3. **La marcha de segmentos perdía el `SOS` con bytes de relleno**: `FF FF E1` es legal, y la
+     geometría del segmento no contaba el relleno, así que el fichero entero se rechazaba como si
+     no tuviera imagen. Ahora el segmento cuenta los bytes de relleno, y los marcadores sueltos
+     (`SOI`, `EOI`, `TEM`) ya no se cuentan como si llevaran carga.
+  4. **El diagnóstico de `qa-image` era código muerto**: con `set -e` la receta abortaba en la
+     asignación del probe antes de llegar a la rama que explicaba el fallo. La puerta fallaba con un
+     «recipe failed» y sin una línea de explicación.
+  5. **`just qa` no incluía la puerta de imágenes**: la puerta de pre-push que nombra `AGENTS.md`
+     cubría el vídeo y no las fotos. Ahora `qa` incluye `qa-image`.
+  Y los **tests del verificador**, que no los escribió el implementador: nueve sondas de contrato de
+  salida (el `APP1` reinyectado byte a byte, el orden little-endian, un `SHORT` fuera de la entrada,
+  el `SOS` sin desplazamiento, un JPEG sin Exif, un Exif sin orientación, un Exif corrupto, los
+  límites del KDoc y el fixture real) y cuatro del `valueOf`. Los tres ficheros que el verificador
+  dejó no compilaban juntos —el segundo esperaba un `JpegTestData` más rico— y se reconciliaron
+  antes de entrar.
+- **L20 — 2026-12-09, T5, el recheck acotado**: los cinco avisos **cerrados**, comprobados con las
+  sondas **originales** del verificador y sin buscar nada nuevo:
+  - un `APP2`, un `APP0`, un `COM` y un `APP13` que empiecen por las palabras de Exif **sobreviven**;
+  - un Exif con el offset de IFD0 desbordado **se descarta y la imagen sobrevive**;
+  - los bytes de relleno y el marcador suelto `FF 01` **dejan el `SOS` en su sitio**, y la imagen sale
+    byte a byte idéntica, sin un solo byte huérfano;
+  - el diagnóstico de `qa-image` **imprime el test que falla**, el mensaje y la traza;
+  - y `just qa` corre la puerta de imágenes **una sola vez**.
+  Y el verificador encontró dos huecos reales en los tests ya comprometidos: nada fijaba el
+  **desbordamiento** del offset de IFD0 —el test de Exif corrupto corrompía el *magic*, no el offset—,
+  y el **marcador suelto** no estaba probado, sólo los bytes de relleno. Con sus siete tests nuevos
+  —cinco de geometría y dos del `justfile`— el hueco queda cerrado: en la base fallan **7 de 7**.
+- **L21 — 2026-12-09, T6, la decisión del SEI**: **no se cablea**, y el hueco queda **declarado y
+  acotado**. El motivo es que el hueco es **sintético**: ninguna cámara de consumo escribe GPS en un
+  SEI de H.264 —Android lo pone en `moov/udta/©xyz` e iPhone en átomos de info oculta, y los dos se
+  borran desde ISO-1.4—, el fixture hubo que **inyectarlo a mano** con el filtro `h264_metadata` de
+  FFmpeg, y `exiftool` 13.55 ni siquiera lo lee.
+  Y el coste de cerrarlo es una unidad grande: `IsoBmffSampleTable` (que no existe, con los **tres
+  anchos de `stz2`**), el parche de `moov`, y `IsoBmffFileSanitizer` en **dos pasadas** —porque los
+  cinco fixtures ponen `mdat` antes que `moov`, medido— con **cambio de firma pública** y una
+  dependencia con **ISO-1.8**, que sigue sin construir. Y el riesgo residual no se puede cerrar: los
+  decodificadores de hardware de Android 15/16 no se verifican sin un dispositivo.
+  El detalle completo, con las medidas, está en [`iso-1-9-sei.md`](./iso-1-9-sei.md) §Work unit 4.
+- **L22 — 2026-12-09, T6, lo que se hizo con la decisión**: `just qa-sei` pasa de **medidor** a
+  **puerta con techo**: mide el hueco fichero a fichero y **falla si crece** —la salida no puede
+  llevar más GPS del que llevaba la entrada—. El techo se comprobó con una salida alterada a mano:
+  «✗ moov-metadata.mp4: el hueco ha CRECIDO — 0 GPGGA en la entrada, 1 en la salida». La matriz de
+  aceptación dice «NO PROBADO **por decisión**» en el criterio 3, con el motivo y el puntero; el
+  criterio 2 ya no dice que el motor de imágenes no existe (existe desde el 2026-12-09 y
+  `just qa-image` lo mide); y el README declara el hueco en «Qué NO hace todavía», con la fecha y el
+  motivo.
+  `IsoBmffSeiSanitizer` se queda escrito, con sus 14 tests y **sin un solo llamador de producción**:
+  es la prueba de que el camino existe.
