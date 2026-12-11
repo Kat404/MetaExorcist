@@ -26,7 +26,7 @@ rc=0
 # su nombre corto, y un patrón que exija 'data-iso:' da negativo sobre una build que sí lo tiene.
 missing_detekt=0
 for module in core data-iso; do
-    if ! bash tools/gw ":$module:tasks" --all --console=plain 2>/dev/null | grep -qE '(^|[[:space:]])detekt([[:space:]]|$)'; then
+    if ! bash tools/gw ":$module:tasks" --all --console=plain 2>/dev/null | grep -qE '(^|[[:space:]])detekt(Main|Test)([[:space:]]|$)'; then
         echo "  ⚠ detekt NO está aplicado en :$module."
         missing_detekt=1
     fi
@@ -42,7 +42,11 @@ if [ "$missing_detekt" -ne 0 ]; then
 fi
 
 echo "── detekt ──"
-detekt_out=$(bash tools/gw :core:detekt :data-iso:detekt --console=plain 2>&1)
+# Las tareas POR CONJUNTO DE FUENTES, no la `detekt` del plugin: son las únicas que resuelven tipos,
+# y sin tipos hay reglas que no pueden dispararse (medido el 2026-12-11: un `UnnecessarySafeCall` que
+# `detekt` no ve y `detektMain` sí). La `detekt` del plugin está desactivada en los dos módulos, así
+# que esto no corre el mismo código dos veces.
+detekt_out=$(bash tools/gw :core:detektMain :core:detektTest :data-iso:detektMain :data-iso:detektTest --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else
