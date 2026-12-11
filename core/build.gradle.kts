@@ -1,10 +1,14 @@
+import kotlinx.kover.gradle.plugin.dsl.AggregationType
+import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
-    id("jacoco")
+    // The version is inherited from the root; a plugin declared with a version in two places is two
+    // versions waiting to disagree.
+    id("org.jetbrains.kotlinx.kover")
 }
 
 dependencies {
@@ -64,6 +68,33 @@ tasks.test {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/detekt.yml"))
+}
+
+// The coverage floor is enforced BY THE BUILD, not by a script that reads an HTML footer.
+//
+// The old way scraped the `<tfoot>` of the JaCoCo HTML report with a regex: if JaCoCo changed its
+// format, the measurement became a parse error instead of a number, and the number is the thing
+// that matters. Kover writes a real XML report and verifies the bound during `check`.
+//
+// 70 % of instructions, which is the floor this module set for itself. It is NOT the measured
+// number: the measurement moves, the floor does not.
+kover {
+    reports {
+        total {
+            xml {
+                onCheck = false
+            }
+        }
+        verify {
+            rule {
+                bound {
+                    minValue.set(70)
+                    coverageUnits.set(CoverageUnit.INSTRUCTION)
+                    aggregationForGroup.set(AggregationType.COVERED_PERCENTAGE)
+                }
+            }
+        }
+    }
 }
 
 // The lint gate runs the PER-SOURCE-SET tasks, which are the only ones that resolve types.

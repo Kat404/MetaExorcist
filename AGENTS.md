@@ -169,12 +169,22 @@ Cada capa responde una pregunta distinta. Una verde no dice nada sobre las otras
 
    | Módulo | Instrucciones | Ramas |
    |---|---|---|
-   | `:core` | 85 % | 68 % |
-   | `:data-iso` | 90 % | 84 % |
+   | `:core` | 89 % | 78 % |
+   | `:data-iso` | 95 % | 84 % |
 
    Antes esto sólo abría el informe de `:data-iso`, así que la cifra que se citaba era **la del
    motor, no la del proyecto**. Si lees un porcentaje de cobertura en cualquier sitio, mira de qué
    módulo es: son dos números y no uno.
+
+   **El suelo lo impone el build, no un script.** Kover verifica el 70 % en `koverVerify`, dentro de
+   `check`; `tools/coverage.py` sólo **informa** y lee el XML de Kover. Antes se raspaba el `<tfoot>`
+   del HTML de JaCoCo con una regex, y eso ataba la medición al formato de una página HTML que nadie
+   controla: si JaCoCo lo cambiaba, la medición se volvía un error de parseo en vez de un número.
+
+   **Las cifras se movieron al cambiar de motor** (JaCoCo decía 88 % y 92 % de instrucciones). No es
+   que el código esté mejor cubierto: es que Kover cuenta unidades distintas. Por eso el suelo se
+   escribe como un **número fijo** —70 %— y no como «lo que haya medido hoy»: el suelo es un
+   contrato, y la medición es una medida.
 6. **`qa-manifest`** — ¿la app pide algo al sistema? La app se declara **cero permisos en runtime**, y
    esa promesa se **ejecuta**: la capa lee `app/src/main/AndroidManifest.xml` y falla al primer
    permiso que encuentra. Una promesa que nadie ejecuta es un comentario, y un permiso pedido por

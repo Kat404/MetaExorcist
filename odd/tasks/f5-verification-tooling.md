@@ -20,6 +20,18 @@ en vez de `:core:detekt :data-iso:detekt` (que es la tarea que corre **sin** res
 - [ ] `just qa` sigue verde (verificado: hoy no aparece ni un hallazgo nuevo).
 - [ ] `AGENTS.md` explica por qué se usan `detektMain`/`detektTest` y no `detekt`.
 
+### Fase 2 — Cobertura sin scraping
+
+`tools/coverage.py` hace regex sobre el `<tfoot>` del HTML de JaCoCo y devuelve 1 si baja del 70 %.
+Si JaCoCo cambia el formato, la medición se convierte en un error de parseo en vez de un número.
+Mientras tanto, `jacocoTestCoverageVerification` existe en el build y está sin configurar.
+
+- [ ] Sustituir el scraping por **Kover 0.9.11** (`koverXmlReport` + regla
+  `verify { rule { minBound(70) } }`), o bien configurar `jacocoTestCoverageVerification` y leer el
+  XML de JaCoCo.
+- [ ] **No usar Kover < 0.9.11**: verificado que 0.9.4 rompe con Kotlin 2.4 (`compileKotlinTask`).
+- [ ] `just coverage` deja de depender del HTML y el suelo del 70 % lo impone el build, no un script.
+
 ## Superficie de edición autorizada
 
 ```
@@ -36,7 +48,7 @@ odd/tasks/f5-verification-tooling.md
 | ID | Tarea | Spec | Ruta | Estado |
 |---|---|---|---|---|
 | `F1` | **Lint que ve**: las cuatro tareas con resolución de tipos, y la ciega desactivada | Fase 1 | inline | ✅ **Hecho 2026-12-11** |
-| `F2` | Cobertura sin scraping: **Kover 0.9.11** en vez de raspar el HTML de JaCoCo | Fase 2 | inline | ⬜ |
+| `F2` | Cobertura sin scraping: **Kover 0.9.11** en vez de raspar el HTML de JaCoCo | Fase 2 | inline | ✅ **Hecho 2026-12-11** |
 | `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ⬜ |
 | `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ⬜ |
 | `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ⬜ |
@@ -85,6 +97,53 @@ la issue— y `just lint` sale verde ✓.
 
 **Medido, el cableado**: `:core:check --dry-run` lista `detektMain` y `detektTest` en el grafo ✓, y
 `:core:detekt` sale **SKIPPED** ✓ (desactivada) ✓.
+
+### Work unit 2 — F2: la cobertura sin scraping (2026-12-11)
+
+**Qué**: JaCoCo fuera, Kover 0.9.11 dentro. El plugin de Kover aplica el agente, escribe un
+**XML** y verifica el suelo en `koverVerify`, dentro de `check`. `tools/coverage.py` ya no raspa
+nada: **lee el XML** y sólo informa ✓.
+
+**Lo que cambia en el build**: `id("jacoco")` sale de los dos módulos ✓ y entra
+`id("org.jetbrains.kotlinx.kover")` ✓ — sin versión, que la hereda de la raíz ✓ (un plugin con versión
+en dos sitios son dos versiones esperando a discrepar) ✓.
+
+**La regla del suelo**, por módulo:
+
+```kotlin
+bound {
+    minValue.set(70)
+    coverageUnits.set(CoverageUnit.INSTRUCTION)
+    aggregationForGroup.set(AggregationType.COVERED_PERCENTAGE)
+}
+```
+
+**Medido — el suelo muerde (RED → GREEN)**: con el suelo puesto en 99, `koverVerify` falla con
+
+> Rule violated: instructions covered percentage is 89.055200, but expected minimum is 99
+
+y con el suelo en 70 sale **BUILD SUCCESSFUL** ✓. O sea: el 70 % lo impone el build ✓, que es
+justo lo que pedía la fase ✓.
+
+**Medido — las cifras se movieron**, y hay que decirlo en voz alta porque es lo que más engaña:
+
+| Módulo | JaCoCo | Kover |
+|---|---|---|
+| `:core` · instrucciones | 88 % | **89 %** |
+| `:core` · ramas | 79 % | **78 %** |
+| `:data-iso` · instrucciones | 92 % | **95 %** |
+| `:data-iso` · ramas | 84 % | **84 %** |
+
+**No es que el código esté mejor cubierto**: es que **Kover cuenta unidades distintas** ✓. Y el número
+de clases **no es comparable**: JaCoCo contaba 38 clases en `:core` y Kover cuenta 18 ✓ — porque
+Kover nombra las clases con fichero de origen y JaCoCo contaba también las sintéticas de los
+lambdas ✓. Por eso el suelo se escribe como un **número fijo** —70 %— y no como «lo que haya medido
+hoy» ✓: el suelo es un contrato ✓ y la medición es una medida ✓.
+
+**Una trampa que costó un rato**: la documentación de Kover muestra `bound { metric = ...;
+aggregation = ... }`, y en **0.9.11** esas propiedades **no existen** ✗ (el bloque `bound` tiene
+`coverageUnits` y `aggregationForGroup` ✓). La API real se leyó del jar del plugin ✓, no de la
+documentación ✗ — que es la versión que la issue citaba, de la 0.7 ✓.
 
 ## Log
 

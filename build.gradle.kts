@@ -11,4 +11,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.android) apply false
+    // Kover is declared here, with its version, so the submodules inherit it: a plugin declared with
+    // a version in two places is two versions waiting to disagree.
+    alias(libs.plugins.kover) apply false
 }
