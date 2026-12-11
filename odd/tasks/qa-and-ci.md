@@ -477,16 +477,18 @@ saneador de JPEG roto para que el GPS sobreviva, el criterio 2 sale `FAIL` y la 
 
 Decidido el 2026-12-09 y escrito en [`iso-1-9-sei.md`](./iso-1-9-sei.md) §Work unit 4: el hueco es
 sintético, y cablearlo exigiría una tabla de muestras y dos pasadas sobre una fuente reabrible, con
-una dependencia con ISO-1.8 sin construir y un riesgo residual —los decodificadores de hardware—
-que no se puede cerrar sin un dispositivo. La reproducción **sí** se prueba en `just qa-playback`, y
+un riesgo residual —los decodificadores de hardware— que no se puede cerrar sin un dispositivo. La
+dependencia que tenía (`ISO-1.8`, la lectura seekable) **existe desde el 2026-12-11**: lo que sigue
+en pie es el riesgo residual. La reproducción **sí** se prueba en `just qa-playback`, y
 `just qa-sei` acota el hueco: falla si crece.
 
-### Criterio 7 · «las fuentes no seekable dan el mismo resultado» → **1.0**, con issue
+### Criterio 7 · «las fuentes no seekable dan el mismo resultado» → **PASS**, cerrado el 2026-12-11
 
-Entra en el alcance de **1.0**, no en el de 0.x: la app leerá de un `ContentResolver`, que no es
-seekable, y las dos rutas tienen que dar el mismo resultado. Lo desbloquea
-[#46](https://github.com/Kat404/MetaExorcist/issues/46) —ISO-1.8, lectura seekable + fallback no
-seekable—, que se creó con esta unidad.
+Estaba en el alcance de **1.0**, no en el de 0.x: la app leerá de un `ContentResolver`, que no es
+seekable, y las dos rutas tienen que dar el mismo resultado. Lo desbloqueaba
+[#46](https://github.com/Kat404/MetaExorcist/issues/46) —ISO-1.8—, y **está cerrado**: el motor tiene
+las dos rutas y dan los mismos bytes, con un contador que muestra que la seekable encuentra la `moov`
+sin leer el medio → [`iso-1-8-seekable.md`](./iso-1-8-seekable.md).
 
 ### Y las cifras
 
