@@ -421,7 +421,7 @@ qa-oracle-fields: qa-files
       fields=$(mat2 -s "$orig" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
       rest=$(echo "$fields" | rg -v "$STRUCTURAL" | rg -v "$EXPECTED" || true); \
       if [ -n "$rest" ]; then \
-        printf '  ✗ %-24s campos sin clasificar: %s\n' "$(basename $orig)" "$(echo $rest | tr '\n' ' ')"; \
+        printf '  ✗ %-24s fields not classified: %s\n' "$(basename $orig)" "$(echo $rest | tr '\n' ' ')"; \
         unclassified=1; \
       else \
         printf '  ✓ %-24s inventario clasificado\n' "$(basename $orig)"; \
@@ -675,7 +675,7 @@ ci-clean:
 [doc('⚠ PUBLISHING. Shows the remote state and the exact push command. Never pushes on its own.')]
 push:
     @echo "⚠  this publishes the code on GitHub. Explicit owner authorisation, every time."
-    @echo "   remoto: '$(git remote)'"
+    @echo "   remote: '$(git remote)'"
     @echo "   empty = there is no remote yet"
     @echo "   publish the current branch: git push -u origin $(git branch --show-current)"
     @git remote -v
