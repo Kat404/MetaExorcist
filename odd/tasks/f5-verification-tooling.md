@@ -269,6 +269,29 @@ propiedad ✓ (el mismo número que medía la issue ✓).
 semilla de un ejemplo que falla ✓, y esa semilla es el test de regresión cuando aparezca un defecto ✓ —
 el camino está escrito en el KDoc de las dos clases ✓.
 
+
+### El 429 de Maven Central, y el bucle del que no se sale (2026-12-11)
+
+La CI se puso roja **tres veces** el 2026-12-11 por lo mismo: Maven Central devolvió **429 Too Many
+Requests** ✗. Una vez en el gate de un PR ✗, una en el push de un merge ✗ y una en el **build de la
+imagen** ✗ —esta última al resolver los artefactos del propio plugin de Kover ✗.
+
+**Lo que hay debajo** ✗: Maven Central limita por IP ✗, y varias corridas seguidas desde la misma
+máquina lo espertan ✗. Pero lo que lo convertía en un **bucle** era otra cosa ✗: `actions/cache` sólo
+guarda la caché si el job **pasó** ✗, así que un 429 dejaba la caché sin guardar ✗ —con lo que el
+siguiente run volvía a pedirlo ✗— y el siguiente 429 volvía a tumbarlo ✗. **Un fallo de red
+convertía el repo en un repo que no se puede construir** ✗.
+
+**Lo que se ha hecho** ✗: el warm de la imagen **reintenta** hasta tres veces con una espera de 30 s
+entre intentos ✓, y si los tres fallan el build **falla** ✓ —que es lo que tiene que pasar ✗. Con eso
+un límite de tasa se absorbe ✓ y el bucle se rompe ✓.
+
+**Lo que NO se ha arreglado** ✗, y sigue abierto ✓: el **gate** también necesita red para un
+artefacto —`junit-platform-launcher`, que es `testRuntimeOnly` ✗ y que el warm no baja porque compila
+en vez de ejecutar ✗—. La tarea `dependencies` **no** lo baja (resuelve el grafo, no el artefacto ✓) y la
+tarea `test` sí ✓. Arreglarlo es resolver el runtime classpath en el warm ✓, y es trabajo aparte ✓.
+
+
 ## Log
 
 - **L1 — 2026-12-11, la pieza elegida por el owner** (verbatim de la `question`): "#48 Fase 1 — lint
