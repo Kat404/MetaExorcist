@@ -453,6 +453,28 @@ Las dimensiones 160×120 son la prueba de que la SampleEntry no se dañó: los c
 | 2 | No hay fixture con audio en el repo, así que el test de "no tocar `mp4a`" usa una SampleEntry construida a mano. La protección existe y está probada, pero contra un archivo real queda pendiente. |
 | 3 | Sigue en pie el hueco de `ISO-1.9`: el GPS dentro de un SEI de `mdat` sobrevive, porque `mdat` se copia verbatim a propósito. `mat2` es ciego a eso y no puede servir de oráculo ahí. |
 
+
+### Un hueco encontrado al traducir `SECURITY.md` (2026-12-11)
+
+La política de seguridad decía, en modo de decisión registrada: «Contenedores DRM (`cenc`, `piff`,
+`sinf`) se rechazan explícitamente». **Eso no es verdad: en el código no hay ningún rechazo de DRM**
+—`sinf` sólo aparece en `IsoBmffTreeReader.CONTAINER_TYPES`, como estructura HEIF—. Y lo que el motor
+hace es lo contrario: `IsoBmffMoovSanitizer.REMOVED_TYPES` quita `meta` y `udta` **a cualquier
+profundidad**, así que el `udta` que algunos DRM usan para guardar sus parámetros **se va**.
+
+O sea: un fichero protegido con DRM puede salir de MetaExorcist sin reproducirse, y la política
+prometía lo contrario.
+
+**Lo que se ha hecho en esta unidad**: la traducción dice la verdad —«los contenedores DRM **no** se
+rechazan todavía; es un hueco conocido, no una decisión»— en vez de prometer un rechazo que no existe.
+
+**Lo que queda**: decidir si el motor debe **rechazar** los ficheros con DRM en lugar de sanearlos
+(es un rechazo, no una limpieza: quitar la información de protección rompe la reproducción y puede
+tener consecuencias legales), y si es así, **cuál** es el marcador fiable —`cenc`, `pssh`, `sinf`—,
+porque `sinf` aparece además en HEIF ✗. **No se ha implementado nada**: es un cambio de
+comportamiento que necesita su propia unidad y su decisión.
+
+
 ## Próximo paso
 
 **Este motor está terminado como motor. Lo que sigue ya no es motor: es cerrar una vertical.**

@@ -113,6 +113,18 @@ queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
 > - [ ] Los huecos del motor aparecen nombrados, con su suelo o con su motivo.
 > - [ ] Los enlaces del README apuntan a ficheros que existen.
 
+### S7 — Los documentos y el log de la CI, en inglés
+
+> 1. Para el **alcance global** del proyecto, los documentos que se leen desde fuera van en inglés:
+>    `README.md`, `CHANGELOG.md`, `SECURITY.md` y `AGENTS.md`.
+> 2. Los **pasos del workflow** de la CI, con sus títulos y sus comentarios.
+> 3. Los **mensajes que imprime el `justfile`**, que son la mayor parte del log de la CI.
+> 4. Traducir no es traducir **lo que el código no cumple**: si un documento afirma algo que el código
+>    no hace, se corrige el documento.
+> 5. El registro de `odd/tasks/` **no se traduce**: es el registro interno de trabajo, y el `awk` que
+>    busca su sección depende de su título.
+
+
 ## Tasks
 
 | ID   | Qué                                                          | Specs | Ruta   | Estado |
@@ -123,6 +135,7 @@ queda así, y el punto 2 se responde con el escaneo, no con la reescritura.
 | `T4` | `AGENTS.md`: cómo se trabaja un issue                          | S5    | inline | ✅ **Hecho 2026-12-09** |
 | `T5` | Auditoría pre-publicación: rutas, secretos y `SECURITY.md`    | S4    | inline | ✅ **Hecho 2026-12-09** |
 | `T6` | README en inglés, con el estado real **medido** en esta corrida | S6    | inline | ✅ **Hecho 2026-12-09** |
+| `T7` | Los documentos y el log de la CI **en inglés**, con las contradicciones corregidas | S7 | inline | ✅ **Hecho 2026-12-11** |
 
 **Declaración de ruta**: todo inline, y en este orden. `T2` va después de `T1` porque el README
 nombra el fichero de licencia y `T2` lo ajusta: al revés, el README prometería un nombre que
@@ -130,6 +143,19 @@ todavía no es cierto. `T3` va después de `T2` porque la deriva toca `AGENTS.md
 dos editan el mismo fichero, así que no pueden ir en paralelo.
 
 ## Log
+
+- **L8 — 2026-12-11, la traducción encontró dos contradicciones, y por eso no fue sólo traducir**:
+  - `SECURITY.md` decía que los contenedores DRM (`cenc`, `piff`, `sinf`) «se rechazan explícitamente».
+    **En el código no hay ese rechazo** —`sinf` sólo aparece en `IsoBmffTreeReader.CONTAINER_TYPES`, como
+    estructura HEIF— y lo que el motor hace es lo contrario: `IsoBmffMoovSanitizer.REMOVED_TYPES` quita
+    `meta` y `udta` a cualquier profundidad, así que el `udta` que algunos DRM usan para sus
+    parámetros **se va**. La versión inglesa dice la verdad: es un hueco conocido, no una decisión, y
+    queda decidir si el motor debe rechazar esos ficheros en vez de sanearlos. Registrado en
+    [`iso-bmff-engine.md`](./iso-bmff-engine.md).
+  - `CHANGELOG.md` decía que «la aplicación no compila todavía: falta el toolchain». Falso desde el
+    2026-12-10: el módulo `:app` existe y la imagen de la CI lo compila.
+- **L9 — 2026-12-11, el `awk` que busca «Próximo paso» NO se tradujo**: el registro sigue en español y
+  el patrón es código, no prosa. Traducirlo habría dejado de encontrar los documentos.
 
 - **L10 — 2026-12-09, petición del owner (verbatim)**: "Adicionalmente me gustaría que hicieras el
   @README.md en inglés para mayor compatibilidad a nivel global."
