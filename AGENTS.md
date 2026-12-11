@@ -237,6 +237,21 @@ en cuanto detekt entra, y el lint que debería proteger el código se convierte 
 el código no compila. Hardcodear la ruta en `gradle.properties` habría roto la imagen de CI, donde
 JDK 21 vive en otro sitio. Si añades una receta que.gradle, que pase por el wrapper.
 
+## Los parsers tienen pruebas de propiedades, no sólo fixtures
+
+Los parsers leen lo que un fichero traiga, y un fichero puede venir de una descarga a medias, de una
+cámara que se quedó sin batería o de alguien que quiere romperlo. Una suite de **fixtures hechos a
+mano** sólo cubre las formas que alguien pensó; los cuatro defectos de la última revisión son
+exactamente la clase que un **generador** encuentra y un fixture no.
+
+Hay por eso dos clases de pruebas con `jqwik` (`IsoBmffParserProperties` y `SanitizerProperties`), y
+la propiedad es siempre la misma: **ninguna entrada aleatoria deja escapar una excepción que no sea
+del dominio** —`IsoBmffParseException` en el motor, `SanitizationException` en la puerta—. Cada una
+corre **300 intentos** ✓.
+
+Si alguna vez falla, jqwik imprime la **semilla** del ejemplo ✓: esa semilla es el test de
+regresión, y se fija en la clase. Por eso las clases explican en su KDoc cómo se fija una.
+
 ## El lint corre con tipos, y por eso son cuatro tareas
 
 El lint **no** corre `detekt`, sino `detektMain` y `detektTest` de cada módulo. No es una manía: la

@@ -45,6 +45,36 @@ Sólo después de la Fase 1, porque sin resolución de tipos la migración **pie
   documenta por qué se acepta.
 - [ ] La puerta sigue en 1.23.8 hasta que el spike esté verde.
 
+### Fase 5 — Pruebas basadas en propiedades sobre los parsers
+
+Es el hueco de testing más grande: los parsers reciben entrada hostil y casi toda la suite usa
+fixtures hechos a mano. Los cuatro fallos de la revisión anterior (`peekShape`, tope de profundidad,
+heurística del `meta`, offset corrupto de orientación) son exactamente la clase que un generador
+encuentra.
+
+- [ ] jqwik como dependencia de test (verificado que funciona con el JUnit 5 actual).
+- [ ] Una propiedad por parser: «ninguna entrada aleatoria deja escapar una excepción que no sea del
+  dominio».
+- [ ] Las semillas que fallan se fijan como test de regresión.
+
+### Fase 3 — API estable
+
+`Sanitizer`, `ExifTiff` y los `IsoBmff*` son API pública, y en el PR #44 se cambió el contrato de
+`valueOf` sin que nada lo notara. Nada en el gate detectaría un cambio accidental de firma.
+
+- [ ] Activar `abiValidation` del **Kotlin Gradle Plugin** (Kotlin 2.4.21 lo trae integrado; el plugin
+  standalone `binary-compatibility-validator` está en modo mantenimiento).
+- [ ] `apiDump`/`updateLegacyAbi` inicial, revisado a mano, y `check` valida contra él.
+- [ ] Un cambio de firma no intencionado pone el gate en rojo (probado con un mutante).
+
+### Fase 6 — CI (paralelizable)
+
+- [ ] `dependabot.yml` para `gradle` y `github-actions`.
+- [ ] `actions/dependency-review-action` en los PR.
+- [ ] CodeQL: **requiere compilar**, y hoy el build sólo ocurre dentro del contenedor. Hay que decidir
+  entre compilar en el runner o dejarlo fuera; no es un «añadir y ya».
+- [ ] Imagen de QA publicada en GHCR y consumida por digest, para que deje de reconstruirse en cada run.
+
 ## Superficie de edición autorizada
 
 ```
@@ -64,7 +94,7 @@ odd/tasks/f5-verification-tooling.md
 | `F2` | Cobertura sin scraping: **Kover 0.9.11** en vez de raspar el HTML de JaCoCo | Fase 2 | inline | ✅ **Hecho 2026-12-11** |
 | `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ⬜ |
 | `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ✅ **Hecho 2026-12-11** |
-| `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ⬜ |
+| `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ✅ **Hecho 2026-12-11** |
 | `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | ⬜ |
 
 **Declaración de ruta**: todo inline, y en este orden. `F2` y `F4` tocan `tools/` y el build, así que
@@ -201,6 +231,43 @@ peor que no tener linter:
    ignora `['-1','0','1','2']`— no salió como `MagicNumber` ✓.
 2. `ExifTiff.kt` tiene 19 `return` ✓ y `ReturnCount` está activo con `max: 2` ✓: sin nuestro
    `excludes` habría saltado ✓. El lint está verde ✓ → la exclusión se aplica ✓.
+
+### Work unit 4 — F5: pruebas de propiedades sobre los parsers (2026-12-11)
+
+**Qué**: `jqwik` 1.9.3 como dependencia **sólo de test** ✓, y **ocho propiedades** repartidas en dos
+clases: cuatro sobre los parsers de ISO-BMFF (`:data-iso`) y cuatro sobre la puerta y el motor de
+fotos (`:core`) ✓.
+
+**La propiedad, la misma en todas**: *ninguna entrada aleatoria deja escapar una excepción que no sea
+del dominio* ✓ — `IsoBmffParseException` en el motor ✓, `SanitizationException` en la puerta ✓ — y
+para el motor de fotos, la que el propio paquete documenta: `null` o `IllegalArgumentException` ✓.
+
+**Lo que las propiedades miran**, y no es «que no se caiga» ✓:
+
+| Propiedad | Qué mide |
+|---|---|
+| una cabecera aleatoria | lo que sale de `IsoBmffHeader.read` |
+| una caja con un **tamaño declarado aleatorio** | lo que sale de `IsoBmffBox.read` — el tamaño es lo que un fichero hostil miente |
+| un recorrido aleatorio | lo que sale del `IsoBmffTreeReader` |
+| una `moov` con **carga aleatoria** | lo que sale del saneador de fichero |
+| bytes aleatorios por la puerta | lo que sale de `Sanitizer.sanitize` |
+| una foto con bytes aleatorios | lo mismo, por el camino del motor de fotos |
+| cada segmento JPEG que el recorrido reporta | que **acaba dentro** del fichero |
+| el lector de Exif | que sólo devuelve `null` o se queja |
+
+**Medido**: las ocho pasan ✓. `:data-iso` en 16 s ✓ y `:core` en 5 s ✓, con **300 intentos** por
+propiedad ✓ (el mismo número que medía la issue ✓).
+
+**Y tienen dientes** ✓ — que es lo que hace una puerta y no un adorno. Con la traducción de
+`EOFException` a `IsoBmffParseException` **quitada** (un mutante ✓), las cuatro propiedades de
+`:data-iso` caen **todas**, con el mensaje exacto ✓:
+
+> el saneador dejó escapar java.io.EOFException: null ==> Unexpected type, expected:
+> <com.metaexorcist.data.iso.IsoBmffParseException> but was: <java.io.EOFException>
+
+**Las semillas**: no hay ninguna que fijar ✓, porque las propiedades aguantan ✓. jqwik imprime la
+semilla de un ejemplo que falla ✓, y esa semilla es el test de regresión cuando aparezca un defecto ✓ —
+el camino está escrito en el KDoc de las dos clases ✓.
 
 ## Log
 

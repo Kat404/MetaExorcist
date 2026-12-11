@@ -1,0 +1,104 @@
+package com.metaexorcist.core
+
+import net.jqwik.api.ForAll
+import net.jqwik.api.Property
+import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+
+/**
+ * Properties over the door the app opens, with input nobody asked for.
+ *
+ * ## Why this class exists
+ *
+ * The facade is what the Android app calls, and what it calls it is a file that came from a
+ * `ContentResolver`: a photo from the gallery, a video from a chat, a download that stopped halfway.
+ * The suite could only prove the facade with files it wrote itself.
+ *
+ * ## The property
+ *
+ * **The door speaks only its own vocabulary.** Whatever bytes arrive, the only thing that can come
+ * out is a [SanitizationException] — one of the four closed cases — and never a raw
+ * `IndexOutOfBoundsException`, never a `NullPointerException`, never an `OutOfMemoryError`. The user
+ * reads that message; anything else is a stack trace con el número de línea dentro.
+ *
+ * ## The seeds
+ *
+ * jqwik prints the seed of a failing example, and that seed is the regression test: fix the defect and
+ * the seed is pinned in this class.
+ */
+class SanitizerProperties {
+    /** The only exception the door is allowed to let out. */
+    private fun assertDomainException(
+        thrown: Throwable,
+        what: String,
+    ) {
+        assertInstanceOf(
+            SanitizationException::class.java,
+            thrown,
+            "$what dejó escapar ${thrown::class.java.name}: ${thrown.message}",
+        )
+    }
+
+    @Property(tries = 300)
+    fun `random bytes never escape the domain vocabulary`(
+        @ForAll bytes: ByteArray,
+    ) {
+        val thrown =
+            runCatching {
+                Sanitizer.sanitize(Buffer().write(bytes), Buffer())
+            }.exceptionOrNull()
+        if (thrown != null) {
+            assertDomainException(thrown, "la puerta")
+        }
+    }
+
+    @Property(tries = 300)
+    fun `a photo with random bytes never escapes the domain vocabulary`(
+        @ForAll bytes: ByteArray,
+    ) {
+        // The three bytes that say "this is a JPEG", and then whatever follows.
+        val photo =
+            Buffer()
+                .write(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()))
+                .write(bytes)
+                .readByteArray()
+        val thrown =
+            runCatching {
+                Sanitizer.sanitize(Buffer().write(photo), Buffer())
+            }.exceptionOrNull()
+        if (thrown != null) {
+            assertDomainException(thrown, "la puerta con una foto")
+        }
+    }
+
+    @Property(tries = 300)
+    fun `every jpeg segment the walk reports lies inside the file`(
+        @ForAll bytes: ByteArray,
+    ) {
+        for (segment in JpegSegments.walk(bytes)) {
+            assertTrue(
+                segment.payloadEnd <= bytes.size,
+                "el segmento '${segment.marker}' acaba en ${segment.payloadEnd} y el fichero tiene " +
+                    "${bytes.size} bytes",
+            )
+        }
+    }
+
+    @Property(tries = 300)
+    fun `the exif reader only ever returns null or complains`(
+        @ForAll bytes: ByteArray,
+    ) {
+        val thrown =
+            runCatching {
+                ExifTiff.read(bytes)
+            }.exceptionOrNull()
+        if (thrown != null) {
+            assertInstanceOf(
+                IllegalArgumentException::class.java,
+                thrown,
+                "el lector de Exif dejó escapar ${thrown::class.java.name}: ${thrown.message}",
+            )
+        }
+    }
+}

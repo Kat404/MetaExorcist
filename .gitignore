@@ -66,3 +66,8 @@ Thumbs.db
 # Python: cachés de byte-compilación de las herramientas de fixtures.
 __pycache__/
 *.pyc
+
+# La base de datos de jqwik: registra las semillas de los ejemplos que fallaron, en local. La
+# convención del repo es fijar la semilla EN EL TEST (ver el KDoc de las clases de propiedades), así
+# que el fichero no tiene que viajar al repositorio.
+.jqwik-database
