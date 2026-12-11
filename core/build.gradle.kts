@@ -19,6 +19,9 @@ dependencies {
     implementation(project(":data-iso"))
 
     testImplementation(platform(libs.junit.bom))
+    // Las pruebas basadas en propiedades: los parsers reciben entrada hostil y una suite de
+    // fixtures hechos a mano no la cubre. Es una dependencia SOLO de test.
+    testImplementation(libs.jqwik)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
