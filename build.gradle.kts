@@ -15,3 +15,30 @@ plugins {
     // a version in two places is two versions waiting to disagree.
     alias(libs.plugins.kover) apply false
 }
+
+// Resolve the test runtime classpath of every module, so the QA image's cache holds everything the
+// gate's tests need.
+//
+// The gate runs the tests with `--rerun-tasks`, which re-resolves the runtime classpath. Two of its
+// artifacts are **runtime-only** --`junit-platform-launcher` and the Kover agent-- and the warm step
+// only COMPILED the tests, so neither was ever in the image's cache: the gate went to Maven Central
+// on every single run, and a 429 there turned the gate red. Measured on 2026-12-11.
+//
+// Resolving the classpath is what downloads them, and it needs no fixtures.
+subprojects {
+    tasks.register("resolveTestRuntimeClasspath") {
+        notCompatibleWithConfigurationCache("It resolves a configuration at execution time")
+        // Captured here, not inside `doLast`: reaching the project from the task at execution time
+        // is what the configuration cache refuses to serialise.
+        val runtime = configurations.named("testRuntimeClasspath")
+        // The Kover agent is attached to the test JVM and not to the classpath, so it lives in a
+        // configuration of its own. Resolving it here is what puts it in the image's cache — and NOT
+        // running `koverGenerateArtifactJvm`, which drags the whole test task in and with it the
+        // fixtures, which do not exist while the image is being built.
+        val agent = configurations.findByName("koverJvmAgent")
+        doLast {
+            runtime.get().resolve()
+            agent?.resolve()
+        }
+    }
+}

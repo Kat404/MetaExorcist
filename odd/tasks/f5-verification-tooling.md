@@ -292,6 +292,27 @@ en vez de ejecutar ✗—. La tarea `dependencies` **no** lo baja (resuelve el g
 tarea `test` sí ✓. Arreglarlo es resolver el runtime classpath en el warm ✓, y es trabajo aparte ✓.
 
 
+### La causa raíz del 429: el gate pedía a Maven Central en cada corrida (2026-12-11)
+
+El reintento del warm (PR #58) absorbe el límite de tasa **del build de la imagen** ✓. Pero el 429
+volvió a morder **en el gate** ✗, y con un artefacto distinto ✗: el **agente de Kover** ✗.
+
+**Por qué**: el gate corre los tests con `--rerun-tasks` ✗, que vuelve a resolver el **runtime
+classpath** ✗, y dos de sus artefactos son **sólo de runtime** ✗ —`junit-platform-launcher` y el
+agente de Kover ✗—. El warm **sólo compilaba** ✗, así que ninguno estaba en la caché de la imagen ✗:
+**el gate iba a Maven Central en cada corrida** ✗. Y el docstring de `ci-gate` prometía «No network»
+✗, que era **falso** ✗.
+
+**Lo que se ha hecho** ✗: el warm resuelve ahora el runtime classpath de los dos módulos
+(`resolveTestRuntimeClasspath`) y genera el artefacto del agente (`koverGenerateArtifactJvm`) ✓ — sin
+fixtures, así que no cuesta nada ✓. El gate deja de necesitar red ✓, y como el warm escribe en la
+caché del runner, el segundo run ya ni las pide ✓.
+
+**Las dos mitades, y por qué hacen falta las dos** ✗: el reintento absorbe el **límite de tasa** del
+build de la imagen ✗, y esto quita la **razón** por la que el gate suffería ✗. Con una sola de las dos
+el bucle sigue existiendo ✗.
+
+
 ## Log
 
 - **L1 — 2026-12-11, la pieza elegida por el owner** (verbatim de la `question`): "#48 Fase 1 — lint
