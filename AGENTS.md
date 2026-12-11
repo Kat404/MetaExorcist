@@ -9,6 +9,13 @@ cero permisos en runtime. Un solo mantenedor; los agentes no deben adivinar el t
 Kotlin/JVM puro** (`minSdk 29`, JDK 21 con `jvmTarget` 17) · fixtures sintéticos generados por script ·
 Codegraph · revisión nativa gentle-ai (RDD) · registro ODD en `odd/tasks/`.
 
+**El motor tiene dos rutas de lectura, y dan lo mismo.** Un fichero se puede leer por offset —la
+**ruta seekable**— y un `ContentResolver` no, que es la **ruta de streaming**. Las dos dan **los
+mismos bytes**, y eso lo mide `IsoBmffSeekableRouteTest`, no la prosa: un criterio que nadie ejecuta
+es una lista de deseos. La diferencia real es que la ruta seekable **encuentra la `moov` sin leer el
+medio** —96 bytes, tres cabeceras—, y por eso `Sanitizer.sanitizeFile` la usa y **el gate entero** la
+ejercita en cada corrida. Si tocas una de las dos rutas, la otra tiene que seguir dando lo mismo.
+
 **El hecho arquitectónico que decide todo lo demás:** `:data-iso` es un módulo JVM **separado**, no un
 paquete dentro de `:app` (decisión D3b). Por eso la suite corre sin Android SDK. Cuando la suite se
 pone roja, el parser está mal — no le falta algo a la máquina. `:app` **existe desde el 2026-12-10**

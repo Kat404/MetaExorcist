@@ -140,6 +140,36 @@ def criterion_1_byte_exact_roundtrip():
     return (not failed and passed > 0), f"{passed} round-trip tests passed"
 
 
+def criterion_7_seekable_matches_non_seekable():
+    """The two reading routes have to give the same result, byte for byte.
+
+    The engine has two routes since `ISO-1.8`: one that reads a file by offset, and one that walks a
+    stream it cannot rewind. The proof is a test that runs the same file through both and compares the
+    bytes, plus the byte counter that shows the seekable route finds the `moov` without reading the
+    media. A criterion proved by reading the code would not be a criterion.
+    """
+    proc = subprocess.run(
+        [
+            "bash",
+            "tools/gw",
+            ":data-iso:test",
+            "--rerun-tasks",
+            "--console=plain",
+            "--tests",
+            "com.metaexorcist.data.iso.IsoBmffSeekableRouteTest",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    failed = "FAILED" in proc.stdout
+    passed = proc.stdout.count("PASSED")
+    if failed or passed == 0:
+        detail = [line.strip() for line in proc.stdout.splitlines() if "FAILED" in line]
+        return False, "; ".join(detail)[:200] or "la prueba de las dos rutas no corrió"
+    return True, f"las dos rutas dan los mismos bytes ({passed} pruebas)"
+
+
 def criterion_8_bounded_memory():
     """Un GiB procesado con un heap de 64 MB, con los frames intactos al salir."""
     result = subprocess.run(
@@ -190,7 +220,12 @@ MATRIX = [
         "-",
         criterion_6_mdat_copied_verbatim,
     ),
-    ("7", "fuentes no seekable dan resultado idéntico al camino seekable", "-", None),
+    (
+        "7",
+        "fuentes no seekable dan resultado idéntico al camino seekable",
+        "-",
+        criterion_7_seekable_matches_non_seekable,
+    ),
     (
         "8",
         "cero OutOfMemoryError con un archivo de 1 GB",
@@ -205,9 +240,6 @@ REASONS = {
     "exige una tabla de muestras y dos pasadas sobre una fuente reabrible, con una dependencia "
     "con ISO-1.8 sin construir. La reproducción sí se prueba en `just qa-playback`, y `just qa-sei` "
     "acota el hueco: falla si crece.",
-    "7": "NO PROBADO — entra en el alcance de 1.0, no en el de 0.x: la app leerá de un "
-    "`ContentResolver`, que no es seekable, y las dos rutas tienen que dar el mismo resultado. Lo "
-    "desbloquea ISO-1.8 (lectura seekable + fallback no seekable).",
 }
 
 

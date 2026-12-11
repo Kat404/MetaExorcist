@@ -1,5 +1,6 @@
 package com.metaexorcist.core
 
+import com.metaexorcist.data.iso.FileSeekableInput
 import com.metaexorcist.data.iso.IsoBmffFileSanitizer
 import com.metaexorcist.data.iso.IsoBmffParseException
 import okio.Buffer
@@ -10,9 +11,11 @@ import okio.Source
 import okio.buffer
 import okio.sink
 import okio.source
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 
 /**
  * The one door into the engine: it looks at what a file is, sends it to the right engine, and
@@ -66,6 +69,16 @@ object Sanitizer {
      * The temporary is removed on any failure, so a run that dies leaves the directory as it found it
      * apart from the input it was asked to read.
      *
+     * ## This is the seekable route
+     *
+     * A file **can** be read at any offset, so this is not [sanitize]: the ISO-BMFF engine locates the
+     * `moov` by offset and reads it **before** it copies the media. The two routes produce the same
+     * bytes —that is measured, not assumed— and the difference is what a caller pays: the seekable one
+     * knows what it is cleaning before it copies the gigabyte.
+     *
+     * The other formats go through [sanitize], because the photo engine is a streaming one and the
+     * formats that are refused are refused with the same message either way.
+     *
      * @throws SanitizationException with the same meanings as [sanitize], plus a read or write failure.
      */
     fun sanitizeFile(
@@ -75,10 +88,7 @@ object Sanitizer {
         val temporary = destination.resolveSibling("${destination.fileName}.metaexorcist-tmp")
         Files.deleteIfExists(temporary)
         return try {
-            val format =
-                input.source().buffer().use { source ->
-                    temporary.sink().buffer().use { sink -> sanitize(source, sink) }
-                }
+            val format = sanitizeFileTo(input, temporary)
             Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {
@@ -91,19 +101,51 @@ object Sanitizer {
     }
 
     /**
-     * Runs the engine, translating anything it throws into the domain set.
+     * The work of [sanitizeFile], out of the nesting: a file is read by offset.
+     *
+     * The format is read from the first bytes, because it decides the route: the ISO-BMFF engine goes
+     * by offset, and everything else goes by [sanitize], which knows the photo engine and the
+     * refusals.
+     */
+    private fun sanitizeFileTo(
+        input: Path,
+        temporary: Path,
+    ): FileFormat =
+        FileChannel.open(input, StandardOpenOption.READ).use { channel ->
+            val seekable = FileSeekableInput(channel)
+            val detected = FormatDetector.detect(seekable.openAt(0, SNIFF_BYTES).buffer().readByteArray())
+            temporary.sink().buffer().use { sink -> sanitizeInto(seekable, detected, input, sink) }
+            detected
+        }
+
+    /** The engine, by the route that fits the format. */
+    private fun sanitizeInto(
+        seekable: FileSeekableInput,
+        detected: FileFormat,
+        input: Path,
+        sink: BufferedSink,
+    ) {
+        if (detected == FileFormat.ISO_BMFF) {
+            // The same translation as the streaming route: a malformed file is a malformed file, and
+            // the route that found it must not change what the user is told.
+            withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekable(seekable, sink) }
+        } else {
+            input.source().buffer().use { source -> sanitize(source, sink) }
+        }
+    }
+
+    /**
+     * Runs [block], translating anything the engine throws into the domain set.
      *
      * The split is deliberate: a parse failure means the file is bad and an I/O failure means the
      * plumbing is, and those read very differently to somebody deciding whether to trust the tool.
+     *
+     * **Both routes go through here.** A file that lies about its size is a bad file, not a broken
+     * pipe, and that has to be true whichever route found it.
      */
-    private fun runEngine(
-        format: FileFormat,
-        source: BufferedSource,
-        output: Sink,
-    ): FileFormat =
+    private fun <T> withEngineErrors(block: () -> T): T =
         try {
-            output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitize(source, sink) }
-            format
+            block()
         } catch (failure: SanitizationException) {
             throw failure
         } catch (failure: IsoBmffParseException) {
@@ -114,6 +156,21 @@ object Sanitizer {
             throw SanitizationException.MalformedFile(failure)
         } catch (failure: Throwable) {
             throw SanitizationException.ReadFailed(failure)
+        }
+
+    /**
+     * Runs the engine over a stream, translating anything it throws into the domain set.
+     *
+     * The translation lives in [withEngineErrors], which the seekable route uses too.
+     */
+    private fun runEngine(
+        format: FileFormat,
+        source: BufferedSource,
+        output: Sink,
+    ): FileFormat =
+        withEngineErrors {
+            output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitize(source, sink) }
+            format
         }
 
     /**
