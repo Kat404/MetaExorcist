@@ -56,11 +56,11 @@ These four are open work and each one has its issue. The full list is in
 
 The eight acceptance criteria of the engine, measured by `just qa-acceptance`:
 
-- **6 PASS · 0 FAIL · 2 not proven**
+- **7 PASS · 0 FAIL · 1 not proven**
 
-The two that are not proven are the `stsz` coherence after surgery inside `mdat`, and reading from
-non-seekable sources. **A criterion that is not proven here is declared debt, not disguised green**:
-the gate prints the reason next to each one.
+The one that is not proven is the `stsz` coherence after surgery inside `mdat` — deliberately dropped
+on 2026-12-09, with the cost measured. **A criterion that is not proven here is declared debt, not
+disguised green**: the gate prints the reason next to it.
 
 What is measured, and does not stay at the level of words:
 

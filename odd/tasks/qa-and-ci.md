@@ -15,7 +15,7 @@ el host, así que solo una persona en una máquina puede ejecutarlo.
 
 ## Estado actual de la matriz
 
-`just qa-acceptance` imprime hoy **6 PASS · 0 FAIL · 2 NO PROBADO**, y este documento dice lo mismo.
+`just qa-acceptance` imprime hoy **7 PASS · 0 FAIL · 1 NO PROBADO**, y este documento dice lo mismo.
 El comando es la verdad y este texto es su reflejo; si discrepan, el que miente es el texto.
 
 | Criterio | Estado | Por qué |
@@ -26,7 +26,7 @@ El comando es la verdad y este texto es su reflejo; si discrepan, el que miente 
 | 4 · el `moov` resultante nunca crece | **PASS** | medido sobre los seis fixtures |
 | 5 · `stco`/`co64` bit-idénticos | **PASS** | seis tablas de offsets byte a byte |
 | 6 · un `mdat` sin SEI se copia byte a byte | **PASS** | los cinco `mdat` sin SEI |
-| 7 · las fuentes no seekable dan el mismo resultado | **NO PROBADO** | entra en el alcance de 1.0; lo desbloquea [#46](https://github.com/Kat404/MetaExorcist/issues/46) (ISO-1.8) |
+| 7 · las fuentes no seekable dan el mismo resultado | **PASS** | las dos rutas dan los mismos bytes, y la seekable encuentra la `moov` sin leer el medio ([`iso-1-8-seekable.md`](./iso-1-8-seekable.md)) |
 | 8 · cero `OutOfMemoryError` con 1 GiB | **PASS** | 1.06 GiB con heap de 64 MB, 350 frames idénticos |
 
 Los dos `NO PROBADO` tienen escrito **qué los desbloquea**: el 3, una decisión con su coste medido; el
@@ -171,7 +171,7 @@ cuatro apariciones y documentado en `AGENTS.md`.
 | # | Deuda |
 |---|---|
 | 1 | ~~**S2 sin cumplir.**~~ **CERRADO el 2026-10-13**: detekt y ktlint están aplicados en `:data-iso` y en `:core`, con la misma configuración, y `just check` corre los dos módulos. Lo que queda es `ruff` y `ty`, que **no** están en la imagen de CI (`#8`, F0-04). |
-| 2 | ~~Criterios 2, 3 y 7 `NO PROBADO`.~~ **CERRADO el 2026-12-09**: el criterio 2 es **PASS** (el motor de imágenes existe desde el 2026-12-09 y `just qa-image` lo mide con `exiftool`: 0 campos GPS); el 3 se **descartó por decisión** ([`iso-1-9-sei.md`](./iso-1-9-sei.md) §Work unit 4) y su hueco queda acotado por `just qa-sei`; y el 7 entra en el alcance de 1.0, desbloqueado por [#46](https://github.com/Kat404/MetaExorcist/issues/46) (ISO-1.8). La matriz imprime hoy **6 PASS · 0 FAIL · 2 NO PROBADO**. |
+| 2 | ~~Criterios 2, 3 y 7 `NO PROBADO`.~~ **CERRADO el 2026-12-09**: el criterio 2 es **PASS** (el motor de imágenes existe desde el 2026-12-09 y `just qa-image` lo mide con `exiftool`: 0 campos GPS); el 3 se **descartó por decisión** ([`iso-1-9-sei.md`](./iso-1-9-sei.md) §Work unit 4) y su hueco queda acotado por `just qa-sei`; y el 7 **entró en el alcance el 2026-12-11** ([#46](https://github.com/Kat404/MetaExorcist/issues/46), ISO-1.8) y ya es **PASS**: las dos rutas de lectura dan los mismos bytes. La matriz imprime hoy **7 PASS · 0 FAIL · 1 NO PROBADO**. |
 | 3 | La imagen pesa **3.73 GB** por el JDK completo, ffmpeg con LLVM y mesa, y el caché de Gradle. Aceptable para una imagen de QA; cachearla en un registry cuesta 1.78 GB comprimida. |
 | 4 | `qa-oracle` depende de `qa-files`, que siempre regenera: no puede detectar una regresión en un artefacto commiteado. Hoy no hay ninguno. |
 | 5 | La allowlist `STRUCTURAL` sigue calibrada contra los nombres que mat2 reporta hoy. `qa-oracle-fields` hace la deriva visible, pero no la evita. |
@@ -218,7 +218,7 @@ después de pasarlo, y `just qa-large` lo deja en PASS. Era lo que faltaba por m
 lo está.
 
 Lo que queda sin probar en la matriz son el **criterio 3** (fuera de alcance por decisión escrita) y
-el **criterio 7** (fuentes no seekable: `ISO-1.8`, que es del alcance de 1.0 y no del de 0.x).
+ninguno: el **criterio 7** (fuentes no seekable) entró en el alcance el 2026-12-11 con `ISO-1.8` y ya es PASS. El único `NO PROBADO` que queda es el **criterio 3**, descartado por decisión.
 
 ## Work unit 2 — RUTA B de ktlint + plan de los 5 de `nextBox` (2026-10-13)
 
@@ -490,7 +490,7 @@ seekable—, que se creó con esta unidad.
 
 ### Y las cifras
 
-`just qa-acceptance` imprime hoy **6 PASS · 0 FAIL · 2 NO PROBADO**, y este documento dice lo mismo,
+`just qa-acceptance` imprime hoy **7 PASS · 0 FAIL · 1 NO PROBADO**, y este documento dice lo mismo,
 en «Estado actual de la matriz», arriba. La cifra vieja —«4 PASS · 0 FAIL · 4 NO PROBADO»— era de
 octubre y se decía como si fuera de hoy; ahora lleva la fecha que le corresponde.
 
