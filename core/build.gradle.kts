@@ -65,3 +65,15 @@ detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/detekt.yml"))
 }
+
+// The lint gate runs the PER-SOURCE-SET tasks, which are the only ones that resolve types.
+//
+// The plugin's own `detekt` task analyses every source set **without** type resolution, and the
+// difference is not academic: a rule like `UnnecessarySafeCall` cannot fire without knowing that the
+// receiver is non-null. Measured on 2026-12-11, with a probe file: `:detekt` reported **nothing** and
+// `:detektMain` reported `UnnecessarySafeCall` and `UnreachableCode`.
+//
+// So the default task is switched off — running it as well would report the same code twice, and
+// with the blind half of it — and `check` depends on the two tasks that see.
+tasks.named("detekt") { enabled = false }
+tasks.named("check") { dependsOn("detektMain", "detektTest") }

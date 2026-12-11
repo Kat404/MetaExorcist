@@ -227,6 +227,24 @@ en cuanto detekt entra, y el lint que debería proteger el código se convierte 
 el código no compila. Hardcodear la ruta en `gradle.properties` habría roto la imagen de CI, donde
 JDK 21 vive en otro sitio. Si añades una receta que.gradle, que pase por el wrapper.
 
+## El lint corre con tipos, y por eso son cuatro tareas
+
+El lint **no** corre `detekt`, sino `detektMain` y `detektTest` de cada módulo. No es una manía: la
+tarea `detekt` que crea el plugin analiza **todos** los conjuntos de fuentes **sin resolver tipos**,
+y hay reglas que sin tipos **no pueden dispararse** —`UnnecessarySafeCall` no puede saber que el
+receptor no es nulo sin el tipo—.
+
+**Medido el 2026-12-11**, con un fichero sonda: `:core:detekt` no reportó **nada** y
+`:core:detektMain` sí reportó `UnnecessarySafeCall` y `UnreachableCode`. La diferencia es ceguera
+real, no de configuración.
+
+Por eso la `detekt` del plugin está **desactivada** en los dos módulos (`enabled = false`) y `check`
+depende de las dos tareas que sí ven. Si se dejara, el mismo código se reportaría dos veces, y con
+la mitad ciega.
+
+Hoy el código está limpio con las cuatro: **0 hallazgos**. Cuando eso cambie, el hallazgo nuevo lo
+verá una puerta que ve.
+
 ## Verifica contra otros antes de creer que estás bien
 
 - Una herramienta de anonimización que no sobrevive a una comparación campo a campo con otra no tiene

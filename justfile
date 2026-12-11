@@ -503,8 +503,11 @@ qa-manifest:
 # rejects, and the task-level override does not survive the Kotlin plugin's own configuration under
 # Gradle 9. ktlint additionally could not fetch kotlin-compiler-embeddable (60 MB) inside a 8m30s
 # window. Both run in the CI image, which pins JDK 21 — a target detekt accepts.
+#
+# detekt runs as `detektMain` + `detektTest` of each module, NOT as the plugin's `detekt`: only the
+# per-source-set tasks resolve types, and without types some rules cannot fire at all.
 [group('qa')]
-[doc('Run detekt. Explains itself if the host JVM is a target detekt rejects. The CI image runs it for real.')]
+[doc('Run detekt with type resolution, and ktlint. Explains itself if the host JVM is a target detekt rejects. The CI image runs it for real.')]
 lint:
     @bash tools/lint.sh
 
