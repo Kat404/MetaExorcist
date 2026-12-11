@@ -183,12 +183,21 @@ USER root
 # dos veces en un dia. Peor: `actions/cache` solo guarda el cache si el job paso, asi que un 429
 # dejaba el cache sin guardar y el siguiente run volvia a pedirlo —un bucle del que no se sale—. Con
 # tres intentos y una espera, un limite de tasa se absorbe; y si los tres fallan, el build falla.
+#
+# Y lo que el warm resuelve ADEMAS de compilar: el **runtime classpath de los tests**. El gate corre
+# los tests con `--rerun-tasks`, que vuelve a resolverlo, y dos de sus artefactos son **solo de
+# runtime**: `junit-platform-launcher` y el agente de Kover. El warm solo COMPILABA, asi que ninguno
+# estaba en la cache de la imagen: **el gate iba a Maven Central en cada corrida**, y un 429 ahi lo
+# dejaba rojo. Medido el 2026-12-11, dos veces. Resolver el runtime classpath es lo que los baja, y
+# no necesita fixtures.
 RUN set -eux; \
     chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
     for attempt in 1 2 3; do \
       if ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
           :core:compileKotlin :core:compileTestKotlin \
           :data-iso:compileKotlin :data-iso:compileTestKotlin \
+          :core:resolveTestRuntimeClasspath :data-iso:resolveTestRuntimeClasspath \
+          :core:koverGenerateArtifactJvm :data-iso:koverGenerateArtifactJvm \
           :app:assembleDebug >/dev/null; then \
         break; \
       fi; \
