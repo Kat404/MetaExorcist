@@ -62,18 +62,24 @@ tools/install-android-sdk.sh
 odd/tasks/app-sdk-recipe.md
 odd/tasks/docs-and-publication.md
 AGENTS.md
+CHANGELOG.md
 .gitignore
 ```
+
+`CHANGELOG.md` se añadió el 2026-12-11, al implementar: el changelog es un documento público que
+lista **todo** lo añadido, y omitir la receta ahí es exactamente la deriva documental que la propia
+fase F3 (`docs-and-publication.md`, S3) prohíbe. `.gitignore` sigue en la lista porque es donde se
+declara que el zip no se versiona, aunque **no ha hecho falta tocarlo**: ya cubría el zip por nombre.
 
 ## Tasks
 
 | ID | Tarea | Spec | Ruta | Estado |
 |---|---|---|---|---|
-| `T1` | El script de instalación: descarga con SHA256, acepta las licencias, instala los tres paquetes, verifica, y **no hace nada** si ya está | S1 | inline | ⬜ |
-| `T2` | La receta `just sdk`, que llama al script y **es idempotente** | S1 | inline | ⬜ |
-| `T3` | `just doctor` reconoce el SDK que instala la receta y dice **cómo** llegar a él | S1 | inline | ⬜ |
-| `T4` | El **zip deja de estar tirado en la raíz**: `.gitignore` lo cubre por nombre y el registro lo dice | S1 | inline | ⬜ |
-| `T5` | La evidencia: `just sdk` sobre una ruta de SDK vacía, y `bash tools/gw :app:assembleDebug` después | S1, S3 | inline | ⬜ |
+| `T1` | El script de instalación: descarga con SHA256, acepta las licencias, instala los tres paquetes, verifica, y **no hace nada** si ya está | S1 | inline | ✅ **Hecho 2026-12-11** |
+| `T2` | La receta `just sdk`, que llama al script y **es idempotente** | S1 | inline | ✅ **Hecho 2026-12-11** |
+| `T3` | `just doctor` reconoce el SDK que instala la receta y dice **cómo** llegar a él | S1 | inline | ✅ **Hecho 2026-12-11** |
+| `T4` | El **zip deja de estar tirado en la raíz**: `.gitignore` lo cubre por nombre y el registro lo dice | S1 | inline | ✅ **Hecho 2026-12-11** |
+| `T5` | La evidencia: `just sdk` sobre una ruta de SDK vacía, y `bash tools/gw :app:assembleDebug` después | S1, S3 | inline | ✅ **Hecho 2026-12-11** |
 
 **Declaración de ruta**: todo inline, y en este orden. `T1` antes que `T2` ✓ (la receta es la
 envoltura ✓). `T3` después ✓ (el doctor tiene que conocer el mensaje de la receta ✓). `T4` puede ir en
@@ -90,7 +96,134 @@ just qa                    # gate completo antes de cerrar la unidad
 
 ## Progreso
 
-_(sin empezar)_
+### Lo que se escribió
+
+| Fichero | Qué hace |
+|---|---|
+| `tools/install-android-sdk.sh` | El instalador. Idempotente, sin prompts, y **verifica** lo que instala ✓ |
+| `justfile` | La receta `just sdk` ✓, y el `doctor` que ahora dice **cómo** llegar al SDK ✓ |
+| `AGENTS.md` | `just sdk` en la tabla de recetas ✓, y por qué el host tiene que instalar el mismo SDK que la imagen ✓ |
+| `CHANGELOG.md` | La receta, en `### Added` ✓ |
+
+### Lo que se midió
+
+**El RED, antes de escribir** ✓ (2026-12-11):
+
+```console
+$ just sdk
+error: justfile does not contain recipe `sdk`
+Did you mean `odd`?
+
+$ just doctor          # con el SDK ausente
+  ✗ sdk        MISSING — MISSING — it blocks :app and the V1 verification; install it with
+               cmdline-tools and point local.properties -> sdk.dir
+```
+
+El mensaje era **inaccionable**: decía qué faltaba, no **cómo** llegar a ello, y con el SDK presente
+no decía que existiera una receta que lo instalara ✓.
+
+**El GREEN, con la receta** ✓:
+
+```console
+$ just doctor          # con el SDK ausente
+  ✗ sdk        MISSING — it blocks :app and the V1 verification; run 'just sdk' to install it
+
+$ just doctor          # con el SDK presente
+  ✓ sdk        cmdline-tools 22.0 at .local/share/android-sdk
+  ✓ platforms-android-36 installed
+  ✓ build-tools-36.0.0 installed
+  ✓ platform-tools installed
+  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)
+  · 'just sdk' installs the same SDK the CI image installs
+```
+
+**La máquina limpia** ✓ — una ruta de SDK **vacía**, con el zip **apartado** del repo para que la
+receta no lo pudiera usar:
+
+```console
+$ ANDROID_SDK_ROOT=/tmp/opencode/sdk-test/sdk just sdk
+── Android SDK ──
+  downloading https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+  checking the SHA256
+  unpacking the command-line tools
+  accepting the licenses
+  installing: platform-tools platforms;android-36 build-tools;36.0.0
+  cmdline-tools/latest — revision 22.0
+  platforms/android-36 — revision 2, API 36
+  build-tools/36.0.0 — revision 36.0.0
+  platform-tools — revision 37.0.3
+  local.properties -> sdk.dir=/tmp/opencode/sdk-test/sdk
+✓ the Android SDK is ready: bash tools/gw :app:assembleDebug
+```
+
+**La idempotencia** ✓ — la segunda corrida sobre la misma ruta:
+
+```console
+$ ANDROID_SDK_ROOT=/tmp/opencode/sdk-test/sdk just sdk
+  already installed at /tmp/opencode/sdk-test/sdk — nothing to do
+```
+
+**El criterio 3, compilando contra ese SDK** ✓ — con `local.properties` apuntando al SDK recién
+provisionado, y **sin caché de build**, para que la compilación sea real y no un `from-cache`:
+
+```console
+$ bash tools/gw :app:assembleDebug --rerun-tasks --no-build-cache
+BUILD SUCCESSFUL in 2s
+39 actionable tasks: 39 executed
+$ ls -la app/build/outputs/apk/debug/app-debug.apk
+-rw-r--r-- 1 josel josel 3234560 app-debug.apk
+```
+
+**El gate** ✓: `just qa` → `exit=0` ✓ — suite, medio intacto, oráculo diferencial, puerta de
+imágenes, techo del SEI, puerta de permisos y build ✓.
+
+### Lo que la corrida dejó dicho
+
+- **Los paquetes se fijan por NOMBRE, no por revisión** ✓. La instalación limpia trajo
+  `platform-tools 37.0.3` y el host tenía `37.0.1`: `sdkmanager` instala **la última** de cada
+  paquete. La imagen de CI hace exactamente lo mismo ✓, así que **host e imagen pueden divergir en
+  la revisión** si se instalaron en días distintos ✓. El zip de las command-line-tools **sí** está
+  fijado, por SHA256 ✓ — que es la parte que decide qué SDK es.
+- **`sdkmanager` avisa de que está en desuso** ✓ (`The SDK Manager CLI tool (sdkmanager) is
+  deprecated. Use Android CLI instead.`). La receta **lo sigue usando** a propósito ✓: la imagen
+  de CI lo usa ✓, y cambiar las dos a la vez es otra unidad ✓.
+- **`yes | sdkmanager --licenses` y `pipefail`** ✓: `yes` muere de SIGPIPE en cuanto `sdkmanager`
+  deja de leer, y con `pipefail` ese SIGPIPE parecería un fallo del paso de licencias ✓. El script
+  desactiva `pipefail` **sólo** para ese comando ✓, de modo que el código que cuenta —el de
+  `sdkmanager`— es el que se comprueba ✓.
+- **El zip de la raíz ya no es un requisito** ✓: `.gitignore` lo cubría por nombre desde antes ✓
+  (línea 37 ✓) y la receta **lo descarga** cuando no está ✓. Si está, lo usa ✓ — son 181 MB que ya
+  están en el disco ✓ — pero una máquina limpia no lo tiene ✓ y no lo necesita ✓.
+
+### La verificación independiente, y lo que encontró
+
+El riesgo de la unidad es **item 5** ✓ (un instalador ✓) e **item 6** ✓ (ningún test automático lo
+vigila ✓), así que la verificación la hizo **otro** agente ✓, de sólo lectura ✓, sobre el diff
+completo ✓. Encontró **cuatro bloqueadores** ✓, y todos eran reales ✓.
+
+| ID | Lo que encontró | Por qué importa | Cómo se corrigió |
+|---|---|---|---|
+| `B1` | La aceptación de licencias estaba **dentro** de la rama de descarga fresca ✓: con las command-line-tools ya puestas y un paquete que falta, las licencias nunca se aceptaban ✓, `sdkmanager` leía EOF ✓, **no instalaba nada** ✓ y salía con **código 0** ✓ — el fallo lo detectaba el bucle de verificación ✓, no el instalador ✓ | La receta se quedaba **sin salida** en un estado que el propio documento declara soportado ✓ | La aceptación de licencias sale de la rama de descarga ✓ y cubre **las dos** ✓ |
+| `B2` | La receta y el `doctor` resolvían el SDK con **reglas distintas** ✓: el doctor lee `local.properties` ✓ y la receta no ✓, de modo que la receta instalaba en un sitio ✓ y **sobrescribía el `sdk.dir`** que el doctor acababa de validar ✓ | El desarrollador perdía **su** SDK ✓, y el `local.properties` —justo lo que la issue manda proteger ✓— quedaba reescrito ✓ | La receta lee **la misma lista de candidatos que el doctor** ✓, en el mismo orden ✓, y gana el primero que ya tiene un SDK ✓ |
+| `B3` | La escritura de `local.properties` **no era atómica** ✓ (el `mktemp` caía en otro dispositivo ✓, así que `mv` era copiar+borrar ✓) y el `grep … \|\| true` **enmascaraba** el error de lectura ✓: con el fichero ilegible, el resultado era un `local.properties` con **una sola clave** ✓ | Se perdían las claves del desarrollador ✓, y un corte a mitad dejaba el fichero **truncado** ✓ | El temporal se crea **en el mismo directorio** ✓ (entonces `mv` es un *rename* ✓) y el error de lectura **se propaga** ✓ en vez de enmascararse ✓ |
+| `B4` | `rm -rf "$SDK_ROOT/cmdline-tools/latest"` ✓, con un componente de la ruta controlado por el entorno ✓ | Un `rm -rf` sobre una ruta del entorno es un `rm -rf` sobre una ruta del entorno ✓ | **El script ya no borra nada** ✓: las command-line-tools viejas se **mueven aside** ✓ y se **restauran** si las nuevas no caben ✓ |
+
+Y los que no eran bloqueadores ✓, que también se corrigieron ✓ porque estaban en las mismas líneas ✓:
+`N1` ✓ —`local.properties` se reescribía aunque no cambiara nada ✓, ahora **sólo** si el valor cambia ✓—,
+`N5` ✓ —la cifra del tamaño del SDK ✓— y `N6` ✓ —un `sdk.dir` con espacios dejaba la clave duplicada ✓—,
+`N7` ✓ —el zip de 181 MB se copiaba al `TMPDIR` ✓, ahora se usa **en su sitio** ✓.
+`N2` ✓, `N3` ✓ y `N4` ✓ se verificaron como correctos ✓ o como preexistentes ✓ (`N4` ✓ —el
+`.knownPackages` que escribe `sdkmanager --version` ✓ — viene del `doctor` ✓, no de este commit ✓).
+
+**Los conos de regresión que el verificador devolvió**, ejecutados y **verdes** ✓:
+
+| Cono | Qué prueba | Resultado |
+|---|---|---|
+| 1 | command-line-tools puestas, **sin** `licenses/`: tiene que terminar con los tres paquetes y `licenses/` poblado ✓ | ✓ exit 0 ✓ |
+| 2 | `local.properties` apuntando a otro SDK: no se cambia el `sdk.dir` ✓ ni se instala en otro sitio ✓ | ✓ exit 0 ✓ |
+| 3 | `local.properties` ilegible: tiene que **fallar** sin modificarlo ✓ | ✓ exit 1 ✓, intacto ✓ |
+| 4 | SDK ya instalado: `local.properties` **intacto byte a byte** ✓ | ✓ exit 0 ✓ |
+| 5 | `sdk.dir` con espacios alrededor del `=`: una sola clave ✓, las ajenas intactas ✓ | ✓ exit 0 ✓ |
 
 ## Log
 
@@ -126,3 +259,51 @@ _(sin empezar)_
     `ANDROID_HOME` ✓) y **comprueba que el sdkmanager existe** ✓ antes de darlo por bueno ✓.
   - El `isEnabled` de `detekt` está **desactivado a propósito** ✓ en los dos módulos ✓, porque la
     tarea `detekt` del plugin no resuelve tipos ✓: no se toca.
+
+- **L2 — 2026-12-11, la unidad implementada y medida.** Rama `feat/sdk-recipe` ✓, sobre
+  `docs/measured-numbers` ✓ (que es donde vive este documento ✓).
+
+  **El RED primero** ✓, en las dos vías ✓: `just sdk` no existía ✓ (`error: justfile does not
+  contain recipe 'sdk'` ✓) y el doctor daba un mensaje que **no se podía ejecutar** ✓
+  (`install it with cmdline-tools and point local.properties -> sdk.dir` ✓).
+
+  **El GREEN después** ✓: la receta instala desde cero ✓ —descarga, SHA256, licencias, tres
+  paquetes, verificación ✓—, es idempotente ✓, `just doctor` dice **`just sdk`** ✓, y
+  `:app:assembleDebug` compila contra el SDK recién provisionado ✓ **sin caché de build** ✓
+  (39/39 tareas ejecutadas ✓).
+
+  **Dos decisiones que no estaban en el documento** ✓:
+  1. La receta **reutiliza** las command-line-tools que ya están cuando lo que falta es un paquete
+     ✓: volver a bajar 181 MB para arreglar un paquete que falta sería absurdo ✓.
+  2. `local.properties` **conserva sus otras claves** ✓: una receta que borra el fichero del
+     desarrollador es una receta que rompe su máquina ✓.
+
+  **Lo que se añadió a la superficie** ✓: `CHANGELOG.md` ✓, porque el changelog lista todo lo
+  añadido ✓ y omitir la receta ahí es la deriva documental que la fase F3 prohíbe ✓.
+
+  **El riesgo de la unidad** ✓: **item 5** ✓ — un instalador ✓ — y **item 6** ✓ — ningún test
+  automático lo vigila ✓. Por eso la verificación es **independiente** ✓ y no la del autor ✓.
+
+- **L3 — 2026-12-11, la verificación independiente, y los cuatro bloqueadores que encontró.** Un
+  agente de sólo lectura revisó el diff completo ✓ y encontró **cuatro** bloqueadores ✓, todos
+  reales ✓. **El más grave era un bug mío** ✓: la aceptación de licencias estaba dentro de la
+  rama de descarga fresca ✓, así que con las command-line-tools ya puestas y un paquete que faltaba
+  ✓, `sdkmanager` no instalaba nada ✓ y salía con **código 0** ✓ — el fallo lo detectaba el bucle
+  de verificación ✓, no el instalador ✓.
+
+  **La corrección, en una sola tanda** ✓, y **un solo recheck** ✓ de los conos devueltos ✓: las
+  licencias salen de la rama de descarga ✓, la receta resuelve el SDK **como el doctor** ✓, el
+  temporal de `local.properties` se crea en el mismo directorio ✓ y su error de lectura se propaga ✓,
+  y el script **ya no borra nada** ✓ — mueve las command-line-tools aside ✓ y las restaura si las
+  nuevas no caben ✓.
+
+  **Lo que la verificación NO encontró** ✓, y merece decirse ✓: el SHA256 comprobado **antes** de
+  desempaquetar ✓ —con un zip corrupto, el script aborta **sin crear nada** ✓—, la paridad con
+  `Containerfile.ci` ✓ —mismo build, mismo SHA256, mismos tres paquetes, licencias aceptadas antes
+  de instalar ✓—, la instalación fresca de punta a punta ✓, la idempotencia ✓, y el `doctor`
+  accionable ✓. El núcleo de la unidad **era correcto** ✓; los defectos estaban en las ramas de
+  borde ✓ y en la escritura del fichero ✓.
+
+  **Lo que el verificador no pudo comprobar** ✓ —porque no le tocaba—: la instalación real contra
+  la red ✓ y el gate entero ✓. Los dos están medidos **aquí** ✓: la instalación desde cero con el
+  zip apartado del repo ✓ (§Progreso ✓) y `just qa` en verde ✓.

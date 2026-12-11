@@ -86,15 +86,31 @@ doctor:
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
         if [ -d "$sdk/$pkg" ]; then ok "$label" "installed"; \
-        else missing "$label" "MISSING — without it :app does not compile; install it with sdkmanager using ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
+        else missing "$label" "without it :app does not compile; run 'just sdk' to install it"; fi; \
       done; \
       echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
+      echo "  · 'just sdk' installs the same SDK the CI image installs"; \
     else \
-      missing sdk "MISSING — it blocks :app and the V1 verification; install it with cmdline-tools and point local.properties -> sdk.dir"; \
+      missing sdk "it blocks :app and the V1 verification; run 'just sdk' to install it"; \
     fi; \
     echo ""; \
     if [ $fail -ne 0 ]; then echo "QA degraded: a hard toolchain dependency is missing."; exit 1; fi; \
     echo "Toolchain complete. :core and :data-iso run entirely without the SDK; the SDK is what builds :app."
+
+# Install the Android SDK — the same one the CI image installs
+#
+# The host and the container have to install the SAME SDK. A host with a different one builds a
+# different app than the gate does, and nobody notices: the gate is green and the app that shipped
+# is not the app that was tested. So this recipe installs the same zip, with the same pinned
+# SHA256, and the same packages as `Containerfile.ci` — and it checks them instead of assuming
+# them.
+#
+# It is idempotent (a machine that already has the SDK does nothing) and it never asks anything:
+# the licenses are accepted before the install, because `sdkmanager` asks for them.
+[group('environment')]
+[doc('Install the Android SDK the CI image installs. Same zip, same SHA256, same packages. Idempotent.')]
+sdk:
+    @./tools/install-android-sdk.sh
 
 # Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
 #
