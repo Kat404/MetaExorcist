@@ -74,13 +74,16 @@
 
 ```
 data-iso/src/main/kotlin/com/metaexorcist/data/iso/IsoBmffSeekableInput.kt
+data-iso/src/main/kotlin/com/metaexorcist/data/iso/FileSeekableInput.kt
 data-iso/src/main/kotlin/com/metaexorcist/data/iso/IsoBmffFileSanitizer.kt
 data-iso/src/test/kotlin/com/metaexorcist/data/iso/IsoBmffSeekableRouteTest.kt
 core/src/main/kotlin/com/metaexorcist/core/Sanitizer.kt
+core/src/test/kotlin/com/metaexorcist/core/SanitizeFileRouteTest.kt
 tools/acceptance.py
+README.md
 odd/tasks/iso-1-8-seekable.md
 odd/tasks/iso-bmff-engine.md
-odd/tasks/core-and-app.md
+odd/tasks/qa-and-ci.md
 AGENTS.md
 ```
 
@@ -200,6 +203,29 @@ resultado ✓.
 - **L5 — 2026-12-11, lo que se midió y lo que se dejó escrito**: el **contador de bytes** que la
   issue pide es el del test: `finding the moov read 4216 bytes` con el mutante, y **96 bytes** sin él.
   La diferencia entre los dos es el medio entero.
+- **L6 — 2026-12-11, la auditoría independiente encontró un BLOQUEADOR, y era real**: la puerta de
+  `:core` traducía los fallos del motor con una lista de `catch` **propia de la ruta de streaming**, y
+  la ruta seekable —que se llama fuera de esa lista— tiraba su `IsoBmffParseException` al
+  `catch (failure: Throwable)`. Consecuencia medida: un fichero malformado salía como
+  **`ReadFailed`** («no se pudo leer o escribir») en vez de **`MalformedFile`** («este fichero está
+  roto»), que es lo que el usuario lee para saber si tiene un problema de permisos que no existe.
+  El KDoc nuevo de `sanitizeFile` afirmaba «with the same meanings as [sanitize]» y era **falso**.
+  **Arreglado**: la traducción vive ahora en un sitio —`withEngineErrors`— y **las dos rutas pasan
+  por él**. Y la puerta nueva (`SanitizeFileRouteTest`) lo fija: ocho pruebas, de las que **cuatro
+  miden el tipo del error** ✓, y el mutante (quitar la traducción) cae en **exactamente esas cuatro**
+  ✓ — las otras cuatro pasan, que es lo correcto: no miden esa propiedad.
+- **L7 — 2026-12-11, un aviso de la misma auditoría, y su arreglo**: una caja con `size == 1` y
+  `largesize = Long.MAX_VALUE` hacía **desbordar** el offset de la ruta seekable y salía un
+  `IllegalArgumentException: Negative position` —fuera del vocabulario del módulo, que sólo habla
+  `IsoBmffParseException`—. Y las dos rutas **no coincidían** ahí: la de streaming lo trata como su
+  centinela de «hasta el fin de la fuente» y sale bien. Arreglado: el offset avanza **sin
+  desbordar** (una caja que promete más de lo que el fichero tiene la rechaza la copia, que es donde
+  la rechaza también la otra ruta) y el tamaño centinela se trata como lo que la otra ruta trata.
+- **L8 — 2026-12-11, lo que la auditoría dejó escrito y NO se cambió**: el formato se detecta dos
+  veces en la rama que no es ISO-BMFF (una en `sanitizeFileTo` y otra dentro de `sanitize`), y el
+  KDoc de `openAt` hablaba de un contrato que el llamador no cumple —se corrigió el KDoc, no el
+  comportamiento—. La detección doble son 64 bytes leídos de más en un fichero que ya está en disco:
+  se queda, porque quitarla cambiaría la firma de `sanitize`, que es contrato público.
 
 ## Log
 

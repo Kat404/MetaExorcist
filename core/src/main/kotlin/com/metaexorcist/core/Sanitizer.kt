@@ -126,26 +126,26 @@ object Sanitizer {
         sink: BufferedSink,
     ) {
         if (detected == FileFormat.ISO_BMFF) {
-            IsoBmffFileSanitizer.sanitizeSeekable(seekable, sink)
+            // The same translation as the streaming route: a malformed file is a malformed file, and
+            // the route that found it must not change what the user is told.
+            withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekable(seekable, sink) }
         } else {
             input.source().buffer().use { source -> sanitize(source, sink) }
         }
     }
 
     /**
-     * Runs the engine, translating anything it throws into the domain set.
+     * Runs [block], translating anything the engine throws into the domain set.
      *
      * The split is deliberate: a parse failure means the file is bad and an I/O failure means the
      * plumbing is, and those read very differently to somebody deciding whether to trust the tool.
+     *
+     * **Both routes go through here.** A file that lies about its size is a bad file, not a broken
+     * pipe, and that has to be true whichever route found it.
      */
-    private fun runEngine(
-        format: FileFormat,
-        source: BufferedSource,
-        output: Sink,
-    ): FileFormat =
+    private fun <T> withEngineErrors(block: () -> T): T =
         try {
-            output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitize(source, sink) }
-            format
+            block()
         } catch (failure: SanitizationException) {
             throw failure
         } catch (failure: IsoBmffParseException) {
@@ -156,6 +156,21 @@ object Sanitizer {
             throw SanitizationException.MalformedFile(failure)
         } catch (failure: Throwable) {
             throw SanitizationException.ReadFailed(failure)
+        }
+
+    /**
+     * Runs the engine over a stream, translating anything it throws into the domain set.
+     *
+     * The translation lives in [withEngineErrors], which the seekable route uses too.
+     */
+    private fun runEngine(
+        format: FileFormat,
+        source: BufferedSource,
+        output: Sink,
+    ): FileFormat =
+        withEngineErrors {
+            output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitize(source, sink) }
+            format
         }
 
     /**

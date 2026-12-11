@@ -203,13 +203,18 @@ object IsoBmffFileSanitizer {
         while (offset < input.size) {
             val header = readHeaderAt(input, offset)
             val total =
-                if (header.extendsToEnd) {
-                    input.size - offset
-                } else {
-                    header.declaredSize
+                when {
+                    header.extendsToEnd -> input.size - offset
+                    // The streaming route reads this size as "until the source is spent" — it is its
+                    // own sentinel — so the two routes have to agree on what it means.
+                    header.declaredSize == UNBOUNDED -> input.size - offset
+                    else -> header.declaredSize
                 }
             boxes.add(LocatedBox(offset, total, header.type, header.extendsToEnd))
-            offset += total
+            // The offset of the next box, **without overflowing**. A box that declares more bytes than
+            // the file holds is refused when it is copied —that is where the streaming route refuses
+            // it too— and the arithmetic here must not wrap around before that.
+            offset = if (total > input.size - offset) input.size else offset + total
         }
         return boxes
     }

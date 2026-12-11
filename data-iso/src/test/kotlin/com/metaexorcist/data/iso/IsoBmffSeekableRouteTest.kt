@@ -7,6 +7,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 
 /**
  * The two reading routes, measured against each other.
@@ -239,5 +244,55 @@ class IsoBmffSeekableRouteTest {
 
         assertArrayEquals(file, sanitizeStreaming(file))
         assertArrayEquals(file, sanitizeSeekable(file))
+    }
+
+    @Test
+    fun `the production input over a real file gives the same bytes as the stream`(
+        @TempDir dir: Path,
+    ) {
+        // The input the app will use is a file, not a byte array: this is the route that has to be
+        // right, so it is measured on a file and not only on the in-memory stub above.
+        val file = fileWithMoovLast(mediaBytes = 4096)
+        val onDisk = dir.resolve("probe.mp4")
+        Files.write(onDisk, file)
+
+        val byFile =
+            FileChannel.open(onDisk, StandardOpenOption.READ).use { channel ->
+                Buffer().apply {
+                    IsoBmffFileSanitizer.sanitizeSeekable(FileSeekableInput(channel), this)
+                }.readByteArray()
+            }
+
+        assertArrayEquals(
+            sanitizeStreaming(file),
+            byFile,
+            "the route over a real file must give the same bytes as the streaming route",
+        )
+    }
+
+    @Test
+    fun `the production input over a real file refuses what the stream refuses`(
+        @TempDir dir: Path,
+    ) {
+        val truncated =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                Buffer().writeInt(4096).write("mdat".toByteArray(Charsets.US_ASCII)).readByteArray(),
+                ByteArray(16),
+            )
+        val onDisk = dir.resolve("broken.mp4")
+        Files.write(onDisk, truncated)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(truncated) }
+        val byFile =
+            assertThrows<IsoBmffParseException> {
+                FileChannel.open(onDisk, StandardOpenOption.READ).use { channel ->
+                    Buffer().apply {
+                        IsoBmffFileSanitizer.sanitizeSeekable(FileSeekableInput(channel), this)
+                    }.readByteArray()
+                }
+            }
+
+        assertEquals(byStream.message, byFile.message, "both routes must refuse it the same way")
     }
 }

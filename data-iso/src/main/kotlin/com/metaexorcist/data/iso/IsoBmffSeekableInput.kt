@@ -29,8 +29,9 @@ interface IsoBmffSeekableInput {
     /**
      * A fresh stream over the bytes in `[offset, offset + length)`.
      *
-     * The stream ends at the end of the file, which may be before `offset + length`: a file that
-     * declares more bytes than it holds is a broken file, and the caller is the one that says so.
+     * The stream ends at the end of the file, which may be **before** `offset + length`: a file that
+     * declares more bytes than it holds is a broken file, and the caller finds out because the copy
+     * runs short —the same way the streaming route finds out, by running out of source.
      */
     fun openAt(offset: Long, length: Long): Source
 }
