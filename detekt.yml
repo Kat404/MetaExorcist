@@ -6,9 +6,10 @@
 #
 # Cuando una regla se aparta para un fichero, la exclusión lleva el fichero y el motivo. Una
 # excepción sin motivo escrito es exactamente el baseline que este fichero no quiere.
-
-build:
-  maxIssues: 0
+#
+# En detekt 2.x no hay bloque `build`: la `maxIssues` que en 1.x ponía a cero —fallar ante
+# cualquier hallazgo— es ahora el comportamiento por defecto. Medido el 2026-12-11: con 6 hallazgos
+# y sin `maxIssues`, el build falla igual. Por eso quitarlo no relajó la puerta.
 
 style:
   MagicNumber:
@@ -61,7 +62,7 @@ complexity:
   # extracción se hizo: `nextBox` hoy está dentro de los umbrales y detekt pasa con `maxIssues: 0`.
   CyclomaticComplexMethod:
     active: true
-    threshold: 15
+    allowedComplexity: 15
   ComplexCondition:
     active: true
-    threshold: 4
+    allowedConditions: 4

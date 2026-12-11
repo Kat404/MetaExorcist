@@ -192,7 +192,7 @@ bash tools/gw :core:build :data-iso:build --warning-mode all --no-configuration-
 
 | # | Aviso | Origen | Qué se hizo |
 |---|---|---|---|
-| 1 | `The ReportingExtension.file(String) method has been deprecated. This is scheduled to be removed in Gradle 10.` | **Plugin externo**: `detekt-gradle-plugin` 1.23.8, en `DetektPlugin.kt:28` — `extension.reportsDir = project.extensions.getByType(ReportingExtension::class.java).file("detekt")` | **Nada, porque no es nuestro.** De los scripts de este repo no sale ni un aviso, que es el criterio de la issue. El aviso **romperá** el build en Gradle 10, y no hay release que lo quite: 1.23.8 es la última 1.x, el fix de [detekt#8452](https://github.com/detekt/detekt/issues/8452) está en `main` —la línea 2.x— pero sin publicar, y el mantenedor dijo que no habrá más 1.23.x. Reportado en [detekt#9962](https://github.com/detekt/detekt/issues/9962). |
+| 1 | `The ReportingExtension.file(String) method has been deprecated. This is scheduled to be removed in Gradle 10.` | **Plugin externo**: `detekt-gradle-plugin` 1.23.8, en `DetektPlugin.kt:28` — `extension.reportsDir = project.extensions.getByType(ReportingExtension::class.java).file("detekt")` | **Resuelto el 2026-12-11** con la migración a **`dev.detekt` 2.0.0-alpha.7** (Fase 4 de #48): medido con `--warning-mode all`, el aviso **desaparece** ✓. Con 1.23.8 salían tres avisos (los dos de AGP, que son de siempre, y este ✓); con 2.x salen sólo los dos de AGP ✓. |
 
 **Lo que NO se hizo, y por qué:**
 

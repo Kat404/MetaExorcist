@@ -32,6 +32,19 @@ Mientras tanto, `jacocoTestCoverageVerification` existe en el build y está sin 
 - [ ] **No usar Kover < 0.9.11**: verificado que 0.9.4 rompe con Kotlin 2.4 (`compileKotlinTask`).
 - [ ] `just coverage` deja de depender del HTML y el suelo del 70 % lo impone el build, no un script.
 
+### Fase 4 — detekt 2.x
+
+Sólo después de la Fase 1, porque sin resolución de tipos la migración **pierde** reglas.
+
+- [ ] Spike en rama: id `io.gitlab.arturbosch.detekt` → `dev.detekt`, versión `2.0.0-alpha.7`.
+- [ ] Migrar `detekt.yml`: quitar `build: maxIssues`, renombrar los dos `threshold`.
+- [ ] **Auditar los defaults que se han aflojado**: `MagicNumber.ignoreLocalVariableDeclaration`
+  (ahora `true`), `LongParameterList` (ahora exige resolución de tipos), y cualquier otro
+  `threshold` renombrado.
+- [ ] Conteo de hallazgos antes/después con la misma config; si el número de reglas activas baja, se
+  documenta por qué se acepta.
+- [ ] La puerta sigue en 1.23.8 hasta que el spike esté verde.
+
 ## Superficie de edición autorizada
 
 ```
@@ -50,7 +63,7 @@ odd/tasks/f5-verification-tooling.md
 | `F1` | **Lint que ve**: las cuatro tareas con resolución de tipos, y la ciega desactivada | Fase 1 | inline | ✅ **Hecho 2026-12-11** |
 | `F2` | Cobertura sin scraping: **Kover 0.9.11** en vez de raspar el HTML de JaCoCo | Fase 2 | inline | ✅ **Hecho 2026-12-11** |
 | `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ⬜ |
-| `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ⬜ |
+| `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ✅ **Hecho 2026-12-11** |
 | `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ⬜ |
 | `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | ⬜ |
 
@@ -144,6 +157,50 @@ hoy» ✓: el suelo es un contrato ✓ y la medición es una medida ✓.
 aggregation = ... }`, y en **0.9.11** esas propiedades **no existen** ✗ (el bloque `bound` tiene
 `coverageUnits` y `aggregationForGroup` ✓). La API real se leyó del jar del plugin ✓, no de la
 documentación ✗ — que es la versión que la issue citaba, de la 0.7 ✓.
+
+### Work unit 3 — F4: detekt 2.x (2026-12-11)
+
+**Qué**: el plugin pasa de `io.gitlab.arturbosch.detekt` 1.23.8 a **`dev.detekt` 2.0.0-alpha.7** ✓, y
+`detekt.yml` se migra: fuera el bloque `build` (la `maxIssues` que en 1.x ponía a cero ya no existe ✓)
+y los dos `threshold` renombrados a `allowedComplexity` y `allowedConditions` ✓ — las tres
+propiedades que la issue nombraba ✓, y que el propio detekt 2.x enumera en su mensaje de error ✓.
+
+**La puerta no se relajó**: `maxIssues: 0` en 1.x significaba «falla ante cualquier hallazgo» ✓, y
+en 2.x **es el comportamiento por defecto** ✓ — medido: con 6 hallazgos y sin `maxIssues`, el build
+falla igual ✓. Quitar la línea no aflojó nada ✓.
+
+**El conteo de hallazgos, con la misma config**:
+
+| | 1.23.8 | 2.0.0-alpha.7 |
+|---|---|---|
+| `:core` | 0 | 0 |
+| `:data-iso` | 0 | 0 |
+| sobre la **sonda** | 2 (`LongParameterList`, `MagicNumber`) | 1 (`LongParameterList`) |
+
+**La auditoría de los defaults que se han aflojado**, que es el punto de la fase ✓:
+
+| Regla | 1.23.8 | 2.0.0-alpha.7 | Qué se acepta |
+|---|---|---|---|
+| `MagicNumber.ignoreLocalVariableDeclaration` | `false` | **`true`** | Una declaración local con número mágico **ya no se señala**. Aceptado: las declaraciones locales son el sitio donde un número con nombre es una constante de verdad |
+| `MagicNumber.ignorePropertyDeclaration` | `false` | **`true`** | Ídem, para propiedades |
+| `LongParameterList` | dispara | **exige resolución de tipos** | No se pierde: **F1 ya da resolución de tipos** ✓, y está medido ✓ — la sonda la dispara en las dos versiones ✓ |
+
+**Y una regla NUEVA que 2.x sí tiene y 1.23.8 no**: `UnnecessaryApply` ✗ — «apply expression can be
+omitted» ✓. Encontró **3** sitios en el test de las dos rutas ✓ (un `Buffer().apply { ... }` cuyo
+resultado se tira ✓) y se **arreglaron** ✓, no se configuraron ✓.
+
+**Un beneficio que no estaba en el plan**: la deprecación de Gradle 10 que la registry documentaba
+(`The ReportingExtension.file(String) method has been deprecated`) **desaparece** ✓ — medido con
+`--warning-mode all`: con 1.23.8 salen tres avisos (los dos de AGP, que son de siempre ✓, y el de
+detekt ✓); con 2.x salen sólo los dos de AGP ✓.
+
+**Dos pruebas de que la config se sigue aplicando**, porque un linter que se ignora a sí mismo es
+peor que no tener linter:
+
+1. Una sonda con `0xFF` —que está en nuestro `ignoreNumbers` pero **no** en el de por defecto, que
+   ignora `['-1','0','1','2']`— no salió como `MagicNumber` ✓.
+2. `ExifTiff.kt` tiene 19 `return` ✓ y `ReturnCount` está activo con `max: 2` ✓: sin nuestro
+   `excludes` habría saltado ✓. El lint está verde ✓ → la exclusión se aplica ✓.
 
 ## Log
 

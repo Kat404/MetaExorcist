@@ -5,7 +5,7 @@ okio = "3.18.2"
 junit = "5.14.4"
 jvmTarget = "17"
 ktlint = "14.2.0"
-detekt = "1.23.8"
+detekt = "2.0.0-alpha.7"
 # Kover 0.9.11, and not 0.9.4: la 0.9.4 falla con Kotlin 2.4 (`Could not get unknown property
 # 'compileKotlinTask'`, una API que Kotlin 2.4 eliminó). Medido el 2026-12-10.
 kover = "0.9.11"
@@ -37,7 +37,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 # Lint was documented as an applicable check since ISO-0.2 and did not exist until this work unit.
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
-detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
