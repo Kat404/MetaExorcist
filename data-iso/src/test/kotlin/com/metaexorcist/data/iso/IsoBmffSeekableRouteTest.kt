@@ -147,7 +147,7 @@ class IsoBmffSeekableRouteTest {
         val file = fileWithMoovLast()
         val recorder = RecordingInput(BytesInput(file))
 
-        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+        IsoBmffFileSanitizer.sanitizeSeekable(recorder, Buffer())
 
         // The `mdat` starts right after the `ftyp`, and the `moov` is the last box. The **payload**
         // is what matters: the headers are read by the locate step on purpose, and that is the whole
@@ -173,7 +173,7 @@ class IsoBmffSeekableRouteTest {
         val file = fileWithMoovLast(mediaBytes = 4096)
         val recorder = RecordingInput(BytesInput(file))
 
-        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+        IsoBmffFileSanitizer.sanitizeSeekable(recorder, Buffer())
 
         val moovAt = file.size - moovWithUdta().size.toLong()
         val moovReadAt = recorder.opened.indexOfFirst { it.first == moovAt && it.second > MAX_HEADER_BYTES }
@@ -192,7 +192,7 @@ class IsoBmffSeekableRouteTest {
         val file = fileWithMoovLast(mediaBytes = 4096)
         val recorder = RecordingInput(BytesInput(file))
 
-        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+        IsoBmffFileSanitizer.sanitizeSeekable(recorder, Buffer())
 
         assertEquals(
             1,
