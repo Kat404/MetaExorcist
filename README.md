@@ -68,7 +68,7 @@ What is measured, and does not stay at the level of words:
 |---|---|
 | Bounded memory | 1.06 GiB processed with a **64 MB** heap, with the 350 frames identical |
 | Coverage | `:data-iso` 92 % instructions / 84 % branches · `:core` 88 % / 79 % |
-| Suite | 223 tests, 0 failures |
+| Suite | 249 tests, 0 failures |
 | Fixtures | the ones the CI container generates and the host's are **the same bytes** |
 
 The `:app` module — the Android app — **is in the tree since 2026-12-10**, and it builds: an APK
