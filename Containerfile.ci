@@ -179,12 +179,23 @@ USER root
 # corre contra un caché de Gradle frío —que necesita red— sin que nadie se entere. Medido el
 # 2026-12-10: un módulo sin su directorio en la imagen se saltaba este fallo y la imagen salía
 # "construida". Con `set -eux`, el fallo es el del build de la imagen, que es donde debe estar.
+# Y el reintento: Maven Central limita por IP, y un 429 tumba el build entero. Medido el 2026-12-11,
+# dos veces en un dia. Peor: `actions/cache` solo guarda el cache si el job paso, asi que un 429
+# dejaba el cache sin guardar y el siguiente run volvia a pedirlo —un bucle del que no se sale—. Con
+# tres intentos y una espera, un limite de tasa se absorbe; y si los tres fallan, el build falla.
 RUN set -eux; \
     chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
-    ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
-        :core:compileKotlin :core:compileTestKotlin \
-        :data-iso:compileKotlin :data-iso:compileTestKotlin \
-        :app:assembleDebug >/dev/null; \
+    for attempt in 1 2 3; do \
+      if ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
+          :core:compileKotlin :core:compileTestKotlin \
+          :data-iso:compileKotlin :data-iso:compileTestKotlin \
+          :app:assembleDebug >/dev/null; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 3 ]; then echo "el warm de Gradle fallo tres veces"; exit 1; fi; \
+      echo "el warm fallo (intento $attempt): Maven Central puede estar limitando el ritmo, se espera y se reintenta"; \
+      sleep 30; \
+    done; \
     if [ "$GRADLE_CACHE" != "/home/builder/.gradle" ]; then \
         cp -a "$GRADLE_CACHE/." /home/builder/.gradle/; \
     fi; \
