@@ -1,0 +1,186 @@
+# yaml-language-server: $schema=https://storage.googleapis.com/coderabbit_public_assets/schema.v2.json
+#
+# CodeRabbit's settings for this repository.
+#
+# The file overrides every setting CodeRabbit would otherwise take from the web interface, so it is
+# the whole truth for this repository: what is not here is CodeRabbit's own default, not the
+# organization's policy.
+#
+# The effect of the organization's review policy is kept by NOT enabling the request-changes
+# workflow: a human approves every pull request, and CodeRabbit never approves one on its own.
+# The same applies to `fail_commit_status`: the gate decides whether a commit is good, and
+# CodeRabbit is a second pair of eyes over it, never the judge.
+
+language: en-US
+early_access: false
+
+reviews:
+  # The assertive profile: the review that says what is wrong, not what could be nicer. This is a
+  # tool whose whole purpose is that a file left behind says where the picture was taken.
+  profile: assertive
+
+  # A human approves every pull request. CodeRabbit proposes and never approves.
+  request_changes_workflow: false
+
+  high_level_summary: true
+  poem: false
+  review_status: true
+  commit_status: true
+  fail_commit_status: false
+  collapse_walkthrough: false
+  changed_files_summary: true
+  estimate_code_review_effort: true
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  abort_on_close: true
+  disable_cache: false
+
+  # What is generated, downloaded or vendored is not this project's code, and a review of it is noise.
+  path_filters:
+    - "**/build/**"
+    - "**/out/**"
+    - "data-iso/src/test/resources/generated/**"
+    - "**/*.lock"
+    - "commandlinetools-linux-*.zip"
+
+  path_instructions:
+    - path: "**/*.kt"
+      instructions: >
+        A Kotlin/JVM project: the ISO-BMFF engine lives in `:data-iso` (pure Kotlin/JVM, no Android
+        SDK) and its facade plus the JPEG engine live in `:core`. Two rules the tree depends on:
+        every failure that leaves the engine is an `IsoBmffParseException` in `:data-iso` and a
+        `SanitizationException` in `:core`, and nothing else escapes — a raw
+        `IndexOutOfBoundsException` reaching the user is a finding. The engine has TWO reading routes
+        (the seekable one and the streaming one) that must keep producing the same bytes; a change to
+        one of them that does not touch the other is a finding. The gate is detekt with type resolution
+        (`detektMain`/`detektTest`, never the plugin's `detekt`), ktlint, and the property tests with
+        `jqwik`; a helper that already exists and is reimplemented instead of reused is a finding.
+    - path: ".github/workflows/**"
+      instructions: >
+        These are the tree's own gates: the QA image, the whole gate from a clean clone, and the
+        Gradle cache. The gate must be able to fail: a job that can report green while the tree is
+        broken is the finding to look for. The image is Arch, and it installs the Android SDK itself.
+    - path: "odd/**"
+      instructions: >
+        The record of record: the feature documents, the acceptance matrix and the execution log.
+        Every claim in them has a source, and a claim the tree does not support is a finding. The
+        documents are in Spanish on purpose — they are the internal working log, not the front door.
+    - path: "justfile"
+      instructions: >
+        Every recipe is a gate. A recipe that hides a failure, or that reports success without running
+        what it says it runs, is the finding to look for. The toolchain choices are load-bearing:
+        everything Gradle goes through `tools/gw`, and the recipes are named after what they prove.
+    - path: "tools/**"
+      instructions: >
+        The QA infrastructure: the fixture generator, the differential oracle and the meters. These
+        decide whether the engine is correct, so a change that makes a meter weaker is a finding. The
+        Python passes `ruff` and `ty`; the coverage is read from a real XML report and the floor is
+        enforced by the build, not by a script.
+    - path: "**/*.py"
+      instructions: >
+        Python under `tools/` is the QA infrastructure. It is linted with `ruff` and type-checked with
+        `ty`, and a script that parses a report must fail loudly when the report cannot be read, never
+        silently report a number it did not measure.
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches: []
+
+  # Only the tools this tree can fail. The rest of the catalogue belongs to languages this project
+  # does not have.
+  tools:
+    detekt:
+      enabled: true
+    ruff:
+      enabled: true
+    shellcheck:
+      enabled: true
+    yamllint:
+      enabled: true
+    actionlint:
+      enabled: true
+    markdownlint:
+      enabled: true
+    gitleaks:
+      enabled: true
+    semgrep:
+      enabled: true
+    checkov:
+      enabled: true
+    ast-grep:
+      enabled: true
+      rule_dirs: []
+      util_dirs: []
+      essential_rules: true
+      packages: []
+    clippy:
+      enabled: false
+    pmd:
+      enabled: false
+    phpstan:
+      enabled: false
+    psalm:
+      enabled: false
+    php_codesniffer:
+      enabled: false
+    phpmd:
+      enabled: false
+    golangci-lint:
+      enabled: false
+    revive:
+      enabled: false
+    eslint:
+      enabled: false
+    flake8:
+      enabled: false
+    rubocop:
+      enabled: false
+    buf:
+      enabled: false
+    sqlfluff:
+      enabled: false
+    prisma:
+      enabled: false
+    pylint:
+      enabled: false
+    oxc:
+      enabled: false
+    swiftlint:
+      enabled: false
+    hadolint:
+      enabled: false
+    biome:
+      enabled: false
+    languagetool:
+      enabled: false
+    circleci:
+      enabled: false
+    brakeman:
+      enabled: false
+    dotenvLint:
+      enabled: false
+    htmlhint:
+      enabled: false
+    checkmake:
+      enabled: false
+    luacheck:
+      enabled: false
+    shopifyThemeCheck:
+      enabled: false
+    regal:
+      enabled: false
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
+  web_search:
+    enabled: true
+  code_guidelines:
+    enabled: true
+    filePatterns: []

@@ -406,6 +406,37 @@ emita, y `moov-after-mdat` pasó de `moov` en 3149 a otro offset en cuanto cambi
 | `just qa` rojo tras un `pacman -Syu` | Un commit rompió el motor | Una actualización de sistema rompió la suite |
 | `just ci` verde pero el host rojo | El CI no prueba lo mismo | **La imagen de CI y el host tienen FFmpeg distinto** |
 
+### CodeRabbit: un segundo par de ojos sobre los PR (2026-12-11)
+
+`.coderabbit.yaml` activa **CodeRabbit** como revisor automático de los pull requests ✓ —adaptado del
+proyecto de referencia (`emo8067`), con las herramientas que **este** repo puede cumplir ✓ (detekt ✓,
+ruff ✓, shellcheck ✓, yamllint ✓, actionlint ✓, markdownlint ✓, gitleaks ✓, semgrep ✓, ast-grep ✓) y
+las instrucciones por ruta que este repo necesita ✓.
+
+**Las tres decisiones que importan** ✓:
+
+1. **`request_changes_workflow: false`** ✓: quien aprueba cada PR es una persona ✓. CodeRabbit propone
+   y no aprueba nunca ✓ —que es como funciona ya este repo ✓.
+2. **`fail_commit_status: false`** ✓: el gate decide si un commit es bueno ✓ —el gate, con su imagen, su
+   clon limpio y sus capas ✓— y CodeRabbit es un segundo par de ojos, nunca el juez ✓.
+3. **`profile: assertive`** ✓: la revisión que dice qué está mal, no qué podría estar mejor ✓. Es lo
+   que corresponde a una herramienta cuyo propósito es que un fichero que se queda atrás diga dónde
+   se hizo la foto ✓.
+
+**Lo que CodeRabbit tiene que saber de este repo** ✓, en las instrucciones por ruta ✓:
+
+| Ruta | Lo que tiene que mirar |
+|---|---|
+| `**/*.kt` | El vocabulario de dominio como contrato ✓: `IsoBmffParseException` en `:data-iso` ✓, `SanitizationException` en `:core` ✓, y **nada más** escapando ✓. Y las **dos rutas de lectura** —seekable y streaming ✓— que tienen que seguir dando los mismos bytes ✓ |
+| `.github/workflows/**` | Que el gate **pueda** ponerse rojo ✓: un job que puede dar verde con el árbol roto es el hallazgo ✓ |
+| `odd/**` | El registro de ejecución: cada afirmación tiene una fuente ✓, y una afirmación que el árbol no sostiene es un hallazgo ✓ |
+| `justfile` | Cada receta es una puerta ✓, y una que esconde un fallo es el hallazgo ✓ |
+| `tools/**` | La infraestructura de QA ✓: un cambio que debilita un medidor es un hallazgo ✓ |
+
+**Lo que NO se ha hecho** ✓: instalar la GitHub App ✓ —eso es un paso de web ✗ y es del owner ✓— ni
+tocar la configuración de la rama protegida ✓ (que exige el gate ✓, y CodeRabbit no lo sustituye ✓).
+
+
 ### Reglas que salen de esto
 
 1. **Un fallo de `R3-003` NUNCA es un bug del parser.** El mensaje de aserción lo dice. Antes de
