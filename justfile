@@ -383,8 +383,8 @@ qa-tools:
 [group('qa')]
 [doc('Instruction and branch coverage of every module, with the module named. Needs the fixtures.')]
 coverage: fixtures-check
-    @bash tools/gw :core:test :core:jacocoTestReport --rerun-tasks --console=plain >/dev/null
-    @bash tools/gw :data-iso:test :data-iso:jacocoTestReport --rerun-tasks --console=plain >/dev/null
+    @bash tools/gw :core:test :data-iso:test :core:koverXmlReport :data-iso:koverXmlReport --rerun-tasks --console=plain >/dev/null
+    @bash tools/gw :core:koverVerify :data-iso:koverVerify --console=plain
     @python3 tools/coverage.py
 
 # Which acceptance criteria are actually proven right now
