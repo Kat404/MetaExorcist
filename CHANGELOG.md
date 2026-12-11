@@ -1,27 +1,46 @@
 # Changelog
 
-Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
-Versionado según [SemVer](https://semver.org/lang/es/).
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows [SemVer](https://semver.org/).
 
-El proyecto está en `0.x`: **cualquier cambio puede romper el formato de salida**
-antes de `1.0.0`.
+The project is on `0.x`: **any change may break the output format** before `1.0.0`.
 
 ## [Unreleased]
 
-### Añadido
-- Documento de feature ODD para el motor ISO-BMFF (`odd/tasks/iso-bmff-engine.md`).
-- Registro de decisiones de ingeniería (`investigation.md`).
-- `UNLICENSE` (The Unlicense), `.editorconfig` (4 espacios), `.gitattributes`, `.gitignore`.
-- `SECURITY.md` con política de reporte y severidades.
+### Added
+- The `:app` Android module — builds, declares **zero** runtime permissions, and is compiled by the
+  CI image.
+- The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
+  seekable one finds the `moov` without reading the media.
+- The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture
+  through byte for byte.
+- QA layers that are **gates**, not meters: the image gate (`qa-image`), the differential oracle
+  (`qa-oracle`), the permissions gate (`qa-manifest`), the SEI ceiling (`qa-sei`) and the acceptance
+  matrix (`qa-acceptance`).
+- Property-based tests over the parsers (`jqwik`): no random input escapes the module's own
+  vocabulary of failures.
+- The Android SDK inside the QA image, so the gate builds the app outside the maintainer's machine.
+- ODD feature documents for the ISO-BMFF engine (`odd/tasks/iso-bmff-engine.md`) and the
+  verification tooling (`odd/tasks/f5-verification-tooling.md`).
+- The engineering decision log (`investigation.md`).
+- `UNLICENSE` (The Unlicense), `.editorconfig` (4 spaces), `.gitattributes`, `.gitignore`.
+- `SECURITY.md` with the reporting policy and the severities.
 
-### Decidido
-- `minSdk = 29` — un solo camino de escritura, cero permisos de runtime.
-- Distribución escalonada: GitHub Releases + Obtainium en `0.x`, F-Droid al llegar a `1.0`.
-- Sin FFmpeg, NDK ni dependencias nativas.
+### Changed
+- The coverage floor is enforced by the build (`koverVerify`), not by a script that scrapes an HTML
+  report; the measured numbers moved because the tool changed, and the floor did not.
+- The lint runs with type resolution, so rules that need types can fire at all.
 
-## [0.0.0] — no publicado
+### Decided
+- `minSdk = 29` — a single write path, zero runtime permissions.
+- Staged distribution: GitHub Releases + Obtainium during `0.x`, F-Droid at `1.0`.
+- No FFmpeg, no NDK, no native dependencies.
+- The SEI surgery inside `mdat` is **not** wired: the hole is declared and bounded by a gate instead.
 
-Sin releases todavía. La aplicación no compila todavía: falta el toolchain.
+## [0.0.0] — unpublished
+
+No releases yet. The app module compiles, but there is no screen yet: SAF, the per-batch
+confirmation and the two save modes are still open work.
 
 [Unreleased]: https://github.com/Kat404/MetaExorcist/compare/v0.0.0...HEAD
 [0.0.0]: https://github.com/Kat404/MetaExorcist/releases/tag/v0.0.0

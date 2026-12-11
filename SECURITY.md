@@ -1,58 +1,68 @@
-# Política de Seguridad — MetaExorcist
+# Security Policy — MetaExorcist
 
-## Alcance
+## Scope
 
-MetaExorcist procesa archivos multimedia que pueden contener datos personales
-sensibles: ubicación GPS, dispositivo, momento de captura y técnica de software.
+MetaExorcist processes media files that can carry sensitive personal data: GPS location, the device,
+the moment of capture and the software that made it.
 
-Vulnerabilidades de privacidad tienen mayor severidad que las de otro tipo de
-software: un fallo que exponga metadatos en logs, en caché o en un archivo
-intermedio **es el fallo principal del producto**, no un bug colateral.
+Privacy vulnerabilities have a higher severity than other kinds of software defect: a bug that leaks
+metadata into logs, into a cache or into an intermediate file **is the main failure of the product**,
+not a collateral bug.
 
-## Qué reportar
+## What to report
 
-| Severidad | Ejemplo | Plazo de respuesta |
+| Severity | Example | Response window |
 |---|---|---|
-| **Crítica** | Metadatos sobreviven a la sanitización y sean visibles | 48 h |
-| **Crítica** | La app abre red sin permiso, o declara `INTERNET` | 48 h |
-| **Alta** | La app escribe fuera de su sandbox, o deja temporales legibles | 7 días |
-| **Alta** | Pérdida o corrupción del archivo original | 7 días |
-| Media | Un formato no soportado se procesa a medias sin avisar | 30 días |
-| Baja | Regresión visual o de accesibilidad | 60 días |
+| **Critical** | Metadata survives sanitization and is visible | 48 h |
+| **Critical** | The app opens the network without permission, or declares `INTERNET` | 48 h |
+| **High** | The app writes outside its sandbox, or leaves readable temporaries | 7 days |
+| **High** | Loss or corruption of the original file | 7 days |
+| Medium | An unsupported format is processed halfway without saying so | 30 days |
+| Low | A visual or accessibility regression | 60 days |
 
-Un archivo que sale de MetaExorcist **todavía** conteniendo GPS es un bug crítico,
-aunque el usuario lo haya elegido compartir. Ese es el contrato del producto.
+A file that comes out of MetaExorcist **still** carrying GPS is a critical bug, even when the user
+chose to share it. That is the product's contract.
 
-## Qué NO aceptamos por diseño
+## What is NOT accepted, by design
 
-Estos no son bugs; son decisiones registradas:
+These are decisions on record, not bugs:
 
-- Contenedores DRM (`cenc`, `piff`, `sinf`) se rechazan explícitamente.
-- RAW (CR2/NEF/ARW) es de solo lectura; no se escribe.
-- Archivos no seekable se procesan vía temporal; el temporal se limpia en `finally`.
+- **The engine never decrypts and never re-encodes.** The media payload is copied byte for byte, so
+  an encrypted track stays encrypted and a file that only played because of its DRM still plays.
+- **RAW (CR2/NEF/ARW) is refused.** The engine recognises JPEG and ISO base media; a RAW file is an
+  unknown format, it is rejected by name, and nothing is written.
+- **Non-seekable sources are processed by the streaming route**, which never rewinds and therefore
+  never needs a temporary copy of the media. The file door writes through a temporary file next to the
+  destination, and that temporary is removed if the run fails.
 
-## Cómo reportar
+## The gaps that are known, and are not decisions
 
-**GitHub Security Advisories** (pestaña *Security* → *Report a vulnerability*), no un issue
-público.
+- **DRM containers are not rejected yet.** The engine sanitizes the `moov` like any other file, and
+  that removes the `udta` box — where some protections keep their parameters. A DRM-protected file
+  may therefore stop playing after sanitization. **This is a known gap, not a decision**: it is
+  tracked as one, and a file that stops playing is a reportable defect.
+- **There is no screen yet.** The Android module exists and declares zero runtime permissions, but
+  the file picker and the save flow do not. Until they do, the app is not the product yet.
 
-Ese canal sigue siendo válido en un repositorio público, y es el único que vale: un issue público
-sobre un leak de metadatos es el propio leak, publicado. Los avisos privados de GitHub dan un
-enlace privado que se puede compartir con quien deba verlo sin que exista para el resto.
+## How to report
 
-Incluí:
+**GitHub Security Advisories** (the *Security* tab → *Report a vulnerability*), not a public issue.
 
-1. Formato del archivo y su tamaño.
-2. Versión de MetaExorcist y de Android.
-3. **Los bytes exactos** que la sanitización eliminó, si puedes compartirlos.
-4. Qué esperabas y qué obtuviste.
+That channel is still valid in a public repository, and it is the only one that is: a public issue
+about a metadata leak *is* the leak, published. GitHub's private advisories give a private link you
+can share with whoever needs to see it, without it existing for everyone else.
 
-Un reporte con los bytes del leak vale más que cualquier descripción. Si el
-fixture es sintético y lo generaste con `tools/generate-fixtures.sh`, compártelo
-en el reporte.
+Include:
 
-## En la app
+1. The file format and its size.
+2. The MetaExorcist and Android versions.
+3. **The exact bytes** that sanitization removed, if you can share them.
+4. What you expected and what you got.
 
-El reporte de metadatos **antes/después** requiere interacción explícita del
-usuario (`tap-to-reveal`, decisión F6). Mostrarlo de entrada sería un leak vía
-captura de pantalla.
+A report with the bytes of the leak is worth more than any description. If the fixture is synthetic
+and you generated it with `tools/generate-fixtures.sh`, attach it to the report.
+
+## In the app
+
+Showing the metadata report **before and after** requires explicit user interaction (`tap-to-reveal`,
+decision F6). Showing it by default would be a leak through the screenshot.
