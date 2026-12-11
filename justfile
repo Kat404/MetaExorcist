@@ -31,17 +31,17 @@ default:
 # skipping the bold rows of the verification tables. And every "Próximo paso" section is labelled
 # with the file it came from, because one awk pass walks all the documents at once and a stale
 # paragraph in any of them used to read as the current plan.
-[group('estado')]
+[group('state')]
 [doc('Print the checklist and the next step from the ODD feature record.')]
 odd:
     @echo "── Checklist ──"
     @rg '^\| `(ISO-[0-9.]+|[A-Z]+[0-9]+|TELEM)`' odd/tasks/*.md
     @echo ""
-    @echo "── Próximo paso ──"
+    @echo "── Next step ──"
     @awk '/^## Próximo paso/{print "\n[" FILENAME "]"; f=1; next} /^## /{f=0} f' odd/tasks/*.md
 
 # Codegraph index state. Read before trusting any symbol lookup
-[group('estado')]
+[group('state')]
 [doc('Show Codegraph index state. Re-read the re-index warning if it names an older engine.')]
 codegraph:
     @codegraph status 2>&1 | head -20
@@ -55,23 +55,23 @@ codegraph:
 # reports its optional Exiftool and Ffmpeg backends. A QA layer whose oracle is
 # silently missing still answers — it just answers about much less than it looks
 # like it does, which is worse than not answering at all.
-[group('entorno')]
+[group('environment')]
 [doc('Verify the toolchain and every external QA oracle. Exits non-zero on a missing hard dependency.')]
 doctor:
     @fail=0; \
     ok() { printf '  ✓ %-10s %s\n' "$1" "$2"; }; \
-    missing() { printf '  ✗ %-10s FALTA — %s\n' "$1" "$2"; fail=1; }; \
+    missing() { printf '  ✗ %-10s MISSING — %s\n' "$1" "$2"; fail=1; }; \
     echo "── JDK y Gradle ──"; \
-    if command -v java >/dev/null; then ok java "$(java -version 2>&1 | head -1)"; else missing java "instala jdk21-openjdk"; fi; \
-    if [ -x ./gradlew ]; then ok gradlew "wrapper presente"; else missing gradlew "falta ./gradlew"; fi; \
-    echo "── Generadores y oráculos ──"; \
-    if command -v ffmpeg >/dev/null; then ok ffmpeg "$(ffmpeg -version 2>&1 | head -1)"; else missing ffmpeg "lo necesitan generate-fixtures.sh y qa-playback"; fi; \
-    if command -v ffprobe >/dev/null; then ok ffprobe "presente"; else missing ffprobe "lo necesita qa-playback"; fi; \
-    if [ -x /usr/bin/vendor_perl/exiftool ]; then ok exiftool "$(/usr/bin/vendor_perl/exiftool -ver) (ruta de vendor, NO en PATH)"; \
+    if command -v java >/dev/null; then ok java "$(java -version 2>&1 | head -1)"; else missing java "install jdk21-openjdk"; fi; \
+    if [ -x ./gradlew ]; then ok gradlew "wrapper present"; else missing gradlew "./gradlew is missing"; fi; \
+    echo "── Generators and oracles ──"; \
+    if command -v ffmpeg >/dev/null; then ok ffmpeg "$(ffmpeg -version 2>&1 | head -1)"; else missing ffmpeg "generate-fixtures.sh and qa-playback need it"; fi; \
+    if command -v ffprobe >/dev/null; then ok ffprobe "present"; else missing ffprobe "qa-playback needs it"; fi; \
+    if [ -x /usr/bin/vendor_perl/exiftool ]; then ok exiftool "$(/usr/bin/vendor_perl/exiftool -ver) (vendor path, NOT in PATH)"; \
     elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
-    else missing exiftool "NO está en PATH en esta máquina; está en /usr/bin/vendor_perl/exiftool"; fi; \
-    if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "lo necesita qa-oracle; sin él no hay oráculo diferencial"; fi; \
-    echo "── Android SDK (lo necesita :app; :core y :data-iso siguen sin él) ──"; \
+    else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
+    if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
+    echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
     sdk=""; \
     for candidate in \
         "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
@@ -82,19 +82,19 @@ doctor:
       if [ -x "$candidate/cmdline-tools/latest/bin/sdkmanager" ]; then sdk="$candidate"; break; fi; \
     done; \
     if [ -n "$sdk" ]; then \
-      ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') en ${sdk#"$HOME"/}"; \
+      ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
-        if [ -d "$sdk/$pkg" ]; then ok "$label" "instalado"; \
-        else missing "$label" "AUSENTE — sin esto :app no compila; instálalo con sdkmanager usando ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
+        if [ -d "$sdk/$pkg" ]; then ok "$label" "installed"; \
+        else missing "$label" "MISSING — without it :app does not compile; install it with sdkmanager using ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
       done; \
-      echo "  · si mueves el SDK, actualiza sdk.dir en local.properties (está gitignorado)"; \
+      echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
     else \
-      missing sdk "AUSENTE — bloquea :app y la verificación V1; instálalo con cmdline-tools y apunta local.properties -> sdk.dir"; \
+      missing sdk "MISSING — it blocks :app and the V1 verification; install it with cmdline-tools and point local.properties -> sdk.dir"; \
     fi; \
     echo ""; \
-    if [ $fail -ne 0 ]; then echo "QA degradado: falta toolchain dura."; exit 1; fi; \
-    echo "Toolchain completo. :core y :data-iso corren enteros sin el SDK; el SDK es lo que construye :app."
+    if [ $fail -ne 0 ]; then echo "QA degraded: a hard toolchain dependency is missing."; exit 1; fi; \
+    echo "Toolchain complete. :core and :data-iso run entirely without the SDK; the SDK is what builds :app."
 
 # Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
 #
@@ -103,7 +103,7 @@ doctor:
 # runs produce byte-identical files, which is what makes a fixture usable as an
 # oracle at all. It costs real time (ffmpeg + exiftool), which is why it is NOT
 # made a dependency of `test`.
-[group('entorno')]
+[group('environment')]
 [doc('Generate the synthetic fixtures. Deterministic and self-verifying. Costs real time.')]
 fixtures:
     @./tools/generate-fixtures.sh
@@ -114,13 +114,13 @@ fixtures:
 # would train the reader to avoid testing. This gate is a second tall, so a
 # missing fixture fails with "run `just fixtures`" instead of a parse error from
 # deep inside JUnit.
-[group('entorno')]
+[group('environment')]
 [doc('Fail loudly when the generated fixtures are missing. Fast; a dependency of `test`.')]
 fixtures-check:
     @if [ ! -d "$FIXTURES" ] || [ -z "$(ls -A $FIXTURES 2>/dev/null)" ]; then \
-      echo "✗ fixtures ausentes — corre 'just fixtures'"; exit 1; \
+      echo "✗ fixtures missing — run 'just fixtures'"; exit 1; \
     fi; \
-    printf '  ✓ %s fixtures presentes\n' "$(ls $FIXTURES | wc -l)"
+    printf '  ✓ %s fixtures present\n' "$(ls $FIXTURES | wc -l)"
 
 # ===== Build & Check =====
 
@@ -158,13 +158,13 @@ check:
 [doc('Delete build artifacts. Leaves the fixtures alone.')]
 clean:
     @rm -rf build .gradle core/build data-iso/build
-    @echo "✓ artefactos fuera · fixtures intactas"
+    @echo "✓ build artifacts gone · fixtures untouched"
 
 # Remove the generated fixtures — the suite goes red until `just fixtures`
 [group('check')]
 [doc('Delete the generated fixtures. `just test` fails afterwards until `just fixtures` regenera them.')]
 clean-fixtures:
-    @echo "⚠  borrando fixtures generadas..."
+    @echo "⚠  deleting the generated fixtures..."
     @rm -rf $FIXTURES
     @echo "  'just test' now fails loudly until 'just fixtures' regenera them."
 
@@ -202,7 +202,7 @@ test-one class: fixtures-check
       bash tools/gw :core:test --rerun-tasks --console=plain --tests "*{{class}}"; \
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
       bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
-    else echo "ningún módulo declara la clase {{class}}"; exit 1; fi
+    else echo "no module declares the class {{class}}"; exit 1; fi
 
 # ===== QA externo =====
 
@@ -222,7 +222,7 @@ qa-files: fixtures-check
     @if [ -n "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ] \
        && [ -z "$(find data-iso/src/main data-iso/src/test core/src/main core/src/test "$QA_DIR" tools/qa-probe.kt \
                           -newer "$(ls "$QA_DIR"/clean-*.mp4 | head -1)" -print -quit 2>/dev/null)" ]; then \
-      echo "  ✓ QA al día (usa 'just clean' para forzar la regeneración)"; exit 0; \
+      echo "  ✓ QA is up to date (use 'just clean' to force the regeneration)"; exit 0; \
     fi; \
     mkdir -p "$QA_DIR"; \
     rm -f "$QA_DIR"/orig-*.mp4 "$QA_DIR"/clean-*.mp4; \
@@ -232,7 +232,7 @@ qa-files: fixtures-check
     out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaProbe' 2>&1); \
     if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
     if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
-      echo "✗ el probe no produjo archivos en $QA_DIR — el veredicto sería vacío, no limpio"; \
+      echo "✗ the probe produced no files in $QA_DIR — the verdict would be empty, not clean"; \
       echo "$out" | tail -12; exit 1; \
     fi; \
     ls -l "$QA_DIR" | awk 'NR>1 {printf "  %-28s %8s bytes\n", $9, $5}'
@@ -258,9 +258,9 @@ qa-playback: qa-files
       b=$(ffmpeg -v error -i "$clean" -f framemd5 - 2>/dev/null | rg -v '^#|^$' | md5sum | cut -d' ' -f1); \
       err=$(ffmpeg -v error -i "$clean" -f null - 2>&1 | head -1); \
       if [ -n "$a" ] && [ "$a" = "$b" ] && [ -z "$err" ]; then \
-        printf '  ✓ %-24s frames idénticos al original (%s)\n' "$(basename $clean)" "${b:0:12}"; \
+        printf '  ✓ %-24s frames identical to the original (%s)\n' "$(basename $clean)" "${b:0:12}"; \
       else \
-        printf '  ✗ %-24s %s\n' "$(basename $clean)" "${err:-los frames difieren: el medio cambió}"; fail=1; \
+        printf '  ✗ %-24s %s\n' "$(basename $clean)" "${err:-the frames differ: the media changed}"; fail=1; \
       fi; \
     done; exit $fail
 
@@ -305,9 +305,9 @@ qa-metadata: qa-files
 [group('qa')]
 [doc('Differential oracle: field-by-field mat2 -s diff of orig-* vs clean-*. Needs mat2 + exiftool.')]
 qa-oracle: qa-files
-    @command -v mat2 >/dev/null || { echo "  ✗ mat2 ausente: sin oráculo diferencial"; exit 1; }; \
+    @command -v mat2 >/dev/null || { echo "  ✗ mat2 is missing: no differential oracle"; exit 1; }; \
     mat2 --check-dependencies | rg -q 'Exiftool:[[:space:]]+yes' \
-      || { echo "  ✗ mat2 sin backend Exiftool: su veredicto cubre menos de lo que aparenta"; exit 1; }; \
+      || { echo "  ✗ mat2 without the Exiftool backend: its verdict covers less than it appears to"; exit 1; }; \
     res=0; \
     STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
     for clean in $QA_DIR/clean-*.mp4; do \
@@ -318,7 +318,7 @@ qa-oracle: qa-files
       after=$(mat2 -s "$clean" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
       left=$(comm -12 <(echo "$before") <(echo "$after") | rg -v "$STRUCTURAL" || true); \
       if [ -z "$left" ]; then printf '  ✓ %-24s sin campo identificativo\n' "$(basename $clean)"; \
-      else printf '  ✗ %-24s aún expone: %s\n' "$(basename $clean)" "$(echo $left | tr '\n' ' ')"; res=1; fi; \
+      else printf '  ✗ %-24s still exposes: %s\n' "$(basename $clean)" "$(echo $left | tr '\n' ' ')"; res=1; fi; \
     done; exit $res
 
 # The SEI gap: a declared hole, with a ceiling
@@ -344,16 +344,16 @@ qa-sei: qa-files
       after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null || true); \
       before=${before:-0}; after=${after:-0}; \
       if [ "$after" -gt "$before" ]; then \
-        printf '  ✗ %s: el hueco del SEI ha CRECIDO — %s sentencias NMEA en la entrada, %s en la salida\n' "$name" "$before" "$after"; \
+        printf '  ✗ %s: the SEI hole has GROWN — %s NMEA statements in the input, %s in the output\n' "$name" "$before" "$after"; \
         fail=1; \
       else \
-        printf '  ✓ %s: %s sentencias NMEA en la entrada, %s en la salida — el hueco no ha crecido\n' "$name" "$before" "$after"; \
+        printf '  ✓ %s: %s NMEA statements in the input, %s in the output — the hole has not grown\n' "$name" "$before" "$after"; \
       fi; \
     done; \
     echo ""; \
-    echo "  · hueco DECLARADO: el GPS dentro de un SEI de mdat sobrevive por decisión"; \
-    echo "    (odd/tasks/iso-1-9-sei.md). Esta capa falla sólo si el hueco crece."; \
-    if [ $fail -ne 0 ]; then echo "  · el hueco se ha ampliado: eso no es el hueco declarado"; exit 1; fi
+    echo "  · DECLARED hole: the GPS inside an SEI of mdat survives by decision"; \
+    echo "    (odd/tasks/iso-1-9-sei.md). This layer only fails if the hole grows."; \
+    if [ $fail -ne 0 ]; then echo "  · the hole has widened: that is not the declared hole"; exit 1; fi
 
 # The lint of tools/, which decides whether the QA meters are trustworthy
 #
@@ -404,12 +404,12 @@ qa-acceptance: qa-files
 # This recipe takes the inventory and fails on any field that is neither structural nor one the
 # sanitizer is expected to have removed, which is what makes the rename visible instead of inferred.
 #
-# `Warning` está en EXPECTED porque es el aviso de exiftool, no un campo del fichero: en el fixture
-# `moov-metadata.mp4` el `meta` va en estilo ISO (con sus 4 bytes de versión/flags), la rareza que
-# documenta `AGENTS.md`, y exiftool avisa de ello. Es la única forma en que ese aviso puede
-# aparecer, y el saneador borra la caja `meta` entera, así que el fichero limpio no lo lleva. Va en
-# EXPECTED porque eso es exactamente lo que pasa: el sanitizer lo quita. Exiftool 13.65 empezó a
-# emitir este aviso y el 13.55 no lo hacía, que es por lo que el campo no estaba en la lista.
+# `Warning` is in EXPECTED because it is exiftool's notice, not a field of the file: in the
+# `moov-metadata.mp4` fixture the `meta` is written in ISO style (with its 4 bytes of version/flags),
+# the quirk that `AGENTS.md` documents, and exiftool warns about it. That is the only way the notice
+# can appear, and the sanitizer removes the whole `meta` box, so the clean file does not carry it. It
+# is in EXPECTED because that is exactly what happens: the sanitizer removes it. Exiftool 13.65
+# started emitting this notice and 13.55 did not, which is why the field was not on the list.
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
@@ -428,8 +428,8 @@ qa-oracle-fields: qa-files
       fi; \
     done; \
     if [ $unclassified -ne 0 ]; then \
-      echo ""; echo "  Clasifica esos campos en qa-oracle (STRUCTURAL) o en el sanitizer."; \
-      echo "  Sin eso la puerta puede filtrar residuo o bloquear ruido sin avisar."; exit 1; \
+      echo ""; echo "  Classify those fields in qa-oracle (STRUCTURAL) or in the sanitizer."; \
+      echo "  Without that the gate can leak residue or block noise without saying so."; exit 1; \
     fi
 
 # The image half of the product: a gate
@@ -453,7 +453,7 @@ qa-image: fixtures-check
     out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' 2>&1) || { \
       echo "$out" | rg -C3 'FAILED|^e:' || echo "$out" | tail -12; exit 1; }; \
     if [ -z "$(ls "$QA_DIR"/clean-*.jpg 2>/dev/null)" ]; then \
-      echo "✗ el probe no produjo imágenes en $QA_DIR — el veredicto sería vacío, no limpio"; \
+      echo "✗ the probe produced no images in $QA_DIR — the verdict would be empty, not clean"; \
       echo "$out" | tail -12; exit 1; \
     fi; \
     fail=0; \
@@ -464,24 +464,24 @@ qa-image: fixtures-check
       printf '  ── %s\n' "$name"; \
       before=$("$EXIFTOOL" -s -G1 -GPS:all "$orig" 2>/dev/null | wc -l); \
       after=$("$EXIFTOOL" -s -G1 -GPS:all "$clean" 2>/dev/null | wc -l); \
-      if [ "$before" -eq 0 ]; then printf '     ✗ el original no lleva GPS — el fixture no prueba nada\n'; fail=1; fi; \
-      if [ "$after" -ne 0 ]; then printf '     ✗ %s campos GPS sobreviven en la salida\n' "$after"; fail=1; \
-      else printf '     ✓ %s campos GPS antes, 0 después\n' "$before"; fi; \
+      if [ "$before" -eq 0 ]; then printf '     ✗ the original carries no GPS — the fixture proves nothing\n'; fail=1; fi; \
+      if [ "$after" -ne 0 ]; then printf '     ✗ %s GPS fields survive in the output\n' "$after"; fail=1; \
+      else printf '     ✓ %s GPS fields before, 0 after\n' "$before"; fi; \
       orientation_before=$("$EXIFTOOL" -s -Orientation "$orig" 2>/dev/null | head -1); \
       orientation_after=$("$EXIFTOOL" -s -Orientation "$clean" 2>/dev/null | head -1); \
       if [ "$orientation_before" != "$orientation_after" ]; then \
-        printf '     ✗ la orientación no se conserva: «%s» → «%s»\n' "$orientation_before" "$orientation_after"; fail=1; \
-      else printf '     ✓ la orientación se conserva: %s\n' "$orientation_after"; fi; \
+        printf '     ✗ the orientation is not preserved: «%s» → «%s»\n' "$orientation_before" "$orientation_after"; fail=1; \
+      else printf '     ✓ the orientation is preserved: %s\n' "$orientation_after"; fi; \
       identity=$("$EXIFTOOL" -s -G1 -Make -Model -Software -DateTimeOriginal "$clean" 2>/dev/null); \
       if [ -n "$identity" ]; then \
-        printf '     ✗ la salida todavía dice quién hizo la foto: %s\n' "$(echo "$identity" | tr '\n' ' ')"; fail=1; \
-      else printf '     ✓ la salida no dice quién hizo la foto\n'; fi; \
+        printf '     ✗ the output still says who took the photo: %s\n' "$(echo "$identity" | tr '\n' ' ')"; fail=1; \
+      else printf '     ✓ the output does not say who took the photo\n'; fi; \
       if ! ffmpeg -v error -i "$clean" -f null - >/dev/null 2>&1; then \
-        printf '     ✗ la salida no decodifica\n'; fail=1; \
-      else printf '     ✓ la salida decodifica\n'; fi; \
+        printf '     ✗ the output does not decode\n'; fail=1; \
+      else printf '     ✓ the output decodes\n'; fi; \
     done; \
-    if [ $fail -ne 0 ]; then echo "  · el motor de imágenes dejó pasar metadatos"; exit 1; fi; \
-    echo "  ✓ las fotos salen sin GPS, con la orientación puesta y decodificando"
+    if [ $fail -ne 0 ]; then echo "  · the image engine let metadata through"; exit 1; fi; \
+    echo "  ✓ the photos come out without GPS, with the orientation set and decoding"
 
 # The app asks the system for NOTHING
 #
@@ -532,14 +532,14 @@ qa-large:
 [doc('Pre-commit gate: `test` + `qa-playback`. Proves the suite passes AND the media is intact.')]
 qa-fast: test qa-playback
     @echo ""
-    @echo "✓ suite verde y medio intacto — listo para commitear"
+    @echo "✓ suite green and media intact — ready to commit"
 
 # Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
 [doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
 qa: qa-fast qa-tools qa-oracle qa-image qa-sei qa-manifest build
     @echo ""
-    @echo "✓ suite verde, medio intacto, sin campo que mat2 sí sabría quitar"
+    @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 
 # Everything: `qa` already carries the image gate and the SEI ceiling.
 #
@@ -550,7 +550,7 @@ qa: qa-fast qa-tools qa-oracle qa-image qa-sei qa-manifest build
 [doc('`qa`, which already includes the image gate, the SEI ceiling and the permissions gate.')]
 qa-all: qa
     @echo ""
-    @echo "✓ gate completo: suite, medio intacto, fotos sin GPS, hueco del SEI acotado y cero permisos"
+    @echo "✓ whole gate: suite, media intact, photos without GPS, the SEI hole bounded and zero permissions"
 
 # ===== CI (Podman) =====
 
@@ -588,14 +588,14 @@ ci-gate:
     @just doctor
     @just qa-tools
     @if [ -z "$(ls "$FIXTURES"/*.mp4 2>/dev/null)" ]; then \
-      echo "· sin fixtures: se generan dentro del contenedor"; \
+      echo "· no fixtures: they are generated inside the container"; \
       just fixtures; \
     else \
       echo "· fixtures presentes: se conservan."; \
-      echo "  La imagen es Arch y su ffmpeg y exiftool son los MISMOS que los del host, así que"; \
-      echo "  regenerarlos aquí daría los mismos bytes. Aun así no se hace, porque con el repo"; \
-      echo "  bind-mounted SOBRESCRIBIRÍA los fixtures de quien lanzó el contenedor."; \
-      echo "  Para recorrer la ruta de regenerar de verdad: just ci-fresh, que monta de solo lectura."; \
+      echo "  The image is Arch and its ffmpeg and exiftool are the SAME ones as the host's, so"; \
+      echo "  regenerating them here would give the same bytes. It is not done anyway, because with the repo"; \
+      echo "  bind-mounted it would OVERWRITE the fixtures of whoever launched the container."; \
+      echo "  To walk the real regeneration path: just ci-fresh, which mounts read-only."; \
     fi
     @just test-fresh
     @just qa-playback
@@ -666,7 +666,7 @@ ci-fresh-shell: ci-build
 ci-clean:
     @podman rmi metaexorcist-ci:latest
 
-# ===== Remote (prohibido sin autorización) =====
+# ===== Remote (forbidden without authorisation) =====
 
 # The repository ALREADY has a remote and is ALREADY public: `origin` points at
 # `github.com/Kat404/MetaExorcist`. Pushing to a public repository publishes code, so
@@ -674,8 +674,8 @@ ci-clean:
 [group('remote')]
 [doc('⚠ PUBLISHING. Shows the remote state and the exact push command. Never pushes on its own.')]
 push:
-    @echo "⚠  esto publica el código en GitHub. Autorización explícita del owner, cada vez."
+    @echo "⚠  this publishes the code on GitHub. Explicit owner authorisation, every time."
     @echo "   remoto: '$(git remote)'"
-    @echo "   vacío = no hay remoto todavía"
-    @echo "   publicar la rama actual: git push -u origin $(git branch --show-current)"
+    @echo "   empty = there is no remote yet"
+    @echo "   publish the current branch: git push -u origin $(git branch --show-current)"
     @git remote -v
