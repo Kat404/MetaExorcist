@@ -1,11 +1,12 @@
-# El gate completo, fuera de la máquina del owner.
+# The whole gate, outside the maintainer's machine.
 #
-# La imagen de QA es la misma que usa `just ci` en local, y el gate se ejecuta con `tools/ci-fresh.sh`:
-# el repo entra de SOLO LECTURA en /src y los fixtures se generan dentro del contenedor. Por eso
-# este workflow nunca pisa nada del host —ni los fixtures, ni el build, ni el repositorio—.
+# The QA image is the same one `just ci` uses locally, and the gate runs through
+# `tools/ci-fresh.sh`: the repo enters READ-ONLY at /src and the fixtures are generated inside
+# the container. That is why this workflow never writes anything on the host —not the fixtures, not
+# the build, not the repository.
 #
-# `just ci-fresh` en local además reconstruye la imagen; aquí se construye una vez y se ejecuta,
-# para no pagar dos veces el mismo build en el mismo job.
+# `just ci-fresh` locally also rebuilds the image; here it is built once and run, so the same build
+# is not paid for twice in the same job.
 name: CI
 
 on:
@@ -13,56 +14,56 @@ on:
     branches: [main]
   pull_request:
 
-# El gate no necesita ningún secreto: no hay firma, ni despliegue, ni publicación. `contents: read`
-# es todo lo que este workflow pide al repositorio.
+# The gate needs no secret at all: there is no signing, no deployment, no publishing. `contents: read`
+# is everything this workflow asks the repository for.
 permissions:
   contents: read
 
-# Un push nuevo invalida el run anterior del mismo ref: los minutos de un repositorio público son
-# gratis pero no infinitos, y un commit que se empuja encima de otro no necesita dos gates.
+# A new push invalidates the previous run of the same ref: the minutes of a public repository are free
+# but not infinite, and a commit pushed on top of another one does not need two gates.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    # Etiqueta FIJA, no `ubuntu-latest`: `ubuntu-latest` ya apunta a Ubuntu 26.04 desde noviembre de
-    # 2026 y el cambio es ruptivo. Fijarla hace que un cambio del runner no rompa el gate sin aviso.
+    # FIXED label, not `ubuntu-latest`: `ubuntu-latest` already points to Ubuntu 26.04 since November
+    # 2026 and the change is breaking. Pinning it means a change of runner does not break the gate
+    # without notice.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     steps:
-      # v5 es el primer major con Node 24. El v4 apunta a Node 20, que GitHub ya deprecó: el run
-      # lo avisa en cada ejecución, y un aviso que aparece en todos los runs es ruido que enseña a
-      # ignorar los avisos.
+      # v5 is the first major with Node 24. v4 points to Node 20, which GitHub has deprecated: the run
+      # warns about it on every execution, and a warning that shows up in every run is noise that
+      # teaches to ignore warnings.
       - uses: actions/checkout@v5
 
-      # La caché de Gradle del runner. La clave lleva el wrapper y el catálogo de versiones: si
-      # cambia uno de los dos, las dependencias también.
-      - name: Caché de Gradle
+      # The runner's Gradle cache. The key carries the wrapper and the version catalog: if either of
+      # the two changes, the dependencies do too.
+      - name: Gradle cache
         uses: actions/cache@v5
         with:
           path: ~/.gradle
           key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      # La imagen se construye en el job. No se publica en GHCR: eso pediría `packages: write` y un
-      # segundo workflow, y el gate no lo necesita.
+      # The image is built in the job. It is not published to GHCR: that would ask for `packages: write`
+      # and a second workflow, and the gate does not need it.
       #
-      # El caché de Gradle del runner se MONTA dentro del build, que es lo que hace que el segundo
-      # run baje de tiempo: sin esto, `podman build` vuelve a bajar pacman, el JDK, la distribución de
-      # Gradle y todas las dependencias en cada runner nuevo, y eso es más caro que el gate entero.
-      # `GRADLE_CACHE` mueve el punto de calentamiento del caché al montaje; el paso corre como root
-      # —en podman rootless el root del contenedor es el usuario del host— porque es el único que
-      # puede escribir en un directorio del host.
+      # The runner's Gradle cache is MOUNTED inside the build, which is what makes the second run
+      # faster: without it, `podman build` downloads pacman, the JDK, the Gradle distribution and every
+      # dependency again on each new runner, and that costs more than the gate itself. `GRADLE_CACHE`
+      # moves the warming point to the mount; the step runs as root —in rootless podman the container's
+      # root is the host's user— because it is the only one that can write into a host directory.
       #
-      # El montaje va con `-v` y no con `--mount type=bind`: en `podman build` la forma larga resuelve
-      # el origen contra el contexto de build y falla con un error que no parece de montajes.
+      # The mount uses `-v` and not `--mount type=bind`: in `podman build` the long form resolves the
+      # source against the build context and fails with an error that does not look like a mount.
       #
-      # La etiqueta es `:ci` y no `:latest` a propósito: la imagen de `:latest` es la de `just ci`, que
-      # lleva el caché de Gradle horneado dentro para poder correr el gate sin red. Esta imagen no lo
-      # lleva —lo tiene montado—, y son dos imágenes distintas con el mismo gate.
-      - name: Construir la imagen de QA
+      # The tag is `:ci` and not `:latest` on purpose: the `:latest` image is the one `just ci` uses,
+      # which carries the Gradle cache baked in so the gate can run without network. This one does not
+      # —it has it mounted— and they are two different images with the same gate.
+      - name: Build the QA image
         run: |
           mkdir -p "$HOME/.gradle"
           podman build \
@@ -70,17 +71,17 @@ jobs:
             -v "$HOME/.gradle":/cache/gradle \
             -f Containerfile.ci -t metaexorcist-ci:ci .
 
-      # El gate, desde un clon limpio, con el caché que la imagen ya lleva dentro.
+      # The gate, from a clean clone, with the cache the image already carries inside.
       #
-      # El repo entra de SOLO LECTURA y el script lo copia dentro del contenedor, que es la ruta de
-      # un clon limpio: borra los fixtures, los regenera y corre el gate entero. Por eso este
-      # workflow nunca pisa nada del host —ni los fixtures, ni el build, ni el repositorio—.
+      # The repo enters READ-ONLY and the script copies it into the container, which is the path of a
+      # clean clone: it deletes the fixtures, regenerates them and runs the whole gate. That is why this
+      # workflow never writes anything on the host —not the fixtures, not the build, not the repository.
       #
-      # El caché de Gradle NO se monta aquí a propósito: un daemon de Gradle vivo en el runner
-      # retiene el lock del journal del caché, y el gate se quedaría esperando. El caché del runner
-      # se usa en el build —que corre con `--no-daemon` y no deja nadie detrás— y la imagen se
-      # lleva una copia dentro, que es lo que usa el gate.
-      - name: El gate completo, desde un clon limpio
+      # The Gradle cache is NOT mounted here on purpose: a live Gradle daemon on the runner holds the
+      # cache's journal lock, and the gate would end up waiting for it. The runner's cache is used in
+      # the build —which runs with `--no-daemon` and leaves nobody behind— and the image carries a copy
+      # inside, which is what the gate uses.
+      - name: The whole gate, from a clean clone
         run: |
           podman run --rm \
             --userns=keep-id \
