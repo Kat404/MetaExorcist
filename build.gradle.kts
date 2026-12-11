@@ -31,6 +31,14 @@ subprojects {
         // Captured here, not inside `doLast`: reaching the project from the task at execution time
         // is what the configuration cache refuses to serialise.
         val runtime = configurations.named("testRuntimeClasspath")
-        doLast { runtime.get().resolve() }
+        // The Kover agent is attached to the test JVM and not to the classpath, so it lives in a
+        // configuration of its own. Resolving it here is what puts it in the image's cache — and NOT
+        // running `koverGenerateArtifactJvm`, which drags the whole test task in and with it the
+        // fixtures, which do not exist while the image is being built.
+        val agent = configurations.findByName("koverJvmAgent")
+        doLast {
+            runtime.get().resolve()
+            agent?.resolve()
+        }
     }
 }

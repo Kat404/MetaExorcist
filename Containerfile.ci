@@ -197,7 +197,6 @@ RUN set -eux; \
           :core:compileKotlin :core:compileTestKotlin \
           :data-iso:compileKotlin :data-iso:compileTestKotlin \
           :core:resolveTestRuntimeClasspath :data-iso:resolveTestRuntimeClasspath \
-          :core:koverGenerateArtifactJvm :data-iso:koverGenerateArtifactJvm \
           :app:assembleDebug >/dev/null; then \
         break; \
       fi; \
