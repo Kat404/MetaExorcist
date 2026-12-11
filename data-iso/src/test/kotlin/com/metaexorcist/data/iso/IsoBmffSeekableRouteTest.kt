@@ -1,0 +1,243 @@
+package com.metaexorcist.data.iso
+
+import okio.Buffer
+import okio.Source
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+/**
+ * The two reading routes, measured against each other.
+ *
+ * ## Why this test exists
+ *
+ * The engine had **one** route: the one that consumes the `Source` it is given. That route serves a
+ * `ContentResolver` stream, which cannot be rewound, and it serves a file, which can. The acceptance
+ * criterion 7 asks that both give the same result, and that is not a thing one can assert by
+ * reading the code: it has to be **measured**, file by file, byte by byte.
+ *
+ * ## What is measured here
+ *
+ * 1. **The same bytes.** The same file goes through both routes and the two outputs are compared.
+ * 2. **The order of the reads.** The seekable route finds the `moov` without reading the media: the
+ *    `moov`'s bytes are read *before* the `mdat`'s. That is the whole difference between the routes,
+ *    and it is the thing the seekable one buys.
+ * 3. **The same refusals.** A file both routes must refuse is refused by both, with the same error.
+ *
+ * Everything is written by hand here: a fixture built from the code under test would prove nothing.
+ */
+class IsoBmffSeekableRouteTest {
+    /** The most a box header can be: the fixed part, plus a `largesize`, plus a `uuid` extended type. */
+    private companion object {
+        const val MAX_HEADER_BYTES = 32
+    }
+
+    /** One box's bytes, header included. */
+    private fun wireOf(
+        type: String,
+        payload: ByteArray = ByteArray(0),
+    ): ByteArray =
+        Buffer()
+            .writeInt(IsoBmffBox.HEADER_SIZE + payload.size)
+            .write(type.toByteArray(Charsets.US_ASCII))
+            .write(payload)
+            .readByteArray()
+
+    private fun concat(vararg parts: ByteArray): ByteArray =
+        Buffer().apply { parts.forEach(::write) }.readByteArray()
+
+    /** A `moov` with an `udta` full of identity, which is what the sanitizer has to take away. */
+    private fun moovWithUdta(udtaBytes: Int = 64): ByteArray =
+        wireOf(
+            "moov",
+            concat(
+                wireOf("mvhd", ByteArray(20)),
+                wireOf("udta", ByteArray(udtaBytes) { 0x41 }),
+            ),
+        )
+
+    /** A file with an `mdat` of [mediaBytes] and the `moov` **after** it, the usual camera layout. */
+    private fun fileWithMoovLast(mediaBytes: Int = 512): ByteArray =
+        concat(
+            wireOf("ftyp", ByteArray(8) { 0x42 }),
+            wireOf("mdat", ByteArray(mediaBytes) { 0x43 }),
+            moovWithUdta(),
+        )
+
+    /** The same file, but with the `moov` **before** the `mdat`. */
+    private fun fileWithMoovFirst(mediaBytes: Int = 512): ByteArray =
+        concat(
+            wireOf("ftyp", ByteArray(8) { 0x42 }),
+            moovWithUdta(),
+            wireOf("mdat", ByteArray(mediaBytes) { 0x43 }),
+        )
+
+    /** The seekable route over bytes held in memory. */
+    private class BytesInput(
+        private val bytes: ByteArray,
+    ) : IsoBmffSeekableInput {
+        override val size: Long get() = bytes.size.toLong()
+
+        override fun openAt(offset: Long, length: Long): Source {
+            val from = offset.toInt()
+            val count = minOf(length, (bytes.size - from).toLong()).coerceAtLeast(0L).toInt()
+            return Buffer().write(bytes, from, count)
+        }
+    }
+
+    /**
+     * The same input, but it **records** what was opened and in which order.
+     *
+     * This is the counter the acceptance criterion asks for: not how many bytes were read in total,
+     * but **whether the media was read before the `moov` was found**.
+     */
+    private class RecordingInput(
+        private val inner: IsoBmffSeekableInput,
+    ) : IsoBmffSeekableInput {
+        /** Every range opened, in the order it was opened. */
+        val opened: MutableList<Pair<Long, Long>> = mutableListOf()
+
+        override val size: Long get() = inner.size
+
+        override fun openAt(offset: Long, length: Long): Source {
+            opened += offset to length
+            return inner.openAt(offset, length)
+        }
+    }
+
+    private fun sanitizeStreaming(bytes: ByteArray): ByteArray =
+        Buffer().apply { IsoBmffFileSanitizer.sanitize(Buffer().write(bytes), this) }.readByteArray()
+
+    private fun sanitizeSeekable(bytes: ByteArray): ByteArray =
+        Buffer().apply {
+            IsoBmffFileSanitizer.sanitizeSeekable(BytesInput(bytes), this)
+        }.readByteArray()
+
+    @Test
+    fun `the two routes produce the same bytes with the moov last`() {
+        val file = fileWithMoovLast()
+
+        assertArrayEquals(
+            sanitizeStreaming(file),
+            sanitizeSeekable(file),
+            "the seekable route and the streaming route must produce identical bytes",
+        )
+    }
+
+    @Test
+    fun `the two routes produce the same bytes with the moov first`() {
+        val file = fileWithMoovFirst()
+
+        assertArrayEquals(
+            sanitizeStreaming(file),
+            sanitizeSeekable(file),
+            "the seekable route and the streaming route must produce identical bytes",
+        )
+    }
+
+    @Test
+    fun `the seekable route finds the moov before it reads the media`() {
+        val file = fileWithMoovLast()
+        val recorder = RecordingInput(BytesInput(file))
+
+        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+
+        // The `mdat` starts right after the `ftyp`, and the `moov` is the last box. The **payload**
+        // is what matters: the headers are read by the locate step on purpose, and that is the whole
+        // difference between finding the `moov` and paying for the media.
+        val mdatAt = 16L
+        val moovAt = file.size - moovWithUdta().size.toLong()
+        val moovReadAt = recorder.opened.indexOfFirst { it.first == moovAt && it.second > MAX_HEADER_BYTES }
+        val mdatReadAt = recorder.opened.indexOfFirst { it.first == mdatAt && it.second > MAX_HEADER_BYTES }
+
+        assertTrue(moovReadAt >= 0, "the moov was never opened at its offset")
+        assertTrue(mdatReadAt >= 0, "the mdat was never opened at its offset")
+        assertTrue(
+            moovReadAt < mdatReadAt,
+            "the moov must be read before the media: it was opened at index $moovReadAt and the " +
+                "media at index $mdatReadAt",
+        )
+    }
+
+    @Test
+    fun `finding the moov costs the headers and nothing else`() {
+        // The counter the acceptance criterion asks for: how many bytes were read before the `moov`
+        // was found. The answer has to be the headers — three of them — and not one byte of media.
+        val file = fileWithMoovLast(mediaBytes = 4096)
+        val recorder = RecordingInput(BytesInput(file))
+
+        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+
+        val moovAt = file.size - moovWithUdta().size.toLong()
+        val moovReadAt = recorder.opened.indexOfFirst { it.first == moovAt && it.second > MAX_HEADER_BYTES }
+        val readBefore = recorder.opened.take(moovReadAt).sumOf { it.second }
+
+        assertTrue(
+            readBefore <= 3L * MAX_HEADER_BYTES,
+            "finding the moov read $readBefore bytes; only the headers may be read to find it",
+        )
+        assertTrue(readBefore < 4096, "finding the moov read $readBefore bytes, which is the media")
+    }
+
+    @Test
+    fun `the seekable route opens the media once`() {
+        // One pass over the media: the locate step steps over it, and the copy step reads it once.
+        val file = fileWithMoovLast(mediaBytes = 4096)
+        val recorder = RecordingInput(BytesInput(file))
+
+        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(recorder, this) }
+
+        assertEquals(
+            1,
+            recorder.opened.count { it.first == 16L && it.second > MAX_HEADER_BYTES },
+            "the media is opened once",
+        )
+    }
+
+    @Test
+    fun `a moov that runs to the end of the file is refused by both routes`() {
+        // A `size == 0` `moov` means "to the end of the file", and that length cannot be preserved
+        // when sanitizing shrinks it. Both routes have to say so.
+        val file = concat(wireOf("ftyp", ByteArray(8) { 0x42 }), wireOf("moov", ByteArray(32) { 0x41 }))
+
+        val streaming =
+            assertThrows<IsoBmffParseException> { sanitizeStreaming(file) }
+        val seekable =
+            assertThrows<IsoBmffParseException> { sanitizeSeekable(file) }
+
+        assertEquals(streaming.message, seekable.message, "both routes must refuse it the same way")
+    }
+
+    @Test
+    fun `a file that promises more bytes than it holds is refused by both routes`() {
+        // The `mdat` declares 4096 bytes and the file holds 16. Both routes have to notice.
+        val truncated =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                Buffer().writeInt(4096).write("mdat".toByteArray(Charsets.US_ASCII)).readByteArray(),
+                ByteArray(16),
+            )
+
+        val streaming =
+            assertThrows<IsoBmffParseException> { sanitizeStreaming(truncated) }
+        val seekable =
+            assertThrows<IsoBmffParseException> { sanitizeSeekable(truncated) }
+
+        assertEquals(streaming.message, seekable.message, "both routes must refuse it the same way")
+    }
+
+    @Test
+    fun `a file with no moov is copied byte for byte by both routes`() {
+        // Nothing to clean, so nothing changes — and both routes have to agree on that.
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                wireOf("mdat", ByteArray(64) { 0x43 }),
+            )
+
+        assertArrayEquals(file, sanitizeStreaming(file))
+        assertArrayEquals(file, sanitizeSeekable(file))
+    }
+}
