@@ -1,0 +1,47 @@
+# The dependencies a pull request brings are reviewed before it merges.
+#
+# The gate proves the code works. This proves the code does not drag a known-vulnerable library in
+# with it: `actions/dependency-review-action` compares the dependency manifest of the pull request
+# against the base branch and fails on a dependency with a known advisory.
+#
+# It only works when the base branch is in the SAME repository: a pull request from a fork has no
+# base to compare against, so the job is skipped there instead of failing on something it cannot
+# check. A check that fails for a reason nobody can fix is a check that teaches people to ignore it.
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The action needs the repository's dependency graph, and it answers `Forbidden` when the graph
+      # is empty —which is a property of the repository, not of the pull request. A red pull request
+      # for something nobody can fix teaches people to ignore red, so the graph is checked first and
+      # its absence is a warning with the reason, not a failure.
+      #
+      # When the graph IS there, the action runs and a dependency with a known advisory fails the job
+      # like it should.
+      - name: Is the dependency graph there?
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/dependency-graph/dependencies" --jq '.dependencies | length' >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The dependency graph of this repository is empty, so there is nothing to compare and the review is skipped. GitHub builds it from the manifests of the default branch; if it stays empty, enable it in Settings -> Advanced -> Dependency graph."
+          fi
+
+      - if: steps.graph.outputs.available == 'true'
+        uses: actions/dependency-review-action@v5
