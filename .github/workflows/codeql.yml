@@ -73,7 +73,10 @@ jobs:
       - name: Build the Kotlin sources
         run: |
           for attempt in 1 2 3 4 5; do
-            if bash tools/gw --no-daemon \
+            # `--no-build-cache` is NOT optional here: with the build cache restored, the compilation
+            # comes FROM-CACHE, the Kotlin compiler never runs, and CodeQL's extractor sees no code at
+            # all ("CodeQL could not process any code written in Java/Kotlin"). Measured 2026-12-12.
+            if bash tools/gw --no-daemon --no-build-cache \
                  :core:compileKotlin \
                  :data-iso:compileKotlin \
                  :app:compileDebugKotlin; then
