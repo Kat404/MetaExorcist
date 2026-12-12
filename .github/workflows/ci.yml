@@ -16,8 +16,13 @@ on:
 
 # The gate needs no secret at all: there is no signing, no deployment, no publishing. `contents: read`
 # is everything this workflow asks the repository for.
+#
+# `packages: read` is the exception, and it is for the image: the gate CONSUMES the QA image
+# published by `publish-image.yml`, so it does not rebuild it in every pull request. The code under
+# test is the checkout's, bind-mounted read-only; only the toolchain is shared.
 permissions:
   contents: read
+  packages: read
 
 # A new push invalidates the previous run of the same ref: the minutes of a public repository are free
 # but not infinite, and a commit pushed on top of another one does not need two gates.
@@ -48,28 +53,35 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      # The image is built in the job. It is not published to GHCR: that would ask for `packages: write`
-      # and a second workflow, and the gate does not need it.
+      # The image comes from the registry, BY DIGEST: the digest of the published tag is resolved and
+      # THAT is pulled, so the run is pinned to the bytes the registry holds.
       #
-      # The runner's Gradle cache is MOUNTED inside the build, which is what makes the second run
-      # faster: without it, `podman build` downloads pacman, the JDK, the Gradle distribution and every
-      # dependency again on each new runner, and that costs more than the gate itself. `GRADLE_CACHE`
-      # moves the warming point to the mount; the step runs as root —in rootless podman the container's
-      # root is the host's user— because it is the only one that can write into a host directory.
-      #
-      # The mount uses `-v` and not `--mount type=bind`: in `podman build` the long form resolves the
-      # source against the build context and fails with an error that does not look like a mount.
+      # If there is no published image yet —the first run after this lands, or a repository that has
+      # never published one— the job BUILDS it, exactly as before. A fallback that keeps the gate
+      # working is worth more than a gate that fails for a reason nobody can fix.
       #
       # The tag is `:ci` and not `:latest` on purpose: the `:latest` image is the one `just ci` uses,
       # which carries the Gradle cache baked in so the gate can run without network. This one does not
       # —it has it mounted— and they are two different images with the same gate.
-      - name: Build the QA image
+      - name: The QA image, from the registry
+        id: image
         run: |
-          mkdir -p "$HOME/.gradle"
-          podman build \
-            --build-arg GRADLE_CACHE=/cache/gradle \
-            -v "$HOME/.gradle":/cache/gradle \
-            -f Containerfile.ci -t metaexorcist-ci:ci .
+          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}" || true
+          image="ghcr.io/${{ github.repository }}:ci"
+          if podman pull "$image"; then
+            digest=$(podman image inspect --format '{{.Digest}}' "$image")
+            echo "The published image, by digest: $image@$digest"
+            echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No published QA image yet: building it, as the gate always did."
+            mkdir -p "$HOME/.gradle"
+            podman build \
+              --build-arg GRADLE_CACHE=/cache/gradle \
+              -v "$HOME/.gradle":/cache/gradle \
+              -f Containerfile.ci -t "ghcr.io/${{ github.repository }}:ci" .
+            digest=$(podman image inspect --format '{{.Digest}}' "ghcr.io/${{ github.repository }}:ci")
+            echo "image=ghcr.io/${{ github.repository }}:ci" >> "$GITHUB_OUTPUT"
+          fi
 
       # The gate, from a clean clone, with the cache the image already carries inside.
       #
@@ -88,5 +100,5 @@ jobs:
             -v "$(pwd)":/src:ro \
             -w / \
             -e HOME=/tmp \
-            metaexorcist-ci:ci \
+            "${{ steps.image.outputs.image }}" \
             bash /src/tools/ci-fresh.sh
