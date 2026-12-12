@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -40,4 +41,17 @@ dependencies {
     // `ParcelFileDescriptor` is a `Sink`, and neither can become a path without losing the promise
     // that the engine never sees file names.
     implementation(libs.okio)
+
+    // The app's own tests. They run on the JVM, without a phone: what the user is told is verified
+    // here, and only the SAF plumbing waits for a device (issue #21).
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+// The Android plugin's unit tests run on JUnit 4 by default, and a JUnit 5 test is then silently
+// NOT discovered — and a task that discovers no tests fails the build, which is the only reason this
+// was noticed. The two JVM modules say the same thing in their own `tasks.test` block.
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }

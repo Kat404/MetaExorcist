@@ -128,7 +128,7 @@ full `[doc]`.
 | `just test-sdk` | Runs the installer's contract against a **stub** of the command-line tools: no network, no real SDK, and it never touches your files. |
 | `just fixtures` | Generates the synthetic fixtures. Deterministic and self-verifying. Costs real time. |
 | `just fixtures-check` | Second tall: fails loudly when there are no fixtures. A dependency of `test`. |
-| `just test` | The JVM suite of `:core` and `:data-iso`. No Android SDK. |
+| `just test` | The JVM suite of `:core`, `:data-iso` **and the app's own unit tests**. Needs the fixtures; no Android SDK required. |
 | `just test-fresh` | The same with `--rerun-tasks`, no cache. |
 | `just test-one <Class>` | A single test class, re-run. |
 | `just qa-files` | Writes `orig-*` and `clean-*` into `build/qa` for the external layers. |
