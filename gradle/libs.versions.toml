@@ -4,7 +4,7 @@ kotlin = "2.4.21"
 okio = "3.18.2"
 junit = "5.14.4"
 jvmTarget = "17"
-ktlint = "14.2.0"
+ktlint = "15.0.0"
 detekt = "2.0.0-alpha.7"
 # Kover 0.9.11, and not 0.9.4: la 0.9.4 falla con Kotlin 2.4 (`Could not get unknown property
 # 'compileKotlinTask'`, una API que Kotlin 2.4 eliminó). Medido el 2026-12-10.
