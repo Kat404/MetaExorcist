@@ -335,6 +335,21 @@ de fallo que empezó todo esto ✓— tiene que hacer **fallar** al instalador �
 **El test se ejecuta con un SDK ambiente completo** ✓ —la condición de la imagen ✓— y sigue
 verde ✓ ✓.
 
+### El veredicto
+
+La revisión nativa **aprobó** el candidato ✓ (`gentle-ai.review-acknowledged/v1` ✓, autoridad
+**quemada** ✓) ✓, y el validador dirigido dio **los dos criterios en verde** ✓ —el original ✓ y el
+de regresión ✓— con la evidencia leída del árbol congelado ✓.
+
+**Lo que queda abierto, y es trabajo aparte** ✓ (el veredicto los marca como informativos ✓: no
+abren una corrección ✓ y no reabren esta revisión ✓):
+
+| Seguimiento | Qué es |
+|---|---|
+| `ci-gate` **no** depende de `test-sdk` ✓ | La imagen **no** ejecuta el test ✓ —justo el entorno que el test corrige ✓—: la puerta del contenedor no lo ve ✓ |
+| El caso del puntero ilegible **se salta como root** ✓ | En una imagen que corre como root ✓, ese contrato **no** está verificado ✓ |
+| La rama del **SDK ambiente** no tiene cobertura ✓ | El test limpia `ANDROID_HOME` ✓, así que la rama que el instalador pone **delante** del HOME por diseño ✓ no se ejercita ✓ |
+
 ## Log
 
 - **L1 — 2026-12-11, el estado al retomar, y las decisiones de la sesión que dejó esta unidad
