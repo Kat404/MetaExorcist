@@ -1,0 +1,19 @@
+# Dependabot: the two ecosystems this repository actually has.
+#
+# `gradle` reads the version catalog (`gradle/libs.versions.toml`), so a bump in Kotlin, in Gradle or
+# in any library arrives as a pull request instead of as a surprise inside a build. `github-actions`
+# does the same for the actions the workflows pin.
+#
+# The updates are pull requests and never automatic merges: the gate decides whether a bump is good.
+# This repository has never merged a dependency bump without reading what it does.
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

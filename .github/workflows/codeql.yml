@@ -1,0 +1,84 @@
+# CodeQL: the scanner that reads the Kotlin.
+#
+# Kotlin is a COMPILED language for CodeQL: `build-mode: none` does not support it (only Java, C/C++,
+# C# and Rust have it), so the code has to be BUILT for the database to exist at all. That is the
+# decision the issue left open — "compile on the runner or leave it out" — and the answer is
+# "compile it on the runner", with the two things the build needs:
+#
+# - the Android SDK, installed by this repository's own `tools/install-android-sdk.sh` (the very
+#   script `just sdk` runs), because `:app` is an Android module and its Kotlin has to compile too;
+# - a JDK 21, the same one the QA image pins, because the toolchain wants the same JVM as the gate.
+#
+# The build is retried: Maven Central limits by IP, and a scanner that fails on a rate limit is a
+# scanner whose verdict is a coin toss. The image's warm already retries for the same reason.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Mondays, and not on the hour: every scheduled job in the world fires at :00.
+    - cron: "17 5 * * 1"
+
+# `security-events: write` is what uploads the alerts. `actions: read` is what lets the action read
+# the workflow files it is analysing. The rest is read-only.
+permissions:
+  security-events: write
+  packages: read
+  actions: read
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The same installer `just sdk` runs, called directly because the runner has no `just`. It
+      # writes `local.properties`, which is where the Android Gradle Plugin looks for the SDK.
+      - name: Install the Android SDK
+        run: bash tools/install-android-sdk.sh
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          # `manual`, because the build below is not a guess: it is the compilation the gate does.
+          build-mode: manual
+
+      # Only the COMPILATION: the database is built from what gets compiled, and the tests need the
+      # generated fixtures, which need ffmpeg and exiftool and have nothing to do with a security
+      # scan. `:app:compileDebugKotlin` is here because `:app` is where the product's code will
+      # live, and a scanner that misses it is a scanner that misses the part most likely to have
+      # bugs.
+      - name: Build the Kotlin sources
+        run: |
+          for attempt in 1 2 3; do
+            if bash tools/gw --no-daemon \
+                 :core:compileKotlin \
+                 :data-iso:compileKotlin \
+                 :app:compileDebugKotlin; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "the build failed three times"
+              exit 1
+            fi
+            echo "the build failed (attempt $attempt): Maven Central may be limiting the rate, waiting and retrying"
+            sleep 30
+          done
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:java-kotlin"

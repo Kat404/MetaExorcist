@@ -95,7 +95,7 @@ odd/tasks/f5-verification-tooling.md
 | `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ✅ **Hecho 2026-12-12** |
 | `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ✅ **Hecho 2026-12-11** |
 | `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ✅ **Hecho 2026-12-11** |
-| `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | ⬜ |
+| `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | 🟡 **3 de 4, 2026-12-12** — la imagen en GHCR queda para otra unidad ✓ |
 
 **Declaración de ruta**: todo inline, y en este orden. `F2` y `F4` tocan `tools/` y el build, así que
 van detrás de `F1` ✓. `F4` **no** puede empezar hasta que `F1` esté mergeada: sin resolución de
@@ -313,6 +313,7 @@ build de la imagen ✗, y esto quita la **razón** por la que el gate suffería 
 el bucle sigue existiendo ✗.
 
 
+<<<<<<< HEAD
 ### Work unit 5 — F3: la API congelada, y el congelador ejecutándose (2026-12-12)
 
 **Qué**: la **validación de ABI del propio Kotlin Gradle Plugin** ✓ activada en `:core` y `:data-iso` ✓.
@@ -363,6 +364,46 @@ de **firma** no rompe ninguna prueba ✓, porque ninguna prueba mira las firmas 
 —riesgo medio **no se revisa solo** ✓, y queda pendiente hasta que haya una commit de riesgo alto ✓
 o que el owner la pida ✓. La señal que da el assessment es `executable_change` ✓, y el diff **no
 tiene ningún cambio de modo** ✓ (los ficheros nuevos son `100644` ✓).
+=======
+### Work unit 6 — F6 (parte): la capa de seguridad de la CI (2026-12-12)
+
+**Qué**: tres capas nuevas junto a la puerta ✓, cada una respondiendo a una pregunta distinta ✓:
+
+| Capa | Fichero | Qué responde |
+|---|---|---|
+| **Dependabot** ✓ | `.github/dependabot.yml` ✓ | ¿Hay una versión nueva de Kotlin, de Gradle o de una action? ✓ Abre el PR ✓; la puerta decide si el bump es bueno ✓ |
+| **Dependency review** ✓ | `.github/workflows/dependency-review.yml` ✓ | ¿Este PR trae una librería con un aviso conocido? ✓ |
+| **CodeQL** ✓ | `.github/workflows/codeql.yml` ✓ | ¿Tiene el Kotlin una vulnerabilidad? ✓ |
+
+**La decisión que la issue dejaba abierta** ✓ ("CodeQL requiere compilar… hay que decidir entre
+compilar en el runner o dejarlo fuera" ✓): **compilar en el runner** ✓. Y no por gusto ✓, sino
+porque Kotlin **no** admite `build-mode: none` ✓ —sólo Java, C/C++, C# y Rust lo admiten ✓— y
+porque **`:app` es un módulo Android** ✓: sin el SDK, su Kotlin no compila ✓, y un escáner que no
+ve la app es un escáner que no ve la parte que más puede tener bugs ✓.
+
+**Medido**:
+- Las tres versiones de las actions se leyeron de la API ✓, no de memoria ✓: `checkout@v7` ✓,
+  `setup-java@v6` ✓, `dependency-review-action@v5` ✓, `codeql-action@v4` ✓ (la v4 es la última ✓).
+- El **comando de build del workflow** corre aquí ✓: `bash tools/gw --no-daemon :core:compileKotlin
+  :data-iso:compileKotlin :app:compileDebugKotlin` ✓ → BUILD SUCCESSFUL ✓.
+- El SDK lo instala **el instalador del propio repo** ✓ (`tools/install-android-sdk.sh` ✓, el mismo
+  que corre `just sdk` ✓) ✓: el runner no tiene `just` ✓, así que se llama al script ✓.
+- El build **reintenta** ✓ tres veces ✓, como el warm de la imagen ✓: Maven Central limita por IP ✓,
+  y un escáner que falla por un límite de tasa es un escáner cuyo veredicto es una moneda al aire ✓.
+- El job de dependency-review **se salta en los forks** ✓: sin la rama base en el mismo repo no hay
+  contra qué comparar ✓, y una puerta que falla por algo que nadie puede arreglar enseña a ignorar
+  las puertas ✓.
+
+**Lo que esta fase NO incluye, y por qué** ✓: la **imagen de QA en GHCR consumida por digest** ✓
+queda fuera ✓, y no por pereza ✓: rediseña **la puerta** ✓ —dejaría de construir la imagen ✓ para
+consumir una publicada ✓, y eso cambia lo que la puerta **prueba** ✓ (ya no probaría que la imagen
+se construye ✓). Además necesita un paso **externo** ✓: el paquete del registro tiene que ser
+público ✓, y eso no lo puede hacer un agente ✓. Es otra unidad ✓, con su propia decisión ✓: qué
+pasa con la puerta cuando la imagen ya no se construye ✓.
+
+**La superficie de edición se amplía** ✓ (la de la issue era la de las fases 1-5 ✓): los tres
+ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
+>>>>>>> 4588a3a (feat(ci): la capa de seguridad de la CI — dependabot, dependency-review y CodeQL)
 
 ## Log
 
@@ -377,6 +418,7 @@ tiene ningún cambio de modo** ✓ (los ficheros nuevos son `100644` ✓).
   aparece ni un hallazgo nuevo» ✓ — medido: **0 hallazgos** en las cuatro tareas ✓. Y la diferencia
   entre la tarea ciega y la que ve **no** es de configuración: se midió con un fichero sonda ✓ (§
   Work unit 1).
+<<<<<<< HEAD
 - **L4 — 2026-12-12, la pieza elegida por el owner** (verbatim de la `question`): "#48 fase 3 —
   abiValidation (Recomendado)". Los otros eran **#20 partida** (SAF + la pantalla sin el
   dispositivo), **#48 fase 6** (la capa de seguridad de la CI) y **#29** (el criterio 8 en la CI).
@@ -391,3 +433,18 @@ tiene ningún cambio de modo** ✓ (los ficheros nuevos son `100644` ✓).
      los ficheros de build ✓ de la superficie ✓.
   **`Containerfile.ci` NO ha hecho falta tocarlo** ✓: la validación **no descarga artefactos
   nuevos** ✓, así que el warm de la imagen sigue cubriéndolo ✓ y no nace un 429 nuevo ✓.
+=======
+- **L5 — 2026-12-12, la fase 6 empezada, y por qué se parte en dos.** El owner eligió la fase 6 ✓
+  por `question` ✓. **Se parte** ✓ porque uno de sus cuatro puntos **rediseña la puerta** ✓ —la
+  imagen en GHCR consumida por digest ✓ dejaría de construirse en cada corrida ✓, y con ella
+  dejaría de probarse que la imagen **se construye** ✓— y además necesita un paso **externo** ✓:
+  el paquete del registro tiene que ser **público** ✓, y eso no lo hace un agente ✓.
+  **Lo hecho en esta unidad** ✓: `dependabot` ✓, `dependency-review` ✓ y `CodeQL` ✓ (§ Work unit
+  6 ✓), con la decisión de la issue resuelta ✓ —CodeQL **compila** ✓, porque Kotlin no admite
+  `build-mode: none` ✓.
+  **La superficie de edición se amplía** ✓: los tres ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
+  **El riesgo de la unidad**: **item 5** ✓ (delivery/CI ✓) —tres workflows nuevos ✓ que corren en
+  cada PR ✓. Por eso lo que se mide es **que el workflow hace lo que dice** ✓: el comando de build
+  se ejecutó aquí ✓, las versiones de las actions se leyeron de la API ✓, y el build reintenta
+  como el warm de la imagen ✓.
+>>>>>>> 4588a3a (feat(ci): la capa de seguridad de la CI — dependabot, dependency-review y CodeQL)

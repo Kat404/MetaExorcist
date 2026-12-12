@@ -377,6 +377,23 @@ include, and one include turns the list into an allowlist that reviews nothing a
 `just ci-verify` prints the tool versions inside the image. Running it is the cheap way to check that
 the gate's oracles are the ones the gate believes in.
 
+### The security layers, on the pull request
+
+Three layers sit next to the gate, and each one answers a different question:
+
+| Layer | What it answers |
+| --- | --- |
+| **Dependabot** | Does a new version of Kotlin, of Gradle or of an action exist? It opens the pull request; the gate decides whether the bump is good. |
+| **Dependency review** | Does this pull request bring a library with a known advisory? It compares the dependency manifest against the base branch. |
+| **CodeQL** | Does the Kotlin have a vulnerability in it? |
+
+CodeQL is the one with a catch: **Kotlin is a compiled language for CodeQL**, and `build-mode: none`
+does not support it (only Java, C/C++, C# and Rust have it). So the code is **built** for the scan,
+with the same `tools/install-android-sdk.sh` and the same JDK 21 that the QA image uses — `:app` is an
+Android module, and a scanner that misses it is a scanner that misses the part most likely to have
+bugs. The build is retried like the image's warm: Maven Central limits by IP, and a scanner that
+fails on a rate limit is a scanner whose verdict is a coin toss.
+
 ## Remote work is forbidden
 
 The repository **already has a remote** (`origin` → `github.com/Kat404/MetaExorcist`) and **is already
