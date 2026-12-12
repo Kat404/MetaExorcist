@@ -579,6 +579,12 @@ o un repositorio que nunca haya publicado ✓— la puerta **la construye** ✓,
 respaldo que mantiene la puerta funcionando vale más que una puerta que falla por una razón que
 nadie puede arreglar ✓.
 
+**El contrato de la CI cazó este cambio** ✓, y es lo mejor que ha pasado hoy ✓: la primera
+versión hacía \`podman login\` con el \`GITHUB_TOKEN\` ✓ para tirar de la imagen ✓, y el test de
+contrato \`CiContractTest\` ✓ —*"the gate must not need a secret"* ✓— lo tiró ✓. La imagen del
+registro es **pública** ✓ y la puerta la tira **anónimamente** ✓, sin \`packages: read\` ✓ ni
+secreto ✓: la puerta no publica nada ✓ ni necesita nada secreto ✓.
+
 **Por qué la imagen publicada NO lleva la caché de Gradle** ✓, y es la decisión menos obvia de
 esta unidad ✓: la caché horneada son **4.3 GB** ✓ (medido en la imagen `:latest` de esta máquina ✓),
 y empujarla en cada push a `main` cuesta mucho más de lo que ahorra ✓. Sin ella, la imagen pesa

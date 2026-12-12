@@ -17,12 +17,11 @@ on:
 # The gate needs no secret at all: there is no signing, no deployment, no publishing. `contents: read`
 # is everything this workflow asks the repository for.
 #
-# `packages: read` is the exception, and it is for the image: the gate CONSUMES the QA image
-# published by `publish-image.yml`, so it does not rebuild it in every pull request. The code under
-# test is the checkout's, bind-mounted read-only; only the toolchain is shared.
+# NOT `packages: read` either: the QA image is pulled **anonymously**, because the package in the
+# registry is public. The contract test says it in one line — "the gate must not need a secret" —
+# and a `podman login` with the token would break it.
 permissions:
   contents: read
-  packages: read
 
 # A new push invalidates the previous run of the same ref: the minutes of a public repository are free
 # but not infinite, and a commit pushed on top of another one does not need two gates.
@@ -67,7 +66,6 @@ jobs:
         id: image
         run: |
           IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
-          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}" || true
           image="$IMAGE"
           if podman pull "$image"; then
             digest=$(podman image inspect --format '{{.Digest}}' "$image")
