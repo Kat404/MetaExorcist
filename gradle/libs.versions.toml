@@ -1,6 +1,6 @@
 [versions]
 # Pinned Oct 2026. Kotlin 2.4.21 / okio 3.18.2 / JUnit 5.14.4 (stable 5.x line).
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 okio = "3.18.2"
 junit = "5.14.4"
 jvmTarget = "17"
