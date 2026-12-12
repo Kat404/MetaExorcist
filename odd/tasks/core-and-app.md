@@ -144,6 +144,7 @@ tools/**
 | `V1` | **Vertical MP4 cerrada**: fichero → `sanitize` → fichero limpio, `framemd5` idéntico | S1-S4 | inline | ✅ **Hecho 2026-10-14** — el probe de QA llama a `Sanitizer`, los 6 fixtures con `framemd5` idéntico |
 | `N4` | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ✅ **Hecho 2026-10-16** — 1.06 GiB con heap de 64 MB, 350 frames idénticos. Criterio 8 en PASS |
 | `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ✅ **Hecho 2026-12-10** — el módulo está en el árbol, compila un APK de 3.2 MB y el manifest declara **cero** permisos, con puerta que lo ejecuta → [`app-module.md`](./app-module.md) |
+| `A1b` | El **vocabulario** de la app en español, verificado **sin teléfono**, y las pruebas de la app dentro de la puerta | S4 | inline | ✅ **Hecho 2026-12-12** — `UserMessage`, 6 tests, y `:app:testDebugUnitTest` entra en `just test` |
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
@@ -201,6 +202,37 @@ just qa                   # gate completo, antes de cerrar la unidad
 ## Progreso
 
 _(se completa al cerrar cada unidad)_
+
+### Work unit — A1b: el vocabulario de la app, verificado sin teléfono (2026-12-12)
+
+**Qué**: la app tiene ya **palabras** ✓ —`UserMessage` ✓— y la puerta las ejecuta ✓.
+
+**Por qué así** ✓: la spec **S4** ✓ dice que los fallos del dominio tienen que ser *"traducibles a
+un mensaje en español"* ✓, y el motor habla inglés ✓ (el código y sus mensajes son ingleses ✓, como
+todo el repositorio ✓). Traducir es trabajo de la app ✓, no del motor ✓: el motor no sabe quién lee ✓.
+
+**Lo que la app decide, y lo que no** ✓:
+- Los **cuatro** fallos del dominio ✓ tienen **cuatro** mensajes distintos ✓ —un fichero que no es
+  nuestro ✓, un formato que todavía no se puede limpiar ✓, un fichero mal formado ✓ y una tubería
+  rota ✓ se leen de manera muy distinta a alguien que decide si confiar en la herramienta ✓.
+- Cada uno dice que **no se ha cambiado nada** ✓: el original sigue como estaba ✓.
+- Un fallo **fuera** del dominio no enseña su rastro al usuario ✓ —ni el nombre de la excepción ✓— y
+  `isDomain` dice si es de los nuestros ✓, para que la pantalla lo **registre** ✓: el motor avisa
+  de que esconderlo *"costaría el informe que lo dice"* ✓, y esconderlo lo perdería ✓.
+
+**Medido** ✓:
+- **6 pruebas** ✓ de la app ✓, en el JVM ✓, sin teléfono ✓: `just test` las corre ✓ y el APK sigue
+  construyéndose ✓.
+- **Las pruebas de la app entró en la puerta** ✓: `:app:testDebugUnitTest` ✓ entra en `just test` ✓,
+  que es lo que `qa-fast` ✓ y `qa` ✓ ejecutan ✓. Una prueba que nadie corre es una lista de deseos ✓.
+
+**Un fallo que salió por el camino** ✓ y que habría pasado desapercibido ✓: el plugin de Android
+ejecuta las pruebas unitarias en **JUnit 4** por defecto ✓, así que una prueba JUnit 5 **no se
+descubre** ✓ —y en silencio ✓. Sólo lo delató que la tarea **falla cuando no descubre ninguna**
+✓. El módulo de la app dice `useJUnitPlatform()` ✓ como los otros dos ✓.
+
+**Lo que NO es de esta unidad** ✓: el SAF ✓, la pantalla ✓ y los dos modos de guardado ✓ (A2 ✓),
+que necesitan un teléfono para verificarse ✓ → issue #21 ✓.
 
 ## Log
 
@@ -331,3 +363,12 @@ fallo de inline-vs-offset era real, pero sólo importaba porque la solución pri
 bloque en su sitio— era la que exigía saber qué bytes eran. Cambiando de forma —sustituir en vez de
 reescribir— el fallo deja de tener a dónde morder. `shortValueOf` sigue siendo la respuesta correcta
 a la pregunta que `valueOf` no respondía bien.
+
+- **L7 — 2026-12-12, la pieza elegida por el owner** (verbatim de la `question`): "#20 partida — SAF
+  + la pantalla". Los otros eran "#48 fase 6 — la capa de seguridad de la CI" ✓, "#29" ✓ y "#28" ✓.
+  **Se parte** ✓ porque los criterios de la issue #20 que necesitan un teléfono ✓ —un MP4 real
+  elegido por SAF ✓, el error de dominio en el logcat ✓— se pasan a la #21 ✓, que sigue bloqueada
+  por el dispositivo ✓. **Esta unidad** ✓ es la parte que **sí** se puede verificar sin él ✓: el
+  vocabulario ✓ (S4 ✓) y las pruebas de la app dentro de la puerta ✓.
+  **El riesgo de la unidad**: ninguno nuevo ✓ —toca un fichero nuevo ✓ y el `justfile` ✓, y no
+  cambia el comportamiento de nada que ya corriera ✓.

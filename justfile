@@ -212,9 +212,9 @@ clean-fixtures:
 # Both modules are listed because a new one whose tests the gate never runs is a
 # module with no tests at all, as far as the gate is concerned.
 [group('test')]
-[doc('Run the :core and :data-iso JVM suites. Needs the fixtures; no Android SDK required.')]
+[doc('Run the :core and :data-iso JVM suites, plus the unit tests of the app. Needs the fixtures; no Android SDK required.')]
 test: fixtures-check
-    @bash tools/gw :core:test :data-iso:test --console=plain
+    @bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest --console=plain
 
 # Re-run the suite with no cached result
 #
