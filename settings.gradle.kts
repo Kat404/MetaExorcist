@@ -1,5 +1,14 @@
 pluginManagement {
     repositories {
+        // The mirror of Maven Central comes FIRST, and the reason is measured: Maven Central limits
+        // by IP, the runners of GitHub Actions share IP, and a 429 took the gate down six times in two
+        // days (2026-12-11 and 2026-12-12). The mirror is Google's official copy of Maven Central,
+        // and the artifacts are checksum-verified against `gradle/verification-metadata.xml`, so WHERE
+        // the bytes come from stops being the thing that decides what runs.
+        //
+        // Measured 2026-12-12: the same artifact, byte for byte, from the mirror and from Maven
+        // Central (sha256 b92b23ec…).
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         // The Android Gradle plugin is published to Google's maven, not to the plugin portal, so the
         // portal alone cannot resolve it. Without this line `:app` fails at configuration time with
         // a message about a missing plugin that does not name the real cause.
@@ -19,6 +28,8 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        // The same mirror as above, for the same reason and with the same verification.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         google()
         mavenCentral()
     }

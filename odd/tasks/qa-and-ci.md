@@ -529,3 +529,33 @@ octubre y se decía como si fuera de hoy; ahora lleva la fecha que le correspond
 
 Los dos `NO PROBADO` tienen escrito **qué los desbloquea**: el 3, una decisión con su coste medido;
 el 7, una issue abierta. Ninguno lleva más de una release marcado sin decidir.
+
+### Work unit — el 429 de Maven Central, de raíz (2026-12-12)
+
+**Qué**: dos cosas a la vez ✓, porque la segunda es lo que hace segura la primera ✓.
+
+1. **El espejo de Maven Central va primero** ✓ en los dos `repositories` de `settings.gradle.kts` ✓
+   (el de los plugins ✓ y el de las dependencias ✓). Es el **espejo oficial de Google** ✓.
+2. **La verificación de dependencias de Gradle** ✓, con el `gradle/verification-metadata.xml`
+   **commiteado** ✓: **452 componentes** ✓ con su `sha256` ✓.
+
+**Por qué las dos juntas** ✓: cambiar el origen de los artefactos **es una decisión de cadena de
+suministro** ✓, y sola no tiene red de seguridad ✓. Con la verificación ✓, el artefacto que se
+ejecuta es el que tiene el hash escrito **en este repositorio** ✓, venga de donde venga ✓ → la
+cadena de suministro queda **más fuerte** que antes ✓, que no verificaba nada ✓.
+
+**Medido** ✓:
+- El mismo artefacto, **byte a byte**, desde el espejo y desde Maven Central ✓
+  (sha256 `b92b23ec…` ✓ en los dos ✓).
+- El metadato generado con `--write-verification-metadata sha256` ✓ sobre el mismo conjunto de
+  tareas que resuelve el warm de la imagen ✓ —que es exactamente el conjunto que la CI necesita ✓.
+- El 429 había tumbado el gate **seis veces en dos días** ✓ (tres el 2026-12-11 ✓, tres el
+  2026-12-12 ✓: el gate del PR #63 ✓, el del #64 ✓ y el build del escáner ✓).
+
+**Lo que esto NO arregla** ✓: el gate de los pull requests **sigue construyendo la imagen** ✓, y ese
+build **sigue preguntando a Maven Central** ✓… por el espejo ✓, que es justo de donde ya no viene el
+429 ✓.
+
+**La consecuencia de upkeep** ✓: una subida de dependencia tiene que **regenerar** el metadato ✓
+(`./gradlew --write-verification-metadata sha256 …` ✓), o el build falla ✓ —que es exactamente lo
+que se quiere ✓, y también un paso más para quien suba una dependencia ✓.
