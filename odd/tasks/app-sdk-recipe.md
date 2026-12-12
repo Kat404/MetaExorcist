@@ -225,6 +225,37 @@ Y los que no eran bloqueadores ✓, que también se corrigieron ✓ porque estab
 | 4 | SDK ya instalado: `local.properties` **intacto byte a byte** ✓ | ✓ exit 0 ✓ |
 | 5 | `sdk.dir` con espacios alrededor del `=`: una sola clave ✓, las ajenas intactas ✓ | ✓ exit 0 ✓ |
 
+### La revisión nativa (RDD), y los dos hallazgos que corroboró
+
+La revisión nativa corrió **tres lentes** ✓ (`review-risk` ✓, `review-resilience` ✓,
+`review-reliability` ✓) y después un **refutador** ✓. El refutador **corroboró dos** ✓ y
+**refutó uno** ✓ como bloqueador ✓:
+
+| ID | Qué dice | Estado |
+|---|---|---|
+| `R3-2` | Un SDK instalado **en cualquier otro layout** ✓ —un `cmdline-tools/<versión>` ✓, que es lo que deja el zip descomprimido a mano ✓— contaba como ausente ✓, así que la receta descargaba un segundo SDK y **repuntaba** el `sdk.dir` ✓ | ✅ **corroborado** ✓ |
+| `R4` | Un `sdk.dir` configurado por el desarrollador **se descartaba** ✓ y se sustituía por otra ruta ✓, y **el valor antiguo no salía nunca** ✓ en la salida ✓ | ✅ **corroborado** ✓ |
+| `R3-1` | No hay test automático que vigile el instalador ✓ | ⛔ **refutado como bloqueador** ✓ — está **documentado** ✓ en el registro ✓ y **mitigado** ✓ por la verificación independiente con conos ejecutados ✓ |
+
+**La corrección, una sola tanda** ✓ — y lo que arregla:
+
+1. **Un SDK instalado se reconoce en cualquier layout estándar** ✓: el `cmdline-tools/latest` canónico ✓
+   que usa la imagen ✓ y el `cmdline-tools/<versión>` ✓. La receta **no vuelve a descargar** ✓.
+2. **La raíz del SDK es el primer candidato cuyo DIRECTORIO EXISTE** ✓, no el primero que tenga un
+   SDK ✓: el puntero del desarrollador **manda** ✓, el SDK se instala **dentro** de su directorio ✓, y el
+   `sdk.dir` **no se repunta** ✓ nunca por sorpresa ✓.
+3. **Cuando el puntero sí cambia, se imprime el valor antiguo** ✓: una sustitución que el operador no
+   ve es una sustitución que no puede deshacer ✓.
+4. **Y de paso** ✓, lo que las otras lentes marcaron ✓ y que estaba en las mismas líneas ✓: el trabajo
+   temporal **dentro** del SDK ✓ (las mudanzas son renombrados ✓, atómicos ✓, y un `TMPDIR` pequeño
+   ya no rompe ✓), la descarga con **reintento y tiempo máximo** ✓, la **comprobación de
+   requisitos previos** con mensaje accionable ✓, el paquete se comprueba por su
+   `source.properties` ✓ y no por el directorio ✓, el **modo** de `local.properties` se conserva ✓, y
+   la **paridad con `Containerfile.ci`** se comprueba en vez de afirmarse ✓.
+
+**Los diez conos** ✓ —los cinco del verificador ✓ y cinco nuevos ✓— **verdes** ✓, y `just qa` en
+verde ✓.
+
 ## Log
 
 - **L1 — 2026-12-11, el estado al retomar, y las decisiones de la sesión que dejó esta unidad

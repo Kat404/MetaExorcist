@@ -10,20 +10,27 @@
 # It is idempotent: a machine that already has the SDK does nothing and says so. It never asks
 # anything: the licenses are accepted BEFORE installing, because `sdkmanager` asks for them.
 #
-# It only writes inside the SDK directory and inside `local.properties` (which is gitignored). It
-# never deletes anything: the command-line tools it replaces are moved aside, not removed.
+# It writes inside the SDK directory and inside `local.properties` (which is gitignored).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 # ── The same SDK the CI image installs ──────────────────────────────────────
 BUILD=15859902                                # the cmdline-tools build, which is the 22.0
+CMDLINE_TOOLS_REVISION=22.0                   # the revision that build unpacks to
 ZIP_NAME="commandlinetools-linux-${BUILD}_latest.zip"
 ZIP_URL="https://dl.google.com/android/repository/${ZIP_NAME}"
 ZIP_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
 PACKAGES=("platform-tools" "platforms;android-36" "build-tools;36.0.0")
 
 say() { printf '  %s\n' "$*"; }
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || {
+        echo "✗ '$1' is missing — $2"
+        exit 2
+    }
+}
 
 work=""
 tmp=""
@@ -34,10 +41,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ── The parity with the CI image is checked, not asserted ────────────────────
+# The checksum below has to be the one in the image. If the two drift, the host installs one SDK and
+# the gate installs another, and the only symptom is a green gate over an app nobody tested.
+if [ -f Containerfile.ci ]; then
+    ci_sha=$(grep -oE '[0-9a-f]{64}' Containerfile.ci | head -1 || true)
+    if [ -n "$ci_sha" ] && [ "$ci_sha" != "$ZIP_SHA256" ]; then
+        echo "✗ the SHA256 in Containerfile.ci is not the one in this script — the host and the gate"
+        echo "  would install different SDKs. They have to agree; fix one of the two."
+        exit 1
+    fi
+fi
+
 # ── Where the SDK is ────────────────────────────────────────────────────────
-# The SAME order `just doctor` reads, because the two have to agree. If the doctor says the SDK is
-# in X and this recipe installs it in Y, the recipe overwrites the pointer the doctor just checked —
-# and the developer's SDK, the one he chose, becomes the one nobody looked at.
+# The SDK root is the first candidate whose DIRECTORY EXISTS, and the order is the one `just doctor`
+# reads: the build reads `sdk.dir` from local.properties and falls back to the environment, so the SDK
+# has to live where the build looks. A candidate that exists but has no SDK yet is still the right
+# place to install one — and when it is the developer's own pointer, it is the one that wins: moving
+# the SDK under their nose is worse than installing into the directory they chose.
 sdk_candidates() {
     printf '%s\n' \
         "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null || true)" \
@@ -46,22 +67,38 @@ sdk_candidates() {
         "$HOME/.local/share/android-sdk"
 }
 
-has_sdk() { [ -x "$1/cmdline-tools/latest/bin/sdkmanager" ]; }
+# An installed SDK is recognised in ANY of the standard layouts: the canonical `cmdline-tools/latest`
+# that the CI image uses, and the versioned `cmdline-tools/<version>` that unpacking the archive by
+# hand leaves behind. Counting only one of them as "installed" would download a second SDK and point
+# the developer's `sdk.dir` away from the one they configured.
+sdkmanager_of() {
+    local root="$1" candidate
+    if [ -x "$root/cmdline-tools/latest/bin/sdkmanager" ]; then
+        printf '%s\n' "$root/cmdline-tools/latest/bin/sdkmanager"
+        return 0
+    fi
+    for candidate in "$root"/cmdline-tools/*/bin/sdkmanager; do
+        if [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# A package is there when it has its `source.properties`: a directory that a half-finished install
+# left behind is not a package.
+package_ok() { [ -f "$1/$2/source.properties" ]; }
 
 SDK_ROOT=""
 while read -r candidate; do
     [ -n "$candidate" ] || continue
-    if has_sdk "$candidate"; then
+    if [ -d "$candidate" ]; then
         SDK_ROOT="$candidate"
         break
     fi
 done < <(sdk_candidates)
-
-# Nothing is installed yet: an explicit environment variable wins, and the default is the user's
-# own directory — the one the host already had, and the one `just doctor` falls back to.
-if [ -z "$SDK_ROOT" ]; then
-    SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.local/share/android-sdk}}"
-fi
+[ -n "$SDK_ROOT" ] || SDK_ROOT="$HOME/.local/share/android-sdk"
 
 case "$SDK_ROOT" in
     "" | "/")
@@ -70,15 +107,14 @@ case "$SDK_ROOT" in
         ;;
 esac
 
-# The SDK is usable when the installer and the three packages are there. The licenses directory
-# counts too: without it `sdkmanager` asks for them, and an installer that asks is an installer
-# that hangs.
+SDKMANAGER=$(sdkmanager_of "$SDK_ROOT" || true)
+
+# The SDK is usable when the installer and the three packages are there.
 installed() {
-    [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ] &&
-    [ -d "$SDK_ROOT/platforms/android-36" ] &&
-    [ -d "$SDK_ROOT/build-tools/36.0.0" ] &&
-    [ -d "$SDK_ROOT/platform-tools" ] &&
-    [ -d "$SDK_ROOT/licenses" ]
+    sdkmanager_of "$SDK_ROOT" >/dev/null 2>&1 &&
+    package_ok "$SDK_ROOT" platforms/android-36 &&
+    package_ok "$SDK_ROOT" build-tools/36.0.0 &&
+    package_ok "$SDK_ROOT" platform-tools
 }
 
 # ── Leave `local.properties` pointing at it ─────────────────────────────────
@@ -102,10 +138,21 @@ write_local_properties() {
             echo "✗ cannot read local.properties — refusing to overwrite it"
             exit 1
         fi
+        # The mode of the developer's file is kept: `mktemp` creates 600, and a properties file that
+        # was 644 does not have to become 600.
+        chmod --reference=local.properties "$tmp" 2>/dev/null || true
     fi
     printf 'sdk.dir=%s\n' "$SDK_ROOT" >> "$tmp"
     mv -f "$tmp" local.properties
     tmp=""
+
+    # A pointer that changes is printed with its old value: a substitution the operator cannot see
+    # is a substitution they cannot undo.
+    if [ -n "$current" ]; then
+        say "sdk.dir was '$current' — it now points at '$SDK_ROOT'"
+    else
+        say "local.properties -> sdk.dir=$SDK_ROOT"
+    fi
 }
 
 echo "── Android SDK ──"
@@ -113,15 +160,21 @@ echo "── Android SDK ──"
 if installed; then
     say "already installed at ${SDK_ROOT/#$HOME/\~} — nothing to do"
 else
-    work=$(mktemp -d)
+    # The work directory lives INSIDE the SDK root on purpose: the same filesystem turns the moves
+    # below into renames — atomic, and nothing half-written — and a small TMPDIR (a tmpfs is a common
+    # one) cannot hold a 181 MB archive.
+    mkdir -p "$SDK_ROOT"
+    work=$(mktemp -d "$SDK_ROOT/.install-XXXXXX")
 
-    sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-    if [ -x "$sdkmanager" ]; then
+    if SDKMANAGER=$(sdkmanager_of "$SDK_ROOT"); then
         # The command-line tools are there but something else is missing. Re-downloading 181 MB to
         # fix a missing package would be absurd, so they are reused.
         say "reusing the command-line tools already at ${SDK_ROOT/#$HOME/\~}"
     else
+        need curl "the command-line tools are downloaded with curl"
+        need unzip "the command-line tools are unpacked with unzip"
+        need sha256sum "the SHA256 of the archive is checked with sha256sum"
+
         # The zip lying in the repo root is used when it is there: it is 181 MB and it is already on
         # the disk, so copying it somewhere else would be pure waste. It is NOT a requirement — a
         # clean machine has no repo, so it downloads it.
@@ -131,7 +184,7 @@ else
         else
             zip="$work/$ZIP_NAME"
             say "downloading $ZIP_URL"
-            curl -fsSL -o "$zip" "$ZIP_URL"
+            curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 1800 -o "$zip" "$ZIP_URL"
         fi
 
         # The SHA256 is checked BEFORE unpacking: a different zip with the same name installs a
@@ -157,7 +210,10 @@ else
             echo "✗ the command-line tools could not be installed"
             exit 1
         fi
+        SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
     fi
+
+    need java "sdkmanager needs a JRE to run"
 
     # The licenses are accepted BEFORE installing, and in BOTH paths. The command-line tools can
     # already be there with a package missing, and `sdkmanager` refuses to install a package whose
@@ -168,22 +224,29 @@ else
     # would look like a failed license step. Pipefail is off for this one command, so the exit code
     # that counts — sdkmanager's — is the one that is checked.
     set +o pipefail
-    yes | "$sdkmanager" --licenses > /dev/null
+    yes | "$SDKMANAGER" --licenses > /dev/null
     set -o pipefail
 
     say "installing: ${PACKAGES[*]}"
     # stdin is /dev/null: the licenses were accepted above, so `sdkmanager` has nothing to ask. If it
     # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
-    "$sdkmanager" "${PACKAGES[@]}" < /dev/null
+    "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null
 fi
 
 # ── Verify what was installed ───────────────────────────────────────────────
 for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do
-    if [ ! -d "$SDK_ROOT/$pkg" ]; then
+    if ! package_ok "$SDK_ROOT" "$pkg"; then
         echo "✗ $pkg is missing after the install — the SDK is not usable"
         exit 1
     fi
 done
+
+# The command-line tools that ended up installed have to be the pinned ones, or the host builds a
+# different app than the gate does.
+installed_rev=$(grep -m1 '^Pkg.Revision' "$(dirname "$(dirname "$SDKMANAGER")")/source.properties" 2>/dev/null | cut -d= -f2 || true)
+if [ -n "$installed_rev" ] && [ "$installed_rev" != "$CMDLINE_TOOLS_REVISION" ]; then
+    say "WARNING: the command-line tools installed are $installed_rev, and the CI image installs $CMDLINE_TOOLS_REVISION"
+fi
 
 write_local_properties
 

@@ -72,24 +72,31 @@ doctor:
     else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
-    sdk=""; \
+    sdk=""; mgr=""; \
     for candidate in \
         "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
         "${ANDROID_SDK_ROOT:-}" \
         "${ANDROID_HOME:-}" \
         "$HOME/.local/share/android-sdk"; do \
       [ -n "$candidate" ] || continue; \
-      if [ -x "$candidate/cmdline-tools/latest/bin/sdkmanager" ]; then sdk="$candidate"; break; fi; \
+      if [ -d "$candidate" ]; then sdk="$candidate"; break; fi; \
     done; \
     if [ -n "$sdk" ]; then \
-      ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
+      for m in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager; do \
+        if [ -x "$m" ]; then mgr="$m"; break; fi; \
+      done; \
+    fi; \
+    if [ -n "$mgr" ]; then \
+      ok sdk "cmdline-tools $("$mgr" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
-        if [ -d "$sdk/$pkg" ]; then ok "$label" "installed"; \
+        if [ -f "$sdk/$pkg/source.properties" ]; then ok "$label" "installed"; \
         else missing "$label" "without it :app does not compile; run 'just sdk' to install it"; fi; \
       done; \
       echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
       echo "  · 'just sdk' installs the same SDK the CI image installs"; \
+    elif [ -n "$sdk" ]; then \
+      missing sdk "the SDK directory ${sdk#"$HOME"/} has no sdkmanager — run 'just sdk' to install it"; \
     else \
       missing sdk "it blocks :app and the V1 verification; run 'just sdk' to install it"; \
     fi; \
