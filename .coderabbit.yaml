@@ -38,12 +38,25 @@ reviews:
   disable_cache: false
 
   # What is generated, downloaded or vendored is not this project's code, and a review of it is noise.
+  #
+  # EVERY pattern here is an EXCLUSION, and it has to be: a pattern without `!` is an INCLUDE, and a
+  # single include turns this list into an allowlist. Measured 2026-12-12: with includes, CodeRabbit
+  # reviewed NOTHING in this repository — 4 pull requests, 4 "Review skipped due to path filters",
+  # 0 reviews — because a file is only reviewed when it matches an include pattern, and these five
+  # matched nothing but build output, lock files and the archive. A Kotlin file matches none of them
+  # either, and the `path_instructions` below never applied to anything.
+  #
+  # The markdown is excluded on purpose: it is prose in Spanish with a deliberate style (the records
+  # run past 80 characters by design), and markdownlint's defaults would bury the real findings
+  # under hundreds of line-length complaints. The document that DOES have to govern a review is
+  # AGENTS.md, and it reaches the reviewer through `knowledge_base.code_guidelines` below.
   path_filters:
-    - "**/build/**"
-    - "**/out/**"
-    - "data-iso/src/test/resources/generated/**"
-    - "**/*.lock"
-    - "commandlinetools-linux-*.zip"
+    - "!**/build/**"
+    - "!**/out/**"
+    - "!data-iso/src/test/resources/generated/**"
+    - "!**/*.lock"
+    - "!commandlinetools-linux-*.zip"
+    - "!**/*.md"
 
   path_instructions:
     - path: "**/*.kt"
@@ -62,11 +75,6 @@ reviews:
         These are the tree's own gates: the QA image, the whole gate from a clean clone, and the
         Gradle cache. The gate must be able to fail: a job that can report green while the tree is
         broken is the finding to look for. The image is Arch, and it installs the Android SDK itself.
-    - path: "odd/**"
-      instructions: >
-        The record of record: the feature documents, the acceptance matrix and the execution log.
-        Every claim in them has a source, and a claim the tree does not support is a finding. The
-        documents are in Spanish on purpose — they are the internal working log, not the front door.
     - path: "justfile"
       instructions: >
         Every recipe is a gate. A recipe that hides a failure, or that reports success without running
@@ -91,7 +99,8 @@ reviews:
     base_branches: []
 
   # Only the tools this tree can fail. The rest of the catalogue belongs to languages this project
-  # does not have.
+  # does not have. Four keys (`psalm`, `php_codesniffer`, `revive`, `prisma`) were removed: CodeRabbit's
+  # schema does not know them, so it warned about them on every pull request and ignored them.
   tools:
     detekt:
       enabled: true
@@ -123,15 +132,9 @@ reviews:
       enabled: false
     phpstan:
       enabled: false
-    psalm:
-      enabled: false
-    php_codesniffer:
-      enabled: false
     phpmd:
       enabled: false
     golangci-lint:
-      enabled: false
-    revive:
       enabled: false
     eslint:
       enabled: false
@@ -142,8 +145,6 @@ reviews:
     buf:
       enabled: false
     sqlfluff:
-      enabled: false
-    prisma:
       enabled: false
     pylint:
       enabled: false
@@ -183,4 +184,8 @@ knowledge_base:
     enabled: true
   code_guidelines:
     enabled: true
-    filePatterns: []
+    # AGENTS.md is the document that has to govern a review: it says how this tree is worked, what
+    # the gates are and what the toolchain's quirks are. The markdown itself is out of the review
+    # (see `path_filters`), but it still reaches the reviewer as the standard to apply.
+    filePatterns:
+      - "AGENTS.md"
