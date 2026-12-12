@@ -288,6 +288,19 @@ the blind half of it.
 Today the code is clean under the four: **0 findings**. When that changes, the new finding will be
 seen by a gate that sees.
 
+## Where the dependencies come from, and how they are checked
+
+**The mirror of Maven Central comes first**, in `settings.gradle.kts`, because Maven Central limits
+by IP, the runners share IP, and a 429 took the gate down six times in two days (2026-12-11 and
+2026-12-12). The mirror is Google's official copy of Maven Central; the same artifact, byte for
+byte, comes from both.
+
+**And every dependency is checksum-verified** against `gradle/verification-metadata.xml`, which is
+committed. That is what makes the mirror safe: the artifact that runs is the one whose hash is
+written in this repository, whichever host served it. A dependency bump therefore has to regenerate
+the metadata (`./gradlew --write-verification-metadata sha256 …`), and a tampered artifact fails
+the build instead of running.
+
 ## The public API is frozen, and the freeze is executed
 
 `Sanitizer`, `ExifTiff` and the `IsoBmff*` types are what `:app` calls, so their signatures are the
