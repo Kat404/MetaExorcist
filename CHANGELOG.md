@@ -20,6 +20,9 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - Property-based tests over the parsers (`jqwik`): no random input escapes the module's own
   vocabulary of failures.
 - The Android SDK inside the QA image, so the gate builds the app outside the maintainer's machine.
+- The `just sdk` recipe: it installs **on the host** the same SDK the QA image installs — the same
+  zip, the same pinned SHA256 and the same packages — so a clean machine reaches `assembleDebug`
+  with one command, without a prompt.
 - ODD feature documents for the ISO-BMFF engine (`odd/tasks/iso-bmff-engine.md`) and the
   verification tooling (`odd/tasks/f5-verification-tooling.md`).
 - The engineering decision log (`investigation.md`).

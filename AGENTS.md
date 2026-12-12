@@ -22,8 +22,20 @@ a package inside `:app` (decision D3b). That is why the suite runs without the A
 suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
 2026-12-10** (`odd/tasks/app-module.md`): it is a real Android module, and `just build` compiles it —
 which means **`just build` and `just qa` need the Android SDK**, even though `just test` and
-`just qa-fast` still do not. The app **has no screen yet**: SAF, the modal and the two save modes are
-the `A2`–`A6` units, and no recipe may assume they exist.
+`just qa-fast` still do not. **`just sdk` installs it** (`odd/tasks/app-sdk-recipe.md`): the same
+zip, the same pinned SHA256 and the same packages that `Containerfile.ci` installs, because a host
+with a different SDK builds a different app than the gate tests — and the gate stays green while
+the app that ships is not the app that was tested. The app **has no screen yet**: SAF, the modal and
+the two save modes are the `A2`–`A6` units, and no recipe may assume they exist.
+
+**Where the SDK lives, and how the build finds it.** `just sdk` installs it in
+`~/.local/share/android-sdk` — outside the repo, because a clean install of the SDK is ~500 MB and
+the history is public. The build looks for it in this order: `sdk.dir` in `local.properties`
+(gitignored, and written by `just sdk`), then `ANDROID_SDK_ROOT`, then `ANDROID_HOME`; the AGP
+falls back to `ANDROID_HOME` when `sdk.dir` does not exist — measured, with an invalid `sdk.dir`
+the build continues with a warning. `just doctor` reads the same three places, and so does
+`just sdk` — the two have to agree, or the recipe overwrites the pointer the doctor just checked.
+The CI image installs the SDK at `/opt/android-sdk` and points at it with `ANDROID_HOME`.
 
 ## Code search and indexing
 
@@ -111,6 +123,8 @@ full `[doc]`.
 | Recipe | What it does |
 | --- | --- |
 | `just doctor` | Verifies the toolchain and the oracles. Fails hard when something hard is missing; the Android SDK is already hard, because `:app` needs it. |
+| `just sdk` | Installs the Android SDK: the same zip, the same pinned SHA256 and the same packages as the CI image. Idempotent, and it never asks anything. |
+| `just test-sdk` | Runs the installer's contract against a **stub** of the command-line tools: no network, no real SDK, and it never touches your files. |
 | `just fixtures` | Generates the synthetic fixtures. Deterministic and self-verifying. Costs real time. |
 | `just fixtures-check` | Second tall: fails loudly when there are no fixtures. A dependency of `test`. |
 | `just test` | The JVM suite of `:core` and `:data-iso`. No Android SDK. |

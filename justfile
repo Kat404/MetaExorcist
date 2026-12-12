@@ -72,29 +72,50 @@ doctor:
     else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
-    sdk=""; \
+    sdk=""; mgr=""; pointer=""; \
+    pointer=$(sed -n -E 's/^[[:space:]]*sdk\.dir([[:space:]]*[=:][[:space:]]*|[[:space:]]+)//p' local.properties 2>/dev/null | tail -1 || true); \
     for candidate in \
-        "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
+        "$pointer" \
         "${ANDROID_SDK_ROOT:-}" \
         "${ANDROID_HOME:-}" \
         "$HOME/.local/share/android-sdk"; do \
       [ -n "$candidate" ] || continue; \
-      if [ -x "$candidate/cmdline-tools/latest/bin/sdkmanager" ]; then sdk="$candidate"; break; fi; \
+      for m in "$candidate/cmdline-tools/latest/bin/sdkmanager" "$candidate"/cmdline-tools/*/bin/sdkmanager; do \
+        if [ -x "$m" ]; then mgr="$m"; sdk="$candidate"; break 2; fi; \
+      done; \
     done; \
-    if [ -n "$sdk" ]; then \
-      ok sdk "cmdline-tools $("$sdk/cmdline-tools/latest/bin/sdkmanager" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
+    if [ -n "$mgr" ]; then \
+      ok sdk "cmdline-tools $("$mgr" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
-        if [ -d "$sdk/$pkg" ]; then ok "$label" "installed"; \
-        else missing "$label" "MISSING — without it :app does not compile; install it with sdkmanager using ANDROID_SDK_ROOT=${sdk#"$HOME"/}"; fi; \
+        if [ -f "$sdk/$pkg/source.properties" ]; then ok "$label" "installed"; \
+        else missing "$label" "without it :app does not compile; run 'just sdk' to install it"; fi; \
       done; \
       echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
+      echo "  · 'just sdk' installs the same SDK the CI image installs"; \
+    elif [ -n "$pointer" ] && [ -d "$pointer" ]; then \
+      missing sdk "the SDK directory in local.properties has no sdkmanager — run 'just sdk' to install it"; \
     else \
-      missing sdk "MISSING — it blocks :app and the V1 verification; install it with cmdline-tools and point local.properties -> sdk.dir"; \
+      missing sdk "it blocks :app and the V1 verification; run 'just sdk' to install it"; \
     fi; \
     echo ""; \
     if [ $fail -ne 0 ]; then echo "QA degraded: a hard toolchain dependency is missing."; exit 1; fi; \
     echo "Toolchain complete. :core and :data-iso run entirely without the SDK; the SDK is what builds :app."
+
+# Install the Android SDK — the same one the CI image installs
+#
+# The host and the container have to install the SAME SDK. A host with a different one builds a
+# different app than the gate does, and nobody notices: the gate is green and the app that shipped
+# is not the app that was tested. So this recipe installs the same zip, with the same pinned
+# SHA256, and the same packages as `Containerfile.ci` — and it checks them instead of assuming
+# them.
+#
+# It is idempotent (a machine that already has the SDK does nothing) and it never asks anything:
+# the licenses are accepted before the install, because `sdkmanager` asks for them.
+[group('environment')]
+[doc('Install the Android SDK the CI image installs. Same zip, same SHA256, same packages. Idempotent.')]
+sdk:
+    @./tools/install-android-sdk.sh
 
 # Generate the synthetic fixtures (deterministic, self-verifying, gitignored)
 #
@@ -203,6 +224,17 @@ test-one class: fixtures-check
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
       bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
     else echo "no module declares the class {{class}}"; exit 1; fi
+
+# The installer's own contract, executed
+#
+# The SDK installer writes the developer's `local.properties`, moves their command-line tools aside
+# and downloads 181 MB. None of that had a test, and the things it got wrong were found by hand,
+# twice, by people reading it. This recipe runs the installer against a STUB of the command-line
+# tools: no network, no real SDK, and the developer's own files are never touched.
+[group('test')]
+[doc('Run the SDK installer contract tests. No network, no real SDK, no touch of your files.')]
+test-sdk:
+    @bash tools/test-install-android-sdk.sh
 
 # ===== QA externo =====
 
@@ -536,8 +568,8 @@ qa-fast: test qa-playback
 
 # Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
-qa: qa-fast qa-tools qa-oracle qa-image qa-sei qa-manifest build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
+qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei qa-manifest build
     @echo ""
     @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 

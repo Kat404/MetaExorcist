@@ -36,6 +36,9 @@ captures/
 # El ZIP de command-line-tools pesa 181 MB y no tiene ninguna razón de estar en el historial.
 commandlinetools-linux-*.zip
 android-sdk/
+# El temporal de la escritura atómica de local.properties vive en el repo, para que el `mv` sea un
+# rename y no un copiar+borrar. Si una corrida muere de forma irrecuperable, este patrón lo ignora.
+.local.properties.*
 
 # ── Fixtures generados (decisión E1: el script es el fixture, no el archivo) ─
 # Los fixtures se generan con tools/generate-fixtures.sh y NUNCA se commitean.
