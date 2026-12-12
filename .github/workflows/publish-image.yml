@@ -34,9 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The image's name, in lower case: GHCR does not accept a repository name with capitals, and
+      # `github.repository` has them. It goes through the environment because each `run:` is its own
+      # shell and a variable does not survive from one step to the next.
+      - name: The image's name
+        run: |
+          echo "IMAGE=ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci" >> "$GITHUB_ENV"
+
       - name: Log in to GHCR
         run: |
-          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
           podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}"
 
       # No cache is mounted here: `GRADLE_CACHE` left at its default is what keeps the image slim
