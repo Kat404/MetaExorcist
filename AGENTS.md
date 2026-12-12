@@ -150,6 +150,7 @@ full `[doc]`.
 | `just codegraph` | Index state. |
 | `just build` | Compiles `:core`, `:data-iso` and `:app`. The Android SDK is needed for the last one. |
 | `just check` | detekt + ktlint of the two JVM modules. `:app` does not take part yet: linting Android sources is its own unit. |
+| `just api` | Rewrites the committed API dumps. **Review the diff**: it is the record of what the consumers see. |
 | `just clean` | Build artifacts. **Does not touch the fixtures.** |
 | `just clean-fixtures` | Deletes the fixtures; `test` stays red until `just fixtures` runs. |
 | `just ci` | Builds the image and runs **the whole gate inside**. |
@@ -286,6 +287,23 @@ the blind half of it.
 
 Today the code is clean under the four: **0 findings**. When that changes, the new finding will be
 seen by a gate that sees.
+
+## The public API is frozen, and the freeze is executed
+
+`Sanitizer`, `ExifTiff` and the `IsoBmff*` types are what `:app` calls, so their signatures are the
+product's contract. Nothing in the suite can fail over a signature: a signature is not a behaviour,
+and no test breaks when one changes.
+
+The Kotlin Gradle Plugin's built-in **ABI validation** is what does it. The committed dumps
+(`core/api/core.api`, `data-iso/api/data-iso.api`) are the record of what the consumers see, and
+`check` compares the code against them.
+
+`just api` rewrites the dumps. It is a deliberate act, not a side effect of a build: **the diff is
+read by a human**, because "the API changed" is only news when somebody did not mean it.
+
+Measured on 2026-12-12, with a mutant: adding a parameter with a default to `ExifTiff.valueOf`
+**compiles**, leaves every caller untouched, and puts the gate in red with the diff of the contract
+— the exact change that no test in this repository could ever have caught.
 
 ## Verify against others before believing you are fine
 

@@ -92,7 +92,7 @@ odd/tasks/f5-verification-tooling.md
 |---|---|---|---|---|
 | `F1` | **Lint que ve**: las cuatro tareas con resolución de tipos, y la ciega desactivada | Fase 1 | inline | ✅ **Hecho 2026-12-11** |
 | `F2` | Cobertura sin scraping: **Kover 0.9.11** en vez de raspar el HTML de JaCoCo | Fase 2 | inline | ✅ **Hecho 2026-12-11** |
-| `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ⬜ |
+| `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ✅ **Hecho 2026-12-12** |
 | `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ✅ **Hecho 2026-12-11** |
 | `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ✅ **Hecho 2026-12-11** |
 | `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | ⬜ |
@@ -313,6 +313,57 @@ build de la imagen ✗, y esto quita la **razón** por la que el gate suffería 
 el bucle sigue existiendo ✗.
 
 
+### Work unit 5 — F3: la API congelada, y el congelador ejecutándose (2026-12-12)
+
+**Qué**: la **validación de ABI del propio Kotlin Gradle Plugin** ✓ activada en `:core` y `:data-iso` ✓.
+Los dumps se **commitean** ✓ (`core/api/core.api` ✓, `data-iso/api/data-iso.api` ✓) y `check` los
+compara con el código ✓. `just api` los reescribe ✓ —un acto deliberado ✓, no un efecto colateral ✓.
+
+**El DSL real, medido contra el plugin 2.4.21** ✓ (el jar, no la documentación ✓):
+
+| Lo que dice la issue o la doc | Lo que hay en 2.4.21 |
+|---|---|
+| `enabled = true` | **La propiedad ya no existe** ✓: el propio plugin avisa de que *"Property was removed, to enable ABI validation call function abiValidation()"* ✓. **Llamar al bloque es lo que la activa** ✓ |
+| `updateLegacyAbi` / `checkLegacyAbi` ✓ | Existen ✓, pero las nuevas son **`updateKotlinAbi`** y **`checkKotlinAbi`** ✓ |
+| — | El DSL es **experimental** ✓: sin `@OptIn(ExperimentalAbiValidation::class)` el script de build **no compila** ✓ |
+
+**Lo que dice el dump**, y por qué está bien revisado a mano ✓: la fachada ✓
+(`Sanitizer.sanitize(Source, Sink): FileFormat` ✓ y `sanitizeFile(Path, Path)` ✓), las cuatro
+excepciones ✓, `ExifTiff` con su `valueOf` ✓ —el método del caso del PR #44 ✓—, `FormatDetector` ✓,
+`JpegSanitizer` ✓ y el motor completo ✓. Lo `internal` **no** aparece ✓ (`IsoBmffHeader` ✓, que es
+`internal` a propósito ✓).
+
+**El mutante, que es el criterio de la fase** ✓ ("un cambio de firma no intencionado pone el gate en
+rojo" ✓): añadir un parámetro con valor por defecto a `ExifTiff.valueOf` ✓.
+
+- **Compila** ✓: los seis llamadores ni se enteran ✓.
+- **Pone el gate en rojo** ✓, con el diff del contrato ✓:
+
+```
+  <<<ABI has changed>>>
+  -	public final fun valueOf (Lcom/metaexorcist/core/ExifTiff$IfdEntry;)I
+  +	public final fun valueOf (Lcom/metaexorcist/core/ExifTiff$IfdEntry;I)I
+  +	public static synthetic fun valueOf$default (…)
+```
+
+Y revertido, el gate vuelve a verde ✓. Es el cambio que **ninguna prueba de este repositorio podía
+cazar** ✓: una firma no es un comportamiento ✓.
+
+**Lo que la fase daba por hecho, y no era lo que pasó** ✓: el caso del PR #44 ✓ —el "contrato de
+`valueOf`" ✓— era un cambio de **comportamiento** ✓, no de firma ✓ (leía `readShort` si el valor
+era inline ✓; ahora lee `readShort` si el **tipo** es `SHORT` ✓). Eso lo cazó un test de contrato
+añadido en el mismo commit ✓. El hueco que la fase señalaba es otro ✓ y sigue abierto ✓: un cambio
+de **firma** no rompe ninguna prueba ✓, porque ninguna prueba mira las firmas ✓.
+
+**Un dato del camino, que se mide por si acaso**: la validación **no descarga artefactos nuevos**
+✓ —ni `kotlin-abi-tools` ni nada de Maven Central ✓—, así que **la CI no necesita tocar su warm**
+✓ y no nace un 429 nuevo ✓.
+
+**La revisión nativa (RDD)** ✓: la commit sale **medium** ✓ con `review_due_reason: under_budget` ✓
+—riesgo medio **no se revisa solo** ✓, y queda pendiente hasta que haya una commit de riesgo alto ✓
+o que el owner la pida ✓. La señal que da el assessment es `executable_change` ✓, y el diff **no
+tiene ningún cambio de modo** ✓ (los ficheros nuevos son `100644` ✓).
+
 ## Log
 
 - **L1 — 2026-12-11, la pieza elegida por el owner** (verbatim de la `question`): "#48 Fase 1 — lint
@@ -326,3 +377,17 @@ el bucle sigue existiendo ✗.
   aparece ni un hallazgo nuevo» ✓ — medido: **0 hallazgos** en las cuatro tareas ✓. Y la diferencia
   entre la tarea ciega y la que ve **no** es de configuración: se midió con un fichero sonda ✓ (§
   Work unit 1).
+- **L4 — 2026-12-12, la pieza elegida por el owner** (verbatim de la `question`): "#48 fase 3 —
+  abiValidation (Recomendado)". Los otros eran **#20 partida** (SAF + la pantalla sin el
+  dispositivo), **#48 fase 6** (la capa de seguridad de la CI) y **#29** (el criterio 8 en la CI).
+  La unidad se hizo **inline** ✓, como el resto de las fases ✓.
+  **El riesgo de la fase**: ninguno nuevo ✓ —toca el build y un fichero nuevo ✓ (los dumps ✓), no
+  cambia el comportamiento de nada ✓. **Y el riesgo que sí tenía**, el del API accidental ✓, es
+  justo el que esta fase cierra ✓.
+  **Dos desviaciones de la superficie autorizada** ✓, ninguna por convenience ✓:
+  1. `AGENTS.md` ✓ —la receta nueva y la convención del API congelado ✓ tienen que estar donde se
+     leen ✓;
+  2. `core/api/core.api` y `data-iso/api/data-iso.api` ✓ —los dumps ✓, que son la **salida** de
+     los ficheros de build ✓ de la superficie ✓.
+  **`Containerfile.ci` NO ha hecho falta tocarlo** ✓: la validación **no descarga artefactos
+  nuevos** ✓, así que el warm de la imagen sigue cubriéndolo ✓ y no nace un 429 nuevo ✓.

@@ -1,6 +1,7 @@
 import kotlinx.kover.gradle.plugin.dsl.AggregationType
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -39,6 +40,20 @@ dependencies {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+
+    // The engine's public API is FROZEN, and the freeze is executed by the build.
+    //
+    // `:core` consumes the engine through this API, so a change in the `IsoBmff*` signatures is a
+    // change in the contract between the two modules — and no test can fail over it: a signature is
+    // not a behaviour. The ABI dump is that missing test: the committed dump is the record of what
+    // the consumer sees, and `check` compares the code against it.
+    //
+    // The dump is committed (`data-iso/api/data-iso.api`) and reviewed by hand like code.
+    @OptIn(ExperimentalAbiValidation::class)
+    abiValidation {
+        // The configuration is empty on purpose: the dump goes where the plugin puts it
+        // (`api/<project>.api`) and `check` compares against it.
     }
 }
 

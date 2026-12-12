@@ -1,6 +1,7 @@
 import kotlinx.kover.gradle.plugin.dsl.AggregationType
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -31,6 +32,25 @@ dependencies {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+
+    // The public API of this module is FROZEN, and the freeze is executed by the build.
+    //
+    // `Sanitizer` and `ExifTiff` are what `:app` calls, so a change in their signatures is a change
+    // in the product's contract. Nothing in the gate noticed one: in PR #44 the contract of
+    // `valueOf` changed and the suite stayed green, because a signature is not a behaviour and no
+    // test can fail over it. The ABI dump is that missing test: the committed dump is the record of
+    // what the consumers see, and `check` compares the code against it.
+    //
+    // The dump is committed (`core/api/core.api`) and reviewed by hand like code: it is a diff a
+    // human has to read, because "the API changed" is only news when somebody did not mean it.
+    //
+    // There is no `enabled = true`: in Kotlin 2.4.21 the property was removed and CALLING this block
+    // is what turns the validation on. The plugin says so when you get it wrong.
+    @OptIn(ExperimentalAbiValidation::class)
+    abiValidation {
+        // The configuration is empty on purpose: the dump goes where the plugin puts it
+        // (`api/<project>.api`) and `check` compares against it.
     }
 }
 

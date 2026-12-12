@@ -169,6 +169,17 @@ build:
 check:
     @bash tools/gw :core:check :data-iso:check
 
+# Rewrite the committed API dumps
+#
+# The public API of `:core` and `:data-iso` is frozen: `check` compares the code against the
+# committed dump (`api/<module>.api`) and fails on an incompatible change. Rewriting the dump is a
+# deliberate act, not a side effect of a build — the diff is read by a human, because "the API
+# changed" is only news when somebody did not mean it.
+[group('check')]
+[doc('Rewrite the committed API dumps. Review the diff: it is the record of what consumers see.')]
+api:
+    @bash tools/gw :core:updateKotlinAbi :data-iso:updateKotlinAbi
+
 # Clean build artifacts
 #
 # Deliberately NOT the fixtures: they are regenerable but they are also the test
