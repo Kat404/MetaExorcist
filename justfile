@@ -72,9 +72,10 @@ doctor:
     else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
-    sdk=""; mgr=""; \
+    sdk=""; mgr=""; pointer=""; \
+    pointer=$(sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null | tail -1 || true); \
     for candidate in \
-        "$(sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null || true)" \
+        "$pointer" \
         "${ANDROID_SDK_ROOT:-}" \
         "${ANDROID_HOME:-}" \
         "$HOME/.local/share/android-sdk"; do \
@@ -92,6 +93,8 @@ doctor:
       done; \
       echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
       echo "  · 'just sdk' installs the same SDK the CI image installs"; \
+    elif [ -n "$pointer" ] && [ -d "$pointer" ]; then \
+      missing sdk "the SDK directory in local.properties has no sdkmanager — run 'just sdk' to install it"; \
     else \
       missing sdk "it blocks :app and the V1 verification; run 'just sdk' to install it"; \
     fi; \
@@ -221,6 +224,17 @@ test-one class: fixtures-check
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
       bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
     else echo "no module declares the class {{class}}"; exit 1; fi
+
+# The installer's own contract, executed
+#
+# The SDK installer writes the developer's `local.properties`, moves their command-line tools aside
+# and downloads 181 MB. None of that had a test, and the things it got wrong were found by hand,
+# twice, by people reading it. This recipe runs the installer against a STUB of the command-line
+# tools: no network, no real SDK, and the developer's own files are never touched.
+[group('test')]
+[doc('Run the SDK installer contract tests. No network, no real SDK, no touch of your files.')]
+test-sdk:
+    @bash tools/test-install-android-sdk.sh
 
 # ===== QA externo =====
 
@@ -554,8 +568,8 @@ qa-fast: test qa-playback
 
 # Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
-qa: qa-fast qa-tools qa-oracle qa-image qa-sei qa-manifest build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
+qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei qa-manifest build
     @echo ""
     @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 

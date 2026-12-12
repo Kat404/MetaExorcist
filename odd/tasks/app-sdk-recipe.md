@@ -286,6 +286,30 @@ mensaje ✓ en vez de un error crudo ✓.
 
 **Once conos** ✓ ejecutados y verdes ✓, y `just qa` en verde ✓.
 
+### La tercera vuelta: el validador pidió un test, y hay test
+
+El **validador dirigido** ✓ rechazó la corrección ✓ —no por lo que estaba mal ✓, sino por lo que
+**no estaba** ✓: `R3-3` ✓, que ningún **test automático** vigila el instalador ✓. Es el riesgo que
+la propia unidad declaraba ✓ (item 6 ✓) y que el refutador había dejado pasar ✓ en la vuelta
+anterior ✓; esta vez pesó ✓.
+
+**`tools/test-install-android-sdk.sh`** ✓ — el contrato del instalador ✓, ejecutado ✓ contra un
+**stub** de las command-line-tools ✓: **sin red** ✓, **sin SDK real** ✓, y **sin tocar los ficheros
+del desarrollador** ✓ (el instalador se ejecuta sobre una **copia** ✓, en un directorio temporal ✓).
+
+| Lo que el test vigila | Por qué |
+|---|---|
+| Las licencias se aceptan **antes** de instalar ✓, también en la ruta de reutilización ✓ | El bug más grave que se encontró ✓: `sdkmanager` no instalaba nada y salía con **código 0** ✓ |
+| Un SDK en layout **versionado** ✓, apuntado con un puntero **con espacios** ✓, es el SDK ✓ | Los dos hallazgos corroborados ✓ de la vuelta anterior ✓ |
+| Un puntero que cambia se **anuncia con su valor antiguo** ✓ | Una sustitución que no se ve no se deshace ✓ |
+| Un `local.properties` **ilegible** es un fallo ✓ y no se modifica ✓ | Perder las claves del desarrollador ✓ |
+| Un zip con **SHA distinto** se rechaza ✓ y no se descomprime ✓ | La puerta del checksum ✓ |
+| El **doctor** y la receta ven **el mismo** SDK ✓ | Los dos tienen que usar la misma regla ✓ |
+
+Y los **cinco seguimientos** ✓ del validador ✓: el puntero se lee con la **última** clave ✓ —como un
+fichero de propiedades Java ✓—, `timeout` se comprueba ✓ como el resto de requisitos ✓, el doctor
+vuelve a **nombrar el directorio** sin sdkmanager ✓, y `printable()` filtra también el **CR** ✓.
+
 ## Log
 
 - **L1 — 2026-12-11, el estado al retomar, y las decisiones de la sesión que dejó esta unidad

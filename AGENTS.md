@@ -124,6 +124,7 @@ full `[doc]`.
 | --- | --- |
 | `just doctor` | Verifies the toolchain and the oracles. Fails hard when something hard is missing; the Android SDK is already hard, because `:app` needs it. |
 | `just sdk` | Installs the Android SDK: the same zip, the same pinned SHA256 and the same packages as the CI image. Idempotent, and it never asks anything. |
+| `just test-sdk` | Runs the installer's contract against a **stub** of the command-line tools: no network, no real SDK, and it never touches your files. |
 | `just fixtures` | Generates the synthetic fixtures. Deterministic and self-verifying. Costs real time. |
 | `just fixtures-check` | Second tall: fails loudly when there are no fixtures. A dependency of `test`. |
 | `just test` | The JVM suite of `:core` and `:data-iso`. No Android SDK. |

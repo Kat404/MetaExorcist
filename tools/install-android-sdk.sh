@@ -27,7 +27,7 @@ say() { printf '  %s\n' "$*"; }
 
 # A path that came from a file or from the environment is printed to a terminal: control characters
 # would let it rewrite the very line that reports what happened.
-printable() { printf '%s' "$1" | tr -d '\000-\010\013\014\016-\037'; }
+printable() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177'; }
 
 need() {
     command -v "$1" >/dev/null 2>&1 || {
@@ -68,7 +68,10 @@ fi
 sdk_dir_of() {
     # `|| true` on purpose: an unreadable file simply means "no pointer found here". The write path
     # is the one that has to know the file cannot be read, and it checks that with awk.
-    sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null | head -1 || true
+    #
+    # LAST match wins, because that is what a Java properties file does: a file with two `sdk.dir`
+    # keys is read with the second one, and the recipe has to resolve the same SDK the build does.
+    sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null | tail -1 || true
 }
 
 # ── Where the SDK is ────────────────────────────────────────────────────────
@@ -194,6 +197,7 @@ if installed; then
     say "already installed at $(printable "${SDK_ROOT/#$HOME/\~}") — nothing to do"
 else
     need java "sdkmanager needs a JRE to run"
+    need timeout "the install steps are bounded with timeout"
 
     # The work directory lives INSIDE the SDK root on purpose: the same filesystem turns the moves
     # below into renames — atomic, and nothing half-written — and a small TMPDIR (a tmpfs is a common
