@@ -66,8 +66,9 @@ jobs:
       - name: The QA image, from the registry
         id: image
         run: |
+          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
           podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}" || true
-          image="ghcr.io/${{ github.repository }}:ci"
+          image="$IMAGE"
           if podman pull "$image"; then
             digest=$(podman image inspect --format '{{.Digest}}' "$image")
             echo "The published image, by digest: $image@$digest"
@@ -78,9 +79,9 @@ jobs:
             podman build \
               --build-arg GRADLE_CACHE=/cache/gradle \
               -v "$HOME/.gradle":/cache/gradle \
-              -f Containerfile.ci -t "ghcr.io/${{ github.repository }}:ci" .
-            digest=$(podman image inspect --format '{{.Digest}}' "ghcr.io/${{ github.repository }}:ci")
-            echo "image=ghcr.io/${{ github.repository }}:ci" >> "$GITHUB_OUTPUT"
+              -f Containerfile.ci -t "$IMAGE" .
+            digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
+            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           fi
 
       # The gate, from a clean clone, with the cache the image already carries inside.

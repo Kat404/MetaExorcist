@@ -36,6 +36,7 @@ jobs:
 
       - name: Log in to GHCR
         run: |
+          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
           podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}"
 
       # No cache is mounted here: `GRADLE_CACHE` left at its default is what keeps the image slim
@@ -43,8 +44,8 @@ jobs:
       # else).
       - name: Build and publish it
         run: |
-          podman build -f Containerfile.ci -t "ghcr.io/${{ github.repository }}:ci" .
-          podman push "ghcr.io/${{ github.repository }}:ci"
-          digest=$(podman image inspect --format '{{.Digest}}' "ghcr.io/${{ github.repository }}:ci")
+          podman build -f Containerfile.ci -t "$IMAGE" .
+          podman push "$IMAGE"
+          digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
           echo "Published ghcr.io/${{ github.repository }}@$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
