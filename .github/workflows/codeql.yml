@@ -44,6 +44,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # The same cache key the gate uses, so the second run on a runner does not download the world
+      # again —and does not ask Maven Central again, which is where the 429 comes from.
+      - name: Gradle cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.gradle
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       # The same installer `just sdk` runs, called directly because the runner has no `just`. It
       # writes `local.properties`, which is where the Android Gradle Plugin looks for the SDK.
       - name: Install the Android SDK
@@ -63,19 +72,22 @@ jobs:
       # bugs.
       - name: Build the Kotlin sources
         run: |
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if bash tools/gw --no-daemon \
                  :core:compileKotlin \
                  :data-iso:compileKotlin \
                  :app:compileDebugKotlin; then
               exit 0
             fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "the build failed three times"
+            if [ "$attempt" -eq 5 ]; then
+              echo "the build failed five times"
               exit 1
             fi
-            echo "the build failed (attempt $attempt): Maven Central may be limiting the rate, waiting and retrying"
-            sleep 30
+            # The wait GROWS: Maven Central's limit does not lift at once, and a fixed 30 s
+            # between attempts was measured failing three times in a row (2026-12-12).
+            wait=$((30 * attempt))
+            echo "the build failed (attempt $attempt): Maven Central may be limiting the rate, waiting ${wait}s and retrying"
+            sleep "$wait"
           done
 
       - name: Analyze
