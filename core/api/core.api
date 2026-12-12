@@ -1,0 +1,154 @@
+public final class com/metaexorcist/core/ExifTiff {
+	public static final field Companion Lcom/metaexorcist/core/ExifTiff$Companion;
+	public static final field ENTRY_SIZE I
+	public static final field EXIF_IFD_TAG I
+	public static final field GPS_IFD_TAG I
+	public static final field LONG_SIZE I
+	public static final field TIFF_BYTE_ORDER_OFFSET I
+	public final fun directoryFootprint (I)Lkotlin/ranges/IntRange;
+	public final fun footprint (Lcom/metaexorcist/core/ExifTiff$IfdEntry;)Lkotlin/ranges/IntRange;
+	public final fun getHasNextIfd ()Z
+	public final fun getIfd0 ()Lcom/metaexorcist/core/ExifTiff$Ifd;
+	public final fun getIfd1 ()Lcom/metaexorcist/core/ExifTiff$Ifd;
+	public final fun payloadOffsetOf (I)I
+	public final fun readIfdAt (I)Lcom/metaexorcist/core/ExifTiff$Ifd;
+	public final fun valueOf (Lcom/metaexorcist/core/ExifTiff$IfdEntry;)I
+	public final fun writeDirectoryHeader (Lcom/metaexorcist/core/ExifTiff$Ifd;II)V
+	public final fun writeInt (II)V
+}
+
+public final class com/metaexorcist/core/ExifTiff$Companion {
+	public final fun read ([B)Lcom/metaexorcist/core/ExifTiff;
+}
+
+public final class com/metaexorcist/core/ExifTiff$Companion$Type : java/lang/Enum {
+	public static final field ASCII Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field BYTE Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field Companion Lcom/metaexorcist/core/ExifTiff$Companion$Type$Companion;
+	public static final field DOUBLE Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field FLOAT Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field LONG Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field RATIONAL Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field SBYTE Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field SHORT Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field SLONG Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field SRATIONAL Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field SSHORT Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field UNDEFINED Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static final field UNKNOWN Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getId ()I
+	public final fun getSize ()I
+	public static fun valueOf (Ljava/lang/String;)Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public static fun values ()[Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+}
+
+public final class com/metaexorcist/core/ExifTiff$Companion$Type$Companion {
+	public final fun of (I)Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+}
+
+public final class com/metaexorcist/core/ExifTiff$Ifd {
+	public fun <init> (Lcom/metaexorcist/core/ExifTiff;ILjava/util/List;I)V
+	public final fun getEntries ()Ljava/util/List;
+	public final fun getNextOffset ()I
+	public final fun getOffset ()I
+}
+
+public final class com/metaexorcist/core/ExifTiff$IfdEntry {
+	public fun <init> (ILcom/metaexorcist/core/ExifTiff$Companion$Type;II)V
+	public final fun component1 ()I
+	public final fun component2 ()Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (ILcom/metaexorcist/core/ExifTiff$Companion$Type;II)Lcom/metaexorcist/core/ExifTiff$IfdEntry;
+	public static synthetic fun copy$default (Lcom/metaexorcist/core/ExifTiff$IfdEntry;ILcom/metaexorcist/core/ExifTiff$Companion$Type;IIILjava/lang/Object;)Lcom/metaexorcist/core/ExifTiff$IfdEntry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCount ()I
+	public final fun getTag ()I
+	public final fun getType ()Lcom/metaexorcist/core/ExifTiff$Companion$Type;
+	public final fun getValueOffset ()I
+	public fun hashCode ()I
+	public final fun isInline ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metaexorcist/core/FileFormat : java/lang/Enum {
+	public static final field HEIF Lcom/metaexorcist/core/FileFormat;
+	public static final field ISO_BMFF Lcom/metaexorcist/core/FileFormat;
+	public static final field JPEG Lcom/metaexorcist/core/FileFormat;
+	public static final field UNKNOWN Lcom/metaexorcist/core/FileFormat;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metaexorcist/core/FileFormat;
+	public static fun values ()[Lcom/metaexorcist/core/FileFormat;
+}
+
+public final class com/metaexorcist/core/FormatDetector {
+	public static final field INSTANCE Lcom/metaexorcist/core/FormatDetector;
+	public final fun detect ([B)Lcom/metaexorcist/core/FileFormat;
+}
+
+public final class com/metaexorcist/core/JpegSanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/core/JpegSanitizer;
+	public final fun sanitize (Lokio/BufferedSource;Lokio/BufferedSink;)V
+}
+
+public final class com/metaexorcist/core/JpegSegment {
+	public static final field Companion Lcom/metaexorcist/core/JpegSegment$Companion;
+	public static final field HEADER_SIZE I
+	public static final field MARKER_SIZE I
+	public fun <init> (IIIIZ)V
+	public synthetic fun <init> (IIIIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDeclaredLength ()I
+	public final fun getFillBytes ()I
+	public final fun getMarker ()I
+	public final fun getOffset ()I
+	public final fun getPayloadEnd ()I
+	public final fun getPayloadLength ()I
+	public final fun getPayloadStart ()I
+	public final fun getStandalone ()Z
+}
+
+public final class com/metaexorcist/core/JpegSegment$Companion {
+}
+
+public final class com/metaexorcist/core/JpegSegments {
+	public static final field APP1 I
+	public static final field EOI I
+	public static final field INSTANCE Lcom/metaexorcist/core/JpegSegments;
+	public static final field SOI I
+	public static final field SOS I
+	public final fun soiOf ([B)Ljava/lang/Integer;
+	public final fun walk ([B)Ljava/util/List;
+}
+
+public abstract class com/metaexorcist/core/SanitizationException : java/lang/RuntimeException {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/metaexorcist/core/SanitizationException$FormatNotYetSupported : com/metaexorcist/core/SanitizationException {
+	public fun <init> (Lcom/metaexorcist/core/FileFormat;)V
+	public final fun getFormat ()Lcom/metaexorcist/core/FileFormat;
+}
+
+public final class com/metaexorcist/core/SanitizationException$MalformedFile : com/metaexorcist/core/SanitizationException {
+	public fun <init> (Ljava/lang/Throwable;)V
+}
+
+public final class com/metaexorcist/core/SanitizationException$ReadFailed : com/metaexorcist/core/SanitizationException {
+	public fun <init> (Ljava/lang/Throwable;)V
+}
+
+public final class com/metaexorcist/core/SanitizationException$UnsupportedFormat : com/metaexorcist/core/SanitizationException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/metaexorcist/core/Sanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/core/Sanitizer;
+	public final fun sanitize (Lokio/Source;Lokio/Sink;)Lcom/metaexorcist/core/FileFormat;
+	public final fun sanitizeFile (Ljava/nio/file/Path;Ljava/nio/file/Path;)Lcom/metaexorcist/core/FileFormat;
+}
+
+public final class com/metaexorcist/core/UnsupportedMediaException : java/lang/RuntimeException {
+	public fun <init> (Ljava/lang/String;)V
+}
+

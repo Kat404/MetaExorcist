@@ -1,0 +1,93 @@
+public final class com/metaexorcist/data/iso/FileSeekableInput : com/metaexorcist/data/iso/IsoBmffSeekableInput {
+	public fun <init> (Ljava/nio/channels/FileChannel;)V
+	public fun getSize ()J
+	public fun openAt (JJ)Lokio/Source;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffBox {
+	public static final field Companion Lcom/metaexorcist/data/iso/IsoBmffBox$Companion;
+	public static final field HEADER_SIZE I
+	public static final field TYPE_UUID Ljava/lang/String;
+	public fun <init> (JLjava/lang/String;Ljava/lang/Long;[B[B)V
+	public synthetic fun <init> (JLjava/lang/String;Ljava/lang/Long;[B[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()J
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Long;
+	public final fun component4 ()[B
+	public final fun component5 ()[B
+	public final fun copy (JLjava/lang/String;Ljava/lang/Long;[B[B)Lcom/metaexorcist/data/iso/IsoBmffBox;
+	public static synthetic fun copy$default (Lcom/metaexorcist/data/iso/IsoBmffBox;JLjava/lang/String;Ljava/lang/Long;[B[BILjava/lang/Object;)Lcom/metaexorcist/data/iso/IsoBmffBox;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getExtendedType ()[B
+	public final fun getHeaderSize ()I
+	public final fun getLargesize ()Ljava/lang/Long;
+	public final fun getPayload ()[B
+	public final fun getSize ()J
+	public final fun getType ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffBox$Companion {
+	public final fun read (Lokio/BufferedSource;)Lcom/metaexorcist/data/iso/IsoBmffBox;
+	public final fun write (Lcom/metaexorcist/data/iso/IsoBmffBox;Lokio/BufferedSink;)V
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffBoxNode {
+	public final fun getDeclaredSize ()J
+	public final fun getDepth ()I
+	public final fun getExtendsToEnd ()Z
+	public final fun getParent ()Lcom/metaexorcist/data/iso/IsoBmffBoxNode;
+	public final fun getType ()Ljava/lang/String;
+	public final fun isContainer ()Z
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffBoxSequence {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffBoxSequence;
+	public final fun readAll (Lokio/BufferedSource;J)Ljava/util/List;
+	public static synthetic fun readAll$default (Lcom/metaexorcist/data/iso/IsoBmffBoxSequence;Lokio/BufferedSource;JILjava/lang/Object;)Ljava/util/List;
+	public final fun writeAll (Ljava/util/List;Lokio/BufferedSink;)V
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffFileSanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffFileSanitizer;
+	public final fun sanitize (Lokio/BufferedSource;Lokio/BufferedSink;)V
+	public final fun sanitizeSeekable (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)V
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffMoovPadder {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffMoovPadder;
+	public final fun pad (Lcom/metaexorcist/data/iso/IsoBmffBox;Lcom/metaexorcist/data/iso/IsoBmffBox;)Lcom/metaexorcist/data/iso/IsoBmffBox;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffMoovSanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffMoovSanitizer;
+	public final fun sanitize (Lcom/metaexorcist/data/iso/IsoBmffBox;)Lcom/metaexorcist/data/iso/IsoBmffBox;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffParseException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public abstract interface class com/metaexorcist/data/iso/IsoBmffSeekableInput {
+	public abstract fun getSize ()J
+	public abstract fun openAt (JJ)Lokio/Source;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffSeiSanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffSeiSanitizer;
+	public final fun removeUserData ([B[B)[B
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffTreeReader {
+	public static final field Companion Lcom/metaexorcist/data/iso/IsoBmffTreeReader$Companion;
+	public static final field DEFAULT_MAX_DEPTH I
+	public fun <init> (Lokio/BufferedSource;I)V
+	public synthetic fun <init> (Lokio/BufferedSource;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun walk ()Ljava/util/Iterator;
+}
+
+public final class com/metaexorcist/data/iso/IsoBmffTreeReader$Companion {
+	public final fun getCONTAINER_TYPES ()Ljava/util/Set;
+}
+
