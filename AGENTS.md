@@ -407,6 +407,18 @@ Android module, and a scanner that misses it is a scanner that misses the part m
 bugs. The build is retried like the image's warm: Maven Central limits by IP, and a scanner that
 fails on a rate limit is a scanner whose verdict is a coin toss.
 
+### The QA image is published, and the gate consumes it by digest
+
+The image is the **toolchain** (the JDK, the Android SDK, the warmed Gradle cache); the code under
+test is the checkout's, bind-mounted read-only. So a pull request that consumes the published image
+is still testing its own code — only the toolchain is shared.
+
+`publish-image.yml` builds and publishes it on every push to `main`, which is where the build of
+the image is proven. The gate **consumes it by digest**: it resolves the digest of the published tag
+and runs THAT, so the run is pinned to the bytes the registry holds. If there is no published image
+yet, the gate **builds** it, exactly as before — a fallback that keeps the gate working is worth
+more than a gate that fails for a reason nobody can fix.
+
 ## Remote work is forbidden
 
 The repository **already has a remote** (`origin` → `github.com/Kat404/MetaExorcist`) and **is already

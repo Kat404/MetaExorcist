@@ -1,0 +1,51 @@
+# The QA image, published so that a pull request does not rebuild it every time.
+#
+# The image is the TOOLCHAIN: the JDK, the Android SDK and the Gradle distribution. The CODE under
+# test comes from the checkout, bind-mounted read-only. So a pull request that consumes the
+# published image is still testing its own code — it is only the toolchain that is shared.
+#
+# On `main` the image is BUILT and PUBLISHED, and that is where the build of the image is proven:
+# a pull request consumes the published one and does not build it.
+#
+# The image is consumed BY DIGEST: the pull request resolves the digest of the published tag and
+# runs THAT, so the run is pinned to exactly the bytes the registry holds, not to whatever the tag
+# points at when the job starts.
+#
+# The published image does NOT carry the warmed Gradle cache, and that is deliberate: the cache is
+# 4 GB of dependencies, and the gate resolves them through the mirror of Maven Central (see
+# `settings.gradle.kts`) in a couple of minutes. Baking 4 GB into an image that is pushed on every
+# push to `main` costs far more than it saves.
+name: Publish the QA image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Log in to GHCR
+        run: |
+          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
+          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}"
+
+      # No cache is mounted here: `GRADLE_CACHE` left at its default is what keeps the image slim
+      # (the `cp -a` of the cache into the image only happens when it is mounted from somewhere
+      # else).
+      - name: Build and publish it
+        run: |
+          podman build -f Containerfile.ci -t "$IMAGE" .
+          podman push "$IMAGE"
+          digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
+          echo "Published ghcr.io/${{ github.repository }}@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"

@@ -559,3 +559,34 @@ build **sigue preguntando a Maven Central** ✓… por el espejo ✓, que es jus
 **La consecuencia de upkeep** ✓: una subida de dependencia tiene que **regenerar** el metadato ✓
 (`./gradlew --write-verification-metadata sha256 …` ✓), o el build falla ✓ —que es exactamente lo
 que se quiere ✓, y también un paso más para quien suba una dependencia ✓.
+
+### Work unit — la imagen de QA publicada, y la puerta consumiéndola por digest (2026-12-12)
+
+**Qué**: la imagen de la puerta **se publica** ✓ (`publish-image.yml` ✓, en cada push a `main` ✓) y
+la puerta la **consume por digest** ✓ (`ci.yml` ✓).
+
+**El reparto** ✓: la imagen es el **toolchain** ✓ (el JDK ✓, el SDK de Android ✓, la distribución de
+Gradle ✓) y el **código** bajo prueba es el del checkout ✓, montado en sólo lectura ✓. Así que un
+pull request que consume la imagen publicada **prueba su propio código** ✓: lo único que se
+comparte es el toolchain ✓.
+
+**El digest** ✓: la puerta resuelve el digest de la etiqueta publicada ✓ y ejecuta **ese** ✓, de
+modo que la corrida queda clavada en los bytes que el registro tiene ✓ y no en lo que la etiqueta
+apunte cuando empieza el job ✓.
+
+**El fallo** ✓: si **no hay** imagen publicada ✓ —la primera corrida después de que esto aterrice ✓,
+o un repositorio que nunca haya publicado ✓— la puerta **la construye** ✓, como siempre ✓. Un
+respaldo que mantiene la puerta funcionando vale más que una puerta que falla por una razón que
+nadie puede arreglar ✓.
+
+**El contrato de la CI cazó este cambio** ✓, y es lo mejor que ha pasado hoy ✓: la primera
+versión hacía \`podman login\` con el \`GITHUB_TOKEN\` ✓ para tirar de la imagen ✓, y el test de
+contrato \`CiContractTest\` ✓ —*"the gate must not need a secret"* ✓— lo tiró ✓. La imagen del
+registro es **pública** ✓ y la puerta la tira **anónimamente** ✓, sin \`packages: read\` ✓ ni
+secreto ✓: la puerta no publica nada ✓ ni necesita nada secreto ✓.
+
+**Por qué la imagen publicada NO lleva la caché de Gradle** ✓, y es la decisión menos obvia de
+esta unidad ✓: la caché horneada son **4.3 GB** ✓ (medido en la imagen `:latest` de esta máquina ✓),
+y empujarla en cada push a `main` cuesta mucho más de lo que ahorra ✓. Sin ella, la imagen pesa
+una fracción ✓ y la puerta resuelve las dependencias **por el espejo** ✓ —que es justo para lo que
+sirve el espejo ✓— en un par de minutos ✓.
