@@ -310,6 +310,31 @@ Y los **cinco seguimientos** ✓ del validador ✓: el puntero se lee con la **�
 fichero de propiedades Java ✓—, `timeout` se comprueba ✓ como el resto de requisitos ✓, el doctor
 vuelve a **nombrar el directorio** sin sdkmanager ✓, y `printable()` filtra también el **CR** ✓.
 
+### La cuarta vuelta: el test era hermético en su casa y no en la imagen
+
+El test **nacía** con un fallo que sólo se ve en la imagen de CI ✓: **no limpiaba**
+`ANDROID_HOME` ✓ ni `ANDROID_SDK_ROOT` ✓, y la lista de candidatos del instalador los lee **antes**
+que el HOME ✓. En la imagen ✓ —donde `ANDROID_HOME` apunta al SDK completo ✓— el caso del **SHA256**
+nunca llegaba al SHA256 ✓, el test **fallaba** ✓, y `just qa` —que ahora depende de `test-sdk` ✓—
+se ponía **rojo en la imagen** ✓. Los dos lentes lo encontraron ✓ y el refutador lo **corroboró** ✓.
+
+Lo corregido ✓:
+
+| Qué | Cómo |
+|---|---|
+| El test **no hereda** el SDK ambiente ✓ | `unset ANDROID_SDK_ROOT ANDROID_HOME` ✓ al empezar ✓ |
+| El caso del puntero ilegible **no depende del uid** ✓ | Se **salta** si el proceso es root ✓ —root lee un fichero en modo 000 ✓— |
+| El puntero acepta **el separador de Java** ✓ | `=`, `:` **o espacio** ✓, y el escritor usa el mismo patrón ✓ |
+| La paridad con la imagen **no falla en silencio** ✓ | Si el SHA256 no se puede leer ✓, se **avisa** ✓ de que la paridad **no** está comprobada ✓ |
+| Un fallo de instalación **lo dice** ✓ | El mensaje dice que el SDK puede estar **a medias** ✓ y que **repetir** lo arregla ✓ |
+| El `.gitignore` **casa** con el temporal ✓ | El temporal se llama `.local.properties.XXXXXX` ✓ y el patrón ahora es **ese** ✓ |
+
+Y un caso más ✓ en el test ✓: el **`sdkmanager` que instala nada y sale con código 0** ✓ —el modo
+de fallo que empezó todo esto ✓— tiene que hacer **fallar** al instalador ✓.
+
+**El test se ejecuta con un SDK ambiente completo** ✓ —la condición de la imagen ✓— y sigue
+verde ✓ ✓.
+
 ## Log
 
 - **L1 — 2026-12-11, el estado al retomar, y las decisiones de la sesión que dejó esta unidad

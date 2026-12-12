@@ -53,11 +53,16 @@ trap cleanup EXIT
 # checksum in that file cannot be mistaken for this one.
 if [ -f Containerfile.ci ]; then
     ci_sha=$(grep -A3 'commandlinetools-linux' Containerfile.ci | grep -oE '[0-9a-f]{64}' | head -1 || true)
-    if [ -n "$ci_sha" ] && [ "$ci_sha" != "$ZIP_SHA256" ]; then
+    if [ -z "$ci_sha" ]; then
+        say "WARNING: the SHA256 of the command-line tools could not be read from Containerfile.ci —"
+        say "  the parity with the gate is NOT checked on this machine"
+    elif [ "$ci_sha" != "$ZIP_SHA256" ]; then
         echo "✗ the SHA256 of the command-line tools in Containerfile.ci is not the one in this script"
         echo "  — the host and the gate would install different SDKs. They have to agree."
         exit 1
     fi
+else
+    say "WARNING: Containerfile.ci is not here — the parity with the gate is NOT checked on this machine"
 fi
 
 # ── The developer's SDK pointer ─────────────────────────────────────────────
@@ -69,9 +74,10 @@ sdk_dir_of() {
     # `|| true` on purpose: an unreadable file simply means "no pointer found here". The write path
     # is the one that has to know the file cannot be read, and it checks that with awk.
     #
-    # LAST match wins, because that is what a Java properties file does: a file with two `sdk.dir`
-    # keys is read with the second one, and the recipe has to resolve the same SDK the build does.
-    sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null | tail -1 || true
+    # The separator is the one java.util.Properties uses: `=`, `:` or whitespace. LAST match wins,
+    # because that is what a Java properties file does: a file with two `sdk.dir` keys is read with
+    # the second one, and the recipe has to resolve the same SDK the build does.
+    sed -n -E 's/^[[:space:]]*sdk\.dir([[:space:]]*[=:][[:space:]]*|[[:space:]]+)//p' local.properties 2>/dev/null | tail -1 || true
 }
 
 # ── Where the SDK is ────────────────────────────────────────────────────────
@@ -167,7 +173,7 @@ write_local_properties() {
     if [ -f "$target" ]; then
         # awk exits non-zero when it cannot READ the file, and that has to stop the script: the
         # alternative is overwriting the developer's settings with a single key.
-        if ! awk '!/^[[:space:]]*sdk\.dir[[:space:]]*[=:]/' "$target" > "$tmp"; then
+        if ! awk '!/^[[:space:]]*sdk\.dir([[:space:]]*[=:]|[[:space:]])/' "$target" > "$tmp"; then
             rm -f "$tmp"
             tmp=""
             echo "✗ cannot read $target — refusing to overwrite it"
@@ -279,13 +285,21 @@ else
     # would look like a failed license step. Pipefail is off for this one command, so the exit code
     # that counts — sdkmanager's — is the one that is checked.
     set +o pipefail
-    yes | timeout 300 "$SDKMANAGER" --licenses > /dev/null
+    yes | timeout 300 "$SDKMANAGER" --licenses > /dev/null || lic=$?
     set -o pipefail
+    if [ "${lic:-0}" -ne 0 ]; then
+        echo "✗ the licenses could not be accepted — the packages will not be installed"
+        exit 1
+    fi
 
     say "installing: ${PACKAGES[*]}"
     # stdin is /dev/null: the licenses were accepted above, so `sdkmanager` has nothing to ask. If it
     # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
-    timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null
+    if ! timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null; then
+        echo "✗ the packages could not be installed — the SDK may be half-installed"
+        echo "  (re-run 'just sdk': the command-line tools are reused and only what is missing goes)"
+        exit 1
+    fi
 fi
 
 # ── Verify what was installed ───────────────────────────────────────────────

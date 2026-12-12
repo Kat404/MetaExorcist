@@ -8,6 +8,11 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# The installer's candidate list reads ANDROID_SDK_ROOT and ANDROID_HOME BEFORE the home default, so
+# the harness clears them. An ambient SDK would win over the stub: the checksum case would never
+# reach the checksum, and the test would write licences and packages into the developer's real SDK.
+unset ANDROID_SDK_ROOT ANDROID_HOME
+
 fail=0
 ok() { printf '  ✓ %s\n' "$1"; }
 bad() { printf '  ✗ %s\n' "$1"; fail=1; }
@@ -31,7 +36,8 @@ echo "$*" >> "$root/sdkmanager.log"
 case "${1:-}" in
     --licenses) mkdir -p "$root/licenses"; touch "$root/licenses/android-sdk-license" ;;
     --version) echo "22.0" ;;
-    *) for p in platforms/android-36 build-tools/36.0.0 platform-tools; do
+    *) [ -n "${STUB_INSTALLS_NOTHING:-}" ] && exit 0
+       for p in platforms/android-36 build-tools/36.0.0 platform-tools; do
            mkdir -p "$root/$p"
            printf 'Pkg.Revision=1\n' > "$root/$p/source.properties"
        done ;;
@@ -92,17 +98,33 @@ case "$out" in *"sdk.dir was"*) ok "anuncia el puntero que cambia" ;; *) bad "an
 case "$out" in *downloading*) bad "no descarga un segundo SDK" ;; *) ok "no descarga un segundo SDK" ;; esac
 
 # 4. An unreadable local.properties is a failure, and the file is not modified.
-repo=$(new_repo unreadable)
-printf 'foo=bar\nsdk.dir=/old/path\n' > "$repo/local.properties"
-home="$WORK/home-unreadable"; mkdir -p "$home"
-stub_sdk "$home/.local/share/android-sdk" latest
-stub_packages "$home/.local/share/android-sdk"
-before=$(sha256sum "$repo/local.properties" | cut -d' ' -f1)
-chmod 000 "$repo/local.properties"
-out=$(cd "$repo" && HOME="$home" bash tools/install-android-sdk.sh 2>&1); rc=$?
-chmod 644 "$repo/local.properties"
-if [ "$rc" -ne 0 ]; then ok "falla con el puntero ilegible"; else bad "falla con el puntero ilegible"; fi
-is "no modifica el fichero" "$(sha256sum "$repo/local.properties" | cut -d' ' -f1)" "$before"
+#
+# `chmod 000` does not stop root from reading a file, and a container gate often runs as root, so
+# this case is skipped there: the gate must not turn red for the uid it happens to run under.
+if [ "$(id -u)" -eq 0 ]; then
+    echo "  · the unreadable case is skipped: root reads a 000-mode file"
+else
+    repo=$(new_repo unreadable)
+    printf 'foo=bar\nsdk.dir=/old/path\n' > "$repo/local.properties"
+    home="$WORK/home-unreadable"; mkdir -p "$home"
+    stub_sdk "$home/.local/share/android-sdk" latest
+    stub_packages "$home/.local/share/android-sdk"
+    before=$(sha256sum "$repo/local.properties" | cut -d' ' -f1)
+    chmod 000 "$repo/local.properties"
+    out=$(cd "$repo" && HOME="$home" bash tools/install-android-sdk.sh 2>&1); rc=$?
+    chmod 644 "$repo/local.properties"
+    if [ "$rc" -ne 0 ]; then ok "falla con el puntero ilegible"; else bad "falla con el puntero ilegible"; fi
+    is "no modifica el fichero" "$(sha256sum "$repo/local.properties" | cut -d' ' -f1)" "$before"
+fi
+
+# 5. The case that started all of this: sdkmanager installs nothing and still exits zero. The
+#    installer has to notice, because the SDK is not usable and the operator is told so.
+repo=$(new_repo nothing); sdk="$repo/sdk"
+stub_sdk "$sdk" latest
+printf 'sdk.dir=%s\n' "$sdk" > "$repo/local.properties"
+out=$(cd "$repo" && STUB_INSTALLS_NOTHING=1 bash tools/install-android-sdk.sh 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then ok "falla cuando no se instala nada"; else bad "falla cuando no se instala nada"; fi
+case "$out" in *"is missing after the install"*) ok "dice que falta el paquete" ;; *) bad "dice que falta el paquete" ;; esac
 
 # 5. The checksum gate: a zip that is not the pinned one is refused, and nothing is unpacked.
 repo=$(new_repo checksum)

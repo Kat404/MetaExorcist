@@ -73,7 +73,7 @@ doctor:
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
     sdk=""; mgr=""; pointer=""; \
-    pointer=$(sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null | tail -1 || true); \
+    pointer=$(sed -n -E 's/^[[:space:]]*sdk\.dir([[:space:]]*[=:][[:space:]]*|[[:space:]]+)//p' local.properties 2>/dev/null | tail -1 || true); \
     for candidate in \
         "$pointer" \
         "${ANDROID_SDK_ROOT:-}" \
