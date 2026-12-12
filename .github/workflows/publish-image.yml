@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The image's name, in lower case: GHCR does not accept a repository name with capitals, and
       # `github.repository` has them. It goes through the environment because each `run:` is its own
