@@ -256,6 +256,36 @@ La revisión nativa corrió **tres lentes** ✓ (`review-risk` ✓, `review-resi
 **Los diez conos** ✓ —los cinco del verificador ✓ y cinco nuevos ✓— **verdes** ✓, y `just qa` en
 verde ✓.
 
+### La segunda vuelta de la revisión nativa, y lo que corrigió
+
+Los tres lentes volvieron a correr ✓ sobre el candidato corregido ✓, y el estado volvió a pedir
+**una corrección acotada** ✓. Los dos hallazgos **corroborados** ✓ eran de la propia corrección
+anterior ✓, que es exactamente lo que una revisión serves para ✓:
+
+| ID | Qué dice | Por qué la corrección anterior lo había empeorado |
+|---|---|---|
+| `R3-1` | La raíz era **el primer directorio que existe** ✓, no el primero que **tiene** un SDK ✓: un `sdk.dir` vacío ganaba sobre un SDK que sí funcionaba ✓, y el doctor pasaba de «presente» a «ausente» ✓ en una máquina que antes pasaba ✓ | La regla nueva priorizaba la existencia del directorio ✓ sobre el SDK que el build realmente usa ✓ |
+| `R3-2` | El lector del puntero aceptaba **sólo** `sdk.dir=` ✓, pero el escritor borraba **cualquier** variante ✓ —`sdk.dir = <ruta>` ✓, `sdk.dir : <ruta>` ✓—: en esas formas el puntero era **invisible** al lector ✓ y se sustituía **sin avisar** ✓ | El lector y el escritor hablaban de cosas distintas ✓ |
+
+**La regla final**, que satisface las dos rondas ✓:
+
+1. **El puntero se lee como lo lee Gradle** ✓ —un fichero de propiedades Java ✓, con espacios ✓,
+   `:` como separador ✓— y **el lector y el escritor usan el mismo patrón** ✓ ✓.
+2. **La raíz es el primer candidato que TIENE un SDK** ✓ —en cualquier layout ✓—: el SDK que el
+   build va a usar ✓ manda ✓, y no se descarga un segundo ✓.
+3. **Y si no hay ningún SDK en la máquina** ✓, el puntero del desarrollador manda ✓ si su directorio
+   existe ✓: se instala **dentro** ✓ y **no se repunta** ✓.
+4. **Cuando el puntero cambia, se imprime el valor antiguo** ✓ —con los caracteres de control
+   filtrados ✓—: una sustitución que no se ve es una sustitución que no se deshace ✓.
+
+**Y de paso** ✓: la paridad con la imagen se lee **de la línea del zip** ✓ y no del primer SHA256 del
+fichero ✓, el Java se comprueba **antes de descargar** ✓, la escritura respeta un `local.properties`
+que sea un **enlace simbólico** ✓, la ruta se escapa para el formato de propiedades ✓, el SDK
+**apagado** se avisa ✓ antes de perderlo ✓, y una raíz **sin permiso de escritura** lo dice con un
+mensaje ✓ en vez de un error crudo ✓.
+
+**Once conos** ✓ ejecutados y verdes ✓, y `just qa` en verde ✓.
+
 ## Log
 
 - **L1 — 2026-12-11, el estado al retomar, y las decisiones de la sesión que dejó esta unidad

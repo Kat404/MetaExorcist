@@ -74,18 +74,15 @@ doctor:
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
     sdk=""; mgr=""; \
     for candidate in \
-        "$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)" \
+        "$(sed -n -E 's/^[[:space:]]*sdk\.dir[[:space:]]*[=:][[:space:]]*//p' local.properties 2>/dev/null || true)" \
         "${ANDROID_SDK_ROOT:-}" \
         "${ANDROID_HOME:-}" \
         "$HOME/.local/share/android-sdk"; do \
       [ -n "$candidate" ] || continue; \
-      if [ -d "$candidate" ]; then sdk="$candidate"; break; fi; \
-    done; \
-    if [ -n "$sdk" ]; then \
-      for m in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager; do \
-        if [ -x "$m" ]; then mgr="$m"; break; fi; \
+      for m in "$candidate/cmdline-tools/latest/bin/sdkmanager" "$candidate"/cmdline-tools/*/bin/sdkmanager; do \
+        if [ -x "$m" ]; then mgr="$m"; sdk="$candidate"; break 2; fi; \
       done; \
-    fi; \
+    done; \
     if [ -n "$mgr" ]; then \
       ok sdk "cmdline-tools $("$mgr" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
@@ -95,8 +92,6 @@ doctor:
       done; \
       echo "  · if you move the SDK, update sdk.dir in local.properties (it is gitignored)"; \
       echo "  · 'just sdk' installs the same SDK the CI image installs"; \
-    elif [ -n "$sdk" ]; then \
-      missing sdk "the SDK directory ${sdk#"$HOME"/} has no sdkmanager — run 'just sdk' to install it"; \
     else \
       missing sdk "it blocks :app and the V1 verification; run 'just sdk' to install it"; \
     fi; \
