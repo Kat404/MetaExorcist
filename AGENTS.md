@@ -306,12 +306,17 @@ needs— and with `--rerun-tasks`, or a configuration that was already up to dat
 its artifact stays out of the metadata:
 
 ```
-bash tools/gw --write-verification-metadata sha256 --rerun-tasks \
+bash tools/gw --write-verification-metadata sha256 --rerun-tasks --refresh-dependencies \
   :core:compileKotlin :core:compileTestKotlin \
   :data-iso:compileKotlin :data-iso:compileTestKotlin \
   :core:resolveTestRuntimeClasspath :data-iso:resolveTestRuntimeClasspath \
   :app:assembleDebug
 ```
+
+**`--refresh-dependencies` is not optional.** Without it, the metadata misses the `.pom` of every
+POM-packaging artifact that a warm cache already had, and the CI —which runs with a cold cache,
+where Gradle fetches the `.pom` of a BOM— fails on an artifact the metadata does not know. Measured
+2026-12-14: `junit-bom-6.1.3.pom` was the one artifact that broke the gate.
 
 **Dependabot does not do this.** Since the metadata exists, every dependency bump arrives with the
 gate red: measured 2026-12-14, merging jqwik 1.10.2 failed on eight artifacts that the metadata
