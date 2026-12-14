@@ -406,6 +406,18 @@ emita, y `moov-after-mdat` pasó de `moov` en 3149 a otro offset en cuanto cambi
 | `just qa` rojo tras un `pacman -Syu` | Un commit rompió el motor | Una actualización de sistema rompió la suite |
 | `just ci` verde pero el host rojo | El CI no prueba lo mismo | **La imagen de CI y el host tienen FFmpeg distinto** |
 
+### Y lo que pasó con el otro pin, el 2026-12-13
+
+**Medido.** Arch publicó `perl-image-exiftool` **13.68**, y el pin de `Containerfile.ci` (`=13.65`) dejó de
+resolver: `target not found: perl-image-exiftool=13.65`. Un pin que no resuelve **no degrada la imagen, la
+quita**: `publish-image` quedó rojo en `main` y, con ella, todo pull request que tuviera que construir la
+imagen —los de Dependabot incluidos, que la construyen—. El 429 de Maven Central que arrastraba a esos
+mismos pull requests era transitorio: al re-ejecutar los jobs rojos, el 429 desapareció y debajo estaba esto.
+
+El remedio es el mismo que ya rigiera para FFmpeg, y por eso el pin y el host van juntos: **el host sube a
+13.68 también**, o los fixtures que genera dejan de ser los que genera la imagen. Lo que no sirve es dejar el
+pin atrás: un pin caducado no avisa, elimina.
+
 ### CodeRabbit: un segundo par de ojos sobre los PR (2026-12-11)
 
 `.coderabbit.yaml` activa **CodeRabbit** como revisor automático de los pull requests ✓ —adaptado del

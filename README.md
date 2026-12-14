@@ -118,7 +118,7 @@ reason that has nothing to do with the code.
 | Gradle | 9.5.1 (wrapper) | build |
 | Kotlin | 2.4.21 | the engine and the facade |
 | ffmpeg | 9.1 | generate the fixtures and measure playback |
-| exiftool | 13.65 | the metadata oracle |
+| exiftool | 13.68 | the metadata oracle |
 | mat2 | 0.15 | the differential oracle: field by field, against MetaExorcist |
 | just | 1.59 | the recipes |
 | podman | 6.x | the QA image |

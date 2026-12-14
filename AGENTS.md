@@ -376,11 +376,15 @@ Things you only learn by running the image:
   not know `[group]` nor `[doc]` and fails the whole justfile with `Unknown attribute 'group'`. Arch
   brings `just` 1.59, the same version that runs on the maintainer's machine.
 - **The bytes of a fixture are a function of the toolchain that generated them.** That is why the image
-  pins `ffmpeg=2:9.1` and `perl-image-exiftool=13.65` —the same ones as the host— and **verifies those
+  pins `ffmpeg=2:9.1` and `perl-image-exiftool=13.68` —the same ones as the host— and **verifies those
   versions during the build**, so that an image with the same name but a different ffmpeg does not
   pass. The pins go **by family and without the pkgrel**: Arch rebuilds packages without changing the
   upstream version, and a pin with a pkgrel breaks on every rebuild even though the bytes do not
-  change.
+  change. **When upstream moves a version, the pin and the host move with it**: a pin that no longer
+  resolves does not degrade the image, it removes it. Measured 2026-12-13 — Arch published
+  `perl-image-exiftool` 13.68, the image stopped building (`target not found:
+  perl-image-exiftool=13.65`), and `publish-image` went red on `main` together with every PR that had
+  to build it.
 - **The `COPY` instructions use absolute paths.** If the destination depends on the `WORKDIR`, a
   change of order leaves everything in `/` and you get a `./gradlew: No such file or directory` with
   the file right in front of your eyes.
