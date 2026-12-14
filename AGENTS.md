@@ -301,6 +301,23 @@ written in this repository, whichever host served it. A dependency bump therefor
 the metadata (`./gradlew --write-verification-metadata sha256 …`), and a tampered artifact fails
 the build instead of running.
 
+**Regenerate it with the same task set the image's warm resolves** —that is the set the CI
+needs— and with `--rerun-tasks`, or a configuration that was already up to date never resolves and
+its artifact stays out of the metadata:
+
+```
+bash tools/gw --write-verification-metadata sha256 --rerun-tasks \
+  :core:compileKotlin :core:compileTestKotlin \
+  :data-iso:compileKotlin :data-iso:compileTestKotlin \
+  :core:resolveTestRuntimeClasspath :data-iso:resolveTestRuntimeClasspath \
+  :app:assembleDebug
+```
+
+**Dependabot does not do this.** Since the metadata exists, every dependency bump arrives with the
+gate red: measured 2026-12-14, merging jqwik 1.10.2 failed on eight artifacts that the metadata
+did not know. The bump is right and the metadata is stale; regenerating it is the step that closes
+the pull request.
+
 ## The public API is frozen, and the freeze is executed
 
 `Sanitizer`, `ExifTiff` and the `IsoBmff*` types are what `:app` calls, so their signatures are the

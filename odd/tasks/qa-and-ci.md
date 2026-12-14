@@ -590,3 +590,30 @@ esta unidad ✓: la caché horneada son **4.3 GB** ✓ (medido en la imagen `:la
 y empujarla en cada push a `main` cuesta mucho más de lo que ahorra ✓. Sin ella, la imagen pesa
 una fracción ✓ y la puerta resuelve las dependencias **por el espejo** ✓ —que es justo para lo que
 sirve el espejo ✓— en un par de minutos ✓.
+
+### Y la verificación de dependencias se comió un pull request (2026-12-14)
+
+**Medido, y en este orden.** El metadato de verificación (`gradle/verification-metadata.xml`) se generó el
+2026-12-11 con el catálogo de entonces, y por eso knew de jqwik **1.9.3**. El pull request de Dependabot que
+subía jqwik a **1.10.2** se creó y se validó **antes** de que ese fichero existiera: su gate estaba en verde
+*sin verificación*, porque no había nada que verificar.
+
+Al mergearlo, `main` resolvió jqwik 1.10.2 y falló:
+
+```
+> Dependency verification failed for configuration ':core:testCompileClasspath'
+  8 artifacts failed verification:
+    - jqwik-1.10.2.jar (net.jqwik:jqwik:1.10.2) from repository maven
+    ...
+```
+
+Ocho artefactos: cinco componentes (jqwik, jqwik-api, jqwik-engine, jqwik-time, jqwik-web) por su `.jar` y su
+`.module`. El remedio es el que ya estaba documentado — **regenerar el metadato** ✓ — con las **mismas tareas
+que resuelve el warm de la imagen** ✓ (que es el conjunto que la CI necesita ✓) y con `--rerun-tasks` ✓, para
+que todas las configuraciones resuelvan ✓ y no quede fuera ninguna ✓.
+
+**La consecuencia que esto deja escrita**: desde que existe la verificación, **una subida de dependencia tiene
+que regenerar el metadato** ✓, y **Dependabot no lo hace** ✓. Cada pull request de Dependabot que cambie el
+conjunto de artefactos llega con el gate en rojo y necesita un paso manual ✓. Eso no es un defecto del
+metadato: es el precio de fijar los hashes ✓, y por eso tiene que estar escrito en la puerta ✓, no sólo en el
+historial ✓.
