@@ -11,7 +11,7 @@ detekt = "2.0.0-alpha.7"
 kover = "0.9.11"
 # jqwik: pruebas basadas en propiedades sobre los parsers, que reciben entrada hostil.
 # Verificado el 2026-12-11 con el JUnit 5 actual: funciona sin configuración extra.
-jqwik = "1.9.3"
+jqwik = "1.10.2"
 # AGP 8.13.2 on Gradle 9.5.1, and both numbers are forced. AGP 9.4.1 is the latest stable but its own
 # built-in Kotlin still reaches for `com.android.build.gradle.api.BaseVariant`, which AGP 9 deleted, so
 # it cannot be configured at all on Gradle 9.8.1 or on 9.5. 9.5 is the last Gradle AGP 8 accepts.
