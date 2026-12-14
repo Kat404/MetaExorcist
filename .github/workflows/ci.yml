@@ -41,7 +41,7 @@ jobs:
       # v5 is the first major with Node 24. v4 points to Node 20, which GitHub has deprecated: the run
       # warns about it on every execution, and a warning that shows up in every run is noise that
       # teaches to ignore warnings.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The runner's Gradle cache. The key carries the wrapper and the version catalog: if either of
       # the two changes, the dependencies do too.
