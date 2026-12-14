@@ -452,7 +452,8 @@ qa-acceptance: qa-files
 # the quirk that `AGENTS.md` documents, and exiftool warns about it. That is the only way the notice
 # can appear, and the sanitizer removes the whole `meta` box, so the clean file does not carry it. It
 # is in EXPECTED because that is exactly what happens: the sanitizer removes it. Exiftool 13.65
-# started emitting this notice and 13.55 did not, which is why the field was not on the list.
+# (and every version since) started emitting this notice and 13.55 did not, which is why the field
+# was not on the list.
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
