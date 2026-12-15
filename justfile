@@ -578,10 +578,12 @@ qa-fast: test qa-playback
     @echo ""
     @echo "✓ suite green and media intact — ready to commit"
 
-# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
+# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build.
+# `build` runs BEFORE `qa-manifest`: the permissions gate checks the merged manifest the Android
+# plugin produces, not only the source manifest, so the APK surface has to exist when it runs.
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
-qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei qa-manifest build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `build` + `qa-manifest`.')]
+qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei build qa-manifest
     @echo ""
     @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 
