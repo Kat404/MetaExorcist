@@ -41,6 +41,26 @@ internal object SampleRanges {
         }
     }
 
+    /** Refuses a telemetry range that overlaps bytes a retained track still uses. */
+    fun validateNoRetainedOverlap(
+        telemetry: List<SampleRange>,
+        retained: List<SampleRange>,
+    ) {
+        val retainedSorted = retained.sortedBy { it.start }
+        for (range in telemetry) {
+            val overlap =
+                retainedSorted.firstOrNull {
+                    it.start < range.endExclusive && range.start < it.endExclusive
+                }
+            if (overlap != null) {
+                throw IsoBmffParseException(
+                    "Telemetry sample range ${range.start}..${range.endExclusive} overlaps retained " +
+                        "track range ${overlap.start}..${overlap.endExclusive}",
+                )
+            }
+        }
+    }
+
     /**
      * Copies exactly [byteCount] bytes from [source] to [sink], or until the source ends when
      * [byteCount] is [UNBOUNDED]. Bytes in [zeroRanges] are replaced with zeros on the fly.

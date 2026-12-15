@@ -6,6 +6,8 @@ import okio.buffer
 import okio.sink
 import okio.source
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * Rewrites a whole MP4 so that every byte outside its `moov` lands on exactly the offset it started
@@ -27,8 +29,9 @@ import java.io.File
  *
  * The seekable route reads every `moov` before touching the media. The streaming route can meet
  * `mdat` before `moov`; in that case it spools the stretch until the `moov` arrives in a private
- * temporary file (deleted in `finally`), so both routes produce the same bytes and the heap bound
- * is unchanged.
+ * temporary file (owner-only permissions, deleted in `finally` and registered with
+ * `deleteOnExit`), so both routes produce the same bytes and the heap bound is unchanged. An
+ * abrupt process death can still leave the temp file to the OS temp-directory cleanup.
  *
  * ## What it does not do
  *
@@ -222,7 +225,7 @@ private class StreamingFilePass(
         boxStart: Long,
         totalBytes: Long,
     ) {
-        val file = File.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX)
+        val file = createSpoolFile()
         val active = Spool(file, file.sink().buffer(), boxStart)
         spool = active
         copyToSpool(active, header, boxStart, totalBytes)
@@ -259,14 +262,14 @@ private class StreamingFilePass(
         active.file.source().buffer().use { spooled ->
             SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
         }
-        active.file.delete()
+        deleteSpoolFile(active.file)
         spool = null
     }
 
     private fun closeSpool() {
         val active = spool ?: return
         runCatching { active.sink.close() }
-        active.file.delete()
+        deleteSpoolFile(active.file)
         spool = null
     }
 }
@@ -276,6 +279,19 @@ private class Spool(
     val sink: BufferedSink,
     val startOffset: Long,
 )
+
+private fun createSpoolFile(): File {
+    val file = File.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX)
+    runCatching {
+        Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------"))
+    }
+    file.deleteOnExit()
+    return file
+}
+
+private fun deleteSpoolFile(file: File) {
+    if (!file.delete() && file.exists()) file.deleteOnExit()
+}
 
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
 private fun sanitizedMoov(moov: IsoBmffBox): SanitizedMoov {

@@ -176,7 +176,13 @@ object IsoBmffMoovSanitizer {
         // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
         // reader would give them.
         val telemetryRanges = mutableListOf<SampleRange>()
-        val rebuilt = rebuild(moov, payloadOf(sanitizeChildren(moov.payload, depth = 2, telemetryRanges)))
+        val retainedTracks = mutableListOf<IsoBmffBox>()
+        val rebuilt =
+            rebuild(
+                moov,
+                payloadOf(sanitizeChildren(moov.payload, depth = 2, telemetryRanges, retainedTracks)),
+            )
+        refuseRetainedOverlap(telemetryRanges, retainedTracks)
         return SanitizedMoov(rebuilt, telemetryRanges)
     }
 
@@ -196,6 +202,7 @@ object IsoBmffMoovSanitizer {
         payload: ByteArray,
         depth: Int,
         telemetryRanges: MutableList<SampleRange>,
+        retainedTracks: MutableList<IsoBmffBox>,
     ): List<IsoBmffBox> {
         // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
         // container that sits exactly at the limit with no children is a file the reader accepts too.
@@ -214,20 +221,38 @@ object IsoBmffMoovSanitizer {
                         "sibling after it; a structure that ambiguous cannot be rewritten safely",
                 )
             }
+            val isTelemetry = child.type == TYPE_TRAK && IsoBmffTelemetry.isTelemetryTrack(child)
+            if (child.type == TYPE_TRAK && !isTelemetry) retainedTracks.add(child)
             when {
                 child.type in REMOVED_TYPES -> Unit
-                child.type == TYPE_TRAK && IsoBmffTelemetry.isTelemetryTrack(child) -> {
+                isTelemetry -> {
                     telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
                     kept.add(zeroedFree(child))
                 }
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
                 child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
-                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload, depth + 1, telemetryRanges))))
+                    kept.add(
+                        rebuild(
+                            child,
+                            payloadOf(
+                                sanitizeChildren(child.payload, depth + 1, telemetryRanges, retainedTracks),
+                            ),
+                        ),
+                    )
                 else -> kept.add(child)
             }
         }
         return kept
+    }
+
+    private fun refuseRetainedOverlap(
+        telemetryRanges: List<SampleRange>,
+        retainedTracks: List<IsoBmffBox>,
+    ) {
+        if (telemetryRanges.isEmpty()) return
+        val retainedRanges = retainedTracks.flatMap(IsoBmffTelemetry::sampleRanges)
+        SampleRanges.validateNoRetainedOverlap(SampleRanges.merge(telemetryRanges), retainedRanges)
     }
 
     /**

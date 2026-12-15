@@ -39,13 +39,7 @@ internal object IsoBmffTelemetry {
     private const val STSD_ENTRIES_OFFSET = 8
     private const val SIZE_FIELD_LENGTH = 4
     private const val ENTRY_TYPE_OFFSET = SIZE_FIELD_LENGTH
-    private const val BYTE_MASK = 0xFF
-    private const val SHIFT_24 = 24
-    private const val SHIFT_16 = 16
-    private const val SHIFT_8 = 8
-    private const val THIRD_BYTE_OFFSET = 3
-    private const val SECOND_BYTE_OFFSET = 2
-    private const val FIRST_BYTE_OFFSET = 1
+    private const val UINT32_BYTES = 4
 
     private val TELEMETRY_HANDLER_TYPES = setOf("meta", "subt")
     private val TELEMETRY_SAMPLE_ENTRY_TYPES = setOf("gpmd", "djmd", "mett")
@@ -58,9 +52,16 @@ internal object IsoBmffTelemetry {
             childOf(trak, TYPE_MDIA)?.let(::isTelemetryMedia) ?: false
         }
 
-    /** The byte ranges of every sample in [trak], in sample order; empty when it has no samples. */
+    /**
+     * The byte ranges of every sample in [trak]; empty only when the track explicitly declares zero
+     * samples. A telemetry track without its sample-location table is refused instead of assumed
+     * empty, so no sample bytes can survive a reported clean.
+     */
     fun sampleRanges(trak: IsoBmffBox): List<SampleRange> =
-        stblOf(trak)?.let(IsoBmffSampleTables::ranges).orEmpty()
+        stblOf(trak)?.let(IsoBmffSampleTables::ranges)
+            ?: throw IsoBmffParseException(
+                "Telemetry track has no 'mdia/minf/stbl' box, so its samples cannot be located",
+            )
 
     private fun isTelemetryMedia(mdia: IsoBmffBox): Boolean {
         val children = childrenOf(mdia)
@@ -117,9 +118,5 @@ internal object IsoBmffTelemetry {
     private fun u32(
         payload: ByteArray,
         offset: Int,
-    ): Long =
-        ((payload[offset].toLong() and BYTE_MASK.toLong()) shl SHIFT_24) or
-            ((payload[offset + FIRST_BYTE_OFFSET].toLong() and BYTE_MASK.toLong()) shl SHIFT_16) or
-            ((payload[offset + SECOND_BYTE_OFFSET].toLong() and BYTE_MASK.toLong()) shl SHIFT_8) or
-            (payload[offset + THIRD_BYTE_OFFSET].toLong() and BYTE_MASK.toLong())
+    ): Long = payload.copyOfRange(offset, offset + UINT32_BYTES).toBigEndianLong()
 }

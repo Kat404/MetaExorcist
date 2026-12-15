@@ -602,6 +602,59 @@ class IsoBmffTelemetryTest {
         assertTrue(byStream.message!!.contains("more than one"), byStream.message)
     }
 
+    @Test
+    fun `two moov boxes without telemetry still sanitize both and give the same bytes`() {
+        val moovA = box("moov", concat(box("mvhd", ByteArray(20)), box("udta", ByteArray(16) { 0x41 })))
+        val moovB = box("moov", concat(box("mvhd", ByteArray(20)), box("udta", ByteArray(16) { 0x42 })))
+        val input = concat(ftyp(), box("mdat", ByteArray(16) { 0x55 }), moovA, moovB)
+
+        val streamed = sanitizeStreaming(input)
+        val seekable = sanitizeSeekable(input)
+
+        assertArrayEquals(seekable, streamed)
+        assertEquals(input.size, streamed.size)
+        assertFalse(containsBytes(streamed, "udta".toByteArray()))
+    }
+
+    @Test
+    fun `a telemetry track with no stbl is refused instead of declared clean`() {
+        val telemetry =
+            box(
+                "trak",
+                concat(
+                    box("tkhd", ByteArray(20)),
+                    box("mdia", concat(hdlr("meta"), box("minf", box("nmhd", ByteArray(4))))),
+                ),
+            )
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), telemetry))
+        val input = concat(ftyp(), box("mdat", ByteArray(16)), moovBytes)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+
+        assertEquals(byStream.message, bySeekable.message)
+        assertTrue(byStream.message!!.contains("stbl"), byStream.message)
+    }
+
+    @Test
+    fun `a telemetry range overlapping a retained track is refused by both routes`() {
+        val video = ByteArray(16) { 0x44 }
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val videoTrak =
+            trak("vide", stbl("avc1", listOf(16), stsc(listOf(Triple(1, 1, 1))), stco(listOf(payloadStart))))
+        val telemetryTrak =
+            trak("meta", stbl("gpmd", listOf(8), stsc(listOf(Triple(1, 1, 1))), stco(listOf(payloadStart))))
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), videoTrak, telemetryTrak))
+        val input = concat(ftypBytes, box("mdat", video), moovBytes)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+
+        assertEquals(byStream.message, bySeekable.message)
+        assertTrue(byStream.message!!.contains("overlaps"), byStream.message)
+    }
+
     private fun indexOf(
         haystack: ByteArray,
         needle: ByteArray,
