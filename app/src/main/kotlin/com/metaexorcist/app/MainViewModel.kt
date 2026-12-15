@@ -53,12 +53,15 @@ class MainViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
-    private val cacheDir = application.cacheDir
+    private val stagingDir = application.noBackupFilesDir
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
     private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
     private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
+
+    @Volatile
+    private var recoveryNotice: String? = recovery.initialNotice()
 
     private var flow: BatchFlow? = null
     private var batchMode: SaveMode = SaveMode.COPY
@@ -76,7 +79,8 @@ class MainViewModel(
     var onState: ((MainState) -> Unit)? = null
 
     init {
-        recovery.initialNotice()?.let { state = MainState.Done(it) }
+        Staging.cleanOrphans(stagingDir)
+        recoveryNotice?.let { state = MainState.Done(it) }
     }
 
     /**
@@ -177,13 +181,15 @@ class MainViewModel(
         cancelled = false
         val step = batchFlow.picked(ids)
         awaitingFolder = saved.getBoolean(KEY_AWAITING_FOLDER, false)
+        val notice = recoveryNotice
         state =
             when {
-                awaitingFolder -> MainState.Idle
-                step is BatchStep.AskConfirmation -> MainState.Confirming(step.message)
+                awaitingFolder -> if (notice != null) MainState.Done(notice) else MainState.Idle
+                step is BatchStep.AskConfirmation ->
+                    MainState.Confirming(if (notice != null) "$notice\n\n${step.message}" else step.message)
                 else -> {
                     if (step is BatchStep.Idle) pendingUris = emptyMap()
-                    MainState.Idle
+                    if (notice != null) MainState.Done(notice) else MainState.Idle
                 }
             }
     }
@@ -210,6 +216,7 @@ class MainViewModel(
     /** Replaces only the chosen documents in place; no folder is queried or swept (S10). */
     private fun replaceLoop(inputUris: List<Uri>) {
         recovery.beginWork()
+        recoveryNotice = null
         val items = mutableListOf<BatchItem>()
         for (inputUri in inputUris) {
             if (cancelled) break
@@ -225,7 +232,7 @@ class MainViewModel(
             }
             val result =
                 replacer.run(
-                    newTempFile = { File.createTempFile("metaexorcist-", ".tmp", cacheDir) },
+                    newTempFile = { Staging.newFile(stagingDir) },
                     openInput = {
                         resolver.openInputStream(inputUri)?.source()
                             ?: throw SanitizationException.ReadFailed(
@@ -251,6 +258,7 @@ class MainViewModel(
         inputUris: List<Uri>,
     ) {
         recovery.beginWork()
+        recoveryNotice = null
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
         val existing = existingNames(treeUri, rootId)
@@ -313,15 +321,15 @@ class MainViewModel(
         val actualName = displayName(outputUri).takeIf { it.isNotBlank() } ?: requestedName
         val recoveryId = outputUri.toString()
         val recorded = recovery.markPending(recoveryId, actualName)
-        recovery.clear(creationId)
         if (!recorded) {
-            runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }
-            return OutputOutcome(actualName, recordFailure())
+            existing += actualName
+            return finishFailure(outputUri, actualName, recoveryId, existing, recordFailure(), creationId)
         }
+        recovery.clear(creationId)
         existing += actualName
         val temporary =
             try {
-                File.createTempFile("metaexorcist-", ".tmp", cacheDir)
+                Staging.newFile(stagingDir)
             } catch (failure: Throwable) {
                 val translated = asDomain(failure)
                 return finishFailure(
@@ -369,10 +377,12 @@ class MainViewModel(
         recoveryId: String,
         existing: MutableSet<String>,
         failure: CleanResult.Failed,
+        provisionalId: String? = null,
     ): OutputOutcome {
         val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
         if (deleted) {
             recovery.clear(recoveryId)
+            provisionalId?.let { recovery.clear(it) }
             existing -= actualName
             return OutputOutcome(actualName, failure)
         }
@@ -391,8 +401,8 @@ class MainViewModel(
     ): Boolean =
         try {
             val sink = resolver.openOutputStream(outputUri)?.sink() ?: return false
-            temporary.source().use { source ->
-                sink.buffer().use { output -> output.writeAll(source) }
+            sink.buffer().use { output ->
+                temporary.source().use { source -> output.writeAll(source) }
             }
             true
         } catch (_: Throwable) {

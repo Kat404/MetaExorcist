@@ -74,6 +74,19 @@ class RecoveryTest {
     }
 
     @Test
+    fun `beginWork clears only the identities the notice actually reported`() {
+        val records = MemoryRecords()
+        val tracker = RecoveryTracker(records)
+        tracker.markPending("id-old", "viejo.jpg")
+        requireNotNull(tracker.initialNotice())
+        tracker.markPending("id-new", "nuevo.jpg")
+
+        tracker.beginWork()
+
+        assertEquals(mapOf("id-new" to "nuevo.jpg"), records.entries)
+    }
+
+    @Test
     fun `a failed durable write is reported so cleaning does not proceed without a record`() {
         val tracker = RecoveryTracker(MemoryRecords(failWrites = true))
 

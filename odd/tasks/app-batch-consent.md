@@ -179,6 +179,29 @@ en frío (fuera de alcance).
   `MainViewModel` en su lugar); `just qa` completo en verde; `just qa-manifest` ✓ sobre fuente y
   manifest fusionado.
 
+### Avisos menores de CodeRabbit (2026-12-15, rama `fix/coderabbit-minors`)
+
+- **Staging**: los temporales de limpieza viven en `noBackupFilesDir` (`Staging.newFile`), no en
+  `cacheDir` (que Android puede evacuar), y `Staging.cleanOrphans` borra al arrancar sólo los
+  `metaexorcist-*.tmp` de más de 24 h (nunca los activos ni otros ficheros; `StagingTest`).
+- **Cierre de streams**: el sink del proveedor se abre dentro de su `use` antes de abrir la fuente
+  temporal, en `MainViewModel.copyToDocument` y en `ReplaceFile`, para que ambos se cierren aunque
+  la apertura de la fuente falle.
+- **Recuperación selectiva**: `RecoveryTracker.beginWork()` borra únicamente las identidades que
+  `initialNotice()` reportó, preservando registros añadidos después (`RecoveryTest`).
+- **Fallo al registrar el documento real**: si `markPending(actual)` no se confirma, se reserva el
+  nombre real y se usa `finishFailure` (borra la salida o informa del resto con su nombre); la
+  marca provisional no se borra hasta resolver la limpieza.
+- **Aviso conservado al restaurar**: `restoreState` ya no sustituye el aviso de recuperación por
+  `Idle`/modal; lo muestra en `Done` o como prefijo de la confirmación, y `beginWork` sólo lo
+  consume tras mostrarse.
+- **Limitación conocida (trivial)**: `OpenDocumentTree` no permite elegir la raíz de Descargas en
+  Android 11+ con `targetSdk 36`; el usuario elige una carpeta/subcarpeta o mueve la copia.
+- **Aviso obsoleto**: `recoveryNotice` se limpia al comenzar trabajo nuevo (`beginWork`), así que
+  una rotación posterior no vuelve a mostrar el aviso de una limpieza ya reconocida.
+- **Medido**: 75 pruebas de app en verde (incluye `StagingTest` 3, `RecoveryTest` 5 y
+  `ReplaceFileTest` 8 con el cierre de sink), `just qa` completo en verde, `qa-manifest` ✓ debug+release.
+
 ## Log
 
 - **L1** — 2026-12-14, el owner eligió por `question` **A3 + A5 completas: tanda y carpeta SAF**;
