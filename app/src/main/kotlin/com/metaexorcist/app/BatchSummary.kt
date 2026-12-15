@@ -1,9 +1,10 @@
 package com.metaexorcist.app
 
-/** One file of a batch and what happened to it. */
+/** One file of a batch and what happened to it, with the output document it produced when known. */
 data class BatchItem(
     val name: String,
     val result: CleanResult,
+    val outputName: String? = null,
 )
 
 /**
@@ -24,8 +25,11 @@ object BatchSummary {
                 "Se han limpiado $cleaned de ${files(items.size)}."
             }
         val failures =
-            items.mapNotNull { item ->
-                (item.result as? CleanResult.Failed)?.let { "${item.name}: ${it.message}" }
+            items.mapIndexedNotNull { index, item ->
+                (item.result as? CleanResult.Failed)?.let {
+                    val output = item.outputName?.takeIf { name -> name != item.name }?.let { name -> " -> $name" } ?: ""
+                    "${index + 1}. ${item.name}$output: ${it.message}"
+                }
             }
         return if (failures.isEmpty()) header else "$header\n" + failures.joinToString("\n")
     }

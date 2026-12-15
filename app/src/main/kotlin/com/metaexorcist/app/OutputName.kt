@@ -43,14 +43,14 @@ object OutputName {
         val stem = numbered?.groupValues?.get(1) ?: base
         var next =
             if (numbered == null) {
-                2
+                BigInteger.valueOf(2)
             } else {
-                (numbered.groupValues[2].toIntOrNull() ?: 1) + 2
+                (numbered.groupValues[2].toBigIntegerOrNull() ?: BigInteger.ONE) + BigInteger.valueOf(2)
             }
         while (true) {
             val candidate = "$stem$MARK-$next$extension"
             if (candidate !in existing) return candidate
-            next++
+            next += BigInteger.ONE
         }
     }
 

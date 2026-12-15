@@ -74,4 +74,12 @@ class OutputNameTest {
             OutputName.available("foto-cleaned-3.jpg", setOf("foto-cleaned-4.jpg")),
         )
     }
+
+    @Test
+    fun `available increments past int max instead of resetting the sequence`() {
+        assertEquals(
+            "foto-cleaned-2147483649.jpg",
+            OutputName.available("foto-cleaned-2147483647.jpg", setOf("foto-cleaned-2147483648.jpg")),
+        )
+    }
 }

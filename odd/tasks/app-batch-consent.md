@@ -147,6 +147,29 @@ de crearlo (pre-existente de A2a), redacción de la modal para replacement (cuan
 desbordamiento de numeración patológica ya registrado en A2a. Sin teléfono/emulador y sin `just ci`
 en frío (fuera de alcance).
 
+### Correcciones de CodeRabbit al PR #81 (2026-12-15)
+
+- **Informe desplazable**: el resumen vive en un `ScrollView` con peso 1; los controles (botón y
+  ajustes) quedan fuera y siguen alcanzables con cientos de fallos.
+- **Propiedad de la tanda entre recreaciones**: `MainViewModel` (`AndroidViewModel`) posee el
+  `BatchFlow`, los Uri pendientes, el worker único y los resultados. Rotar con la modal, el selector
+  de carpeta o el lote abiertos conserva la tanda y re-muestra la modal; no se crea un segundo worker
+  que pudiera duplicar documentos con una instantánea vieja de nombres. `onCleared` marca
+  `cancelled` y para el worker (no crea más documentos tras salir); atrás queda bloqueado mientras
+  se limpia porque S8 prohíbe cancelar a mitad. Muertes de proceso/rotación de diálogo quedan para
+  #21.
+- **Nombres de display duplicados**: `BatchItem` lleva también `outputName`; `BatchSummary` numera
+  cada línea de fallo y muestra `entrada -> salida` cuando difieren, distinguiendo dos entradas con
+  el mismo nombre.
+- **Salida fallida**: si la limpieza de copia falla tras `CreateDocument`, se intenta
+  `DocumentsContract.deleteDocument`; si se borra se libera el nombre para la siguiente, y si no se
+  puede borrar el mensaje nombra el archivo que queda.
+- **Overflow**: `OutputName.available` también usa `BigInteger`; `VerifyProbesTest` actualizado al
+  comportamiento nuevo.
+- **Medido**: `:app:testDebugUnitTest` 46 pruebas (incluye `CleanViewModel` eliminado y
+  `MainViewModel` en su lugar); `just qa` completo en verde; `just qa-manifest` ✓ sobre fuente y
+  manifest fusionado.
+
 ## Log
 
 - **L1** — 2026-12-14, el owner eligió por `question` **A3 + A5 completas: tanda y carpeta SAF**;
