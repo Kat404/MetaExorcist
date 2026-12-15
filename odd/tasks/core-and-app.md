@@ -154,7 +154,7 @@ tools/**
 | `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ✅ **Hecho 2026-10-16** — `JpegSegments`, 3 tests |
 | `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ✅ **Hecho 2026-10-16** — `ExifTiff`, ambos órdenes de bytes, 4 tests |
 | `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ✅ **Hecho 2026-12-09** — `JpegSanitizer`, y `just qa-image` pasa de medidor a **puerta** |
-| `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ⬜ |
+| `T1` | Excise de `trak` de telemetría (`gpmd`, `djmd`, `mett`, `subt`) | — | inline | ✅ **Hecho 2026-12-15** — `trak`→`free` a ceros y muestras de `mdat` a ceros; 8 pruebas + fixture → [`telem-excise.md`](./telem-excise.md) |
 
 **Orden obligatorio:** N1 → N2 → N3 → V1 → A1 → A2 → A3 → A5 → A4 → A6. Cada uno desbloquea el siguiente;
 V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
@@ -402,3 +402,10 @@ a la pregunta que `valueOf` no respondía bien.
   replacement solo sobre los Uri elegidos (sin carpeta ni barrido, S10), modal siempre obligatoria en
   replacement (S9), sobrescritura del contenido vía Uri escribible (S11) y fichero no escribible se
   salta y se informa con su motivo (A6).
+
+- **L11** — 2026-12-15, el owner eligió por `question` **TELEM — excise de pista de telemetría**,
+  pidiendo verificar documentación con Context7 y web, usar CodeGraph como buscador principal y
+  aguardar la revisión de CodeRabbit en el PR. La unidad vive en
+  [`telem-excise.md`](./telem-excise.md): detección de pistas `gpmd`/`djmd`/`mett`/`subt` por
+  handler/sample entry, `trak` → `free` a ceros del mismo tamaño, muestras de `mdat` a ceros por
+  tablas `stbl` y paridad de las dos rutas (spool temporal en streaming si `mdat` precede a `moov`).

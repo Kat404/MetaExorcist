@@ -2,6 +2,12 @@ package com.metaexorcist.data.iso
 
 import okio.Buffer
 
+/** Result of sanitizing one `moov`: the rewritten box and the telemetry sample ranges it pointed at. */
+internal data class SanitizedMoov(
+    val moov: IsoBmffBox,
+    val telemetryRanges: List<SampleRange>,
+)
+
 /**
  * Strips the metadata out of a `moov` box and zeroes the timestamps that say when and where a video
  * was recorded.
@@ -68,6 +74,12 @@ import okio.Buffer
 object IsoBmffMoovSanitizer {
     /** The one box this object accepts. */
     private const val TYPE_MOOV = "moov"
+
+    /** The track container checked against TELEM before it is recursed into. */
+    private const val TYPE_TRAK = "trak"
+
+    /** The box that replaces an excised telemetry track without moving any later byte. */
+    private const val TYPE_FREE = "free"
 
     /** `size == 1` defers the real length to the 64-bit `largesize` field. Mirrors `IsoBmffHeader`. */
     private const val LARGESIZE_MARKER = 1L
@@ -151,11 +163,20 @@ object IsoBmffMoovSanitizer {
      * @throws IsoBmffParseException if a child declares `size == 0`, if a header box declares a
      *   version above 1, or if a header box payload is too short for the layout its version implies.
      */
-    fun sanitize(moov: IsoBmffBox): IsoBmffBox {
+    fun sanitize(moov: IsoBmffBox): IsoBmffBox = sanitizeWithTelemetry(moov).moov
+
+    /**
+     * The same pass as [sanitize], plus TELEM: every telemetry `trak` is replaced by a zeroed
+     * `free` box of the same total size, and the sample ranges that track named are returned so the
+     * file sanitizer can zero those bytes in `mdat`.
+     */
+    internal fun sanitizeWithTelemetry(moov: IsoBmffBox): SanitizedMoov {
         require(moov.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be sanitized, got '${moov.type}'" }
         // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
         // reader would give them.
-        return rebuild(moov, payloadOf(sanitizeChildren(moov.payload, depth = 2)))
+        val telemetryRanges = mutableListOf<SampleRange>()
+        val rebuilt = rebuild(moov, payloadOf(sanitizeChildren(moov.payload, depth = 2, telemetryRanges)))
+        return SanitizedMoov(rebuilt, telemetryRanges)
     }
 
     /**
@@ -170,7 +191,11 @@ object IsoBmffMoovSanitizer {
      * escaped was a `StackOverflowError` — an `Error`, not an exception — which the facade caught as
      * `Throwable` and reported as a *read* failure.
      */
-    private fun sanitizeChildren(payload: ByteArray, depth: Int): List<IsoBmffBox> {
+    private fun sanitizeChildren(
+        payload: ByteArray,
+        depth: Int,
+        telemetryRanges: MutableList<SampleRange>,
+    ): List<IsoBmffBox> {
         // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
         // container that sits exactly at the limit with no children is a file the reader accepts too.
         if (payload.isEmpty()) return emptyList()
@@ -190,15 +215,28 @@ object IsoBmffMoovSanitizer {
             }
             when {
                 child.type in REMOVED_TYPES -> Unit
+                child.type == TYPE_TRAK && IsoBmffTelemetry.isTelemetryTrack(child) -> {
+                    telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
+                    kept.add(zeroedFree(child))
+                }
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
                 child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
-                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload, depth + 1))))
+                    kept.add(rebuild(child, payloadOf(sanitizeChildren(child.payload, depth + 1, telemetryRanges))))
                 else -> kept.add(child)
             }
         }
         return kept
     }
+
+    /**
+     * A `free` box with the exact total size of [original] and a zeroed payload.
+     *
+     * Replacing a telemetry `trak` in place keeps `moov`'s length and every later byte where it was;
+     * zeroing the payload wipes the track name, handler and sample tables that used to live there.
+     */
+    private fun zeroedFree(original: IsoBmffBox): IsoBmffBox =
+        rebuild(original.copy(type = TYPE_FREE, extendedType = null), ByteArray(original.payload.size))
 
     /**
      * How wide both timestamps are in a header box whose payload declares [version]-byte fields.

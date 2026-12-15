@@ -1,0 +1,292 @@
+package com.metaexorcist.data.iso
+
+import okio.Buffer
+
+/** Sample sizes of one telemetry track, either constant or listed one per sample. */
+private sealed interface SampleSizes {
+    val count: Int
+
+    fun sizeAt(index: Int): Long
+}
+
+private class ConstantSampleSizes(
+    override val count: Int,
+    private val constant: Long,
+) : SampleSizes {
+    override fun sizeAt(index: Int): Long = constant
+}
+
+private class ListedSampleSizes(
+    private val values: List<Long>,
+) : SampleSizes {
+    override val count: Int get() = values.size
+
+    override fun sizeAt(index: Int): Long = values[index]
+}
+
+/**
+ * Turns a telemetry track's sample tables (`stsz`/`stz2`, `stsc`, `stco`/`co64`) into absolute byte
+ * ranges in the original file.
+ *
+ * Every malformed or inconsistent table is refused with [IsoBmffParseException]: a telemetry track
+ * whose samples cannot be located must not be reported as cleaned.
+ */
+internal object IsoBmffSampleTables {
+    private const val TYPE_STSZ = "stsz"
+    private const val TYPE_STZ2 = "stz2"
+    private const val TYPE_STSC = "stsc"
+    private const val TYPE_STCO = "stco"
+    private const val TYPE_CO64 = "co64"
+
+    private const val STSZ_PAYLOAD_MIN = 12
+    private const val STSZ_TABLE_OFFSET = 12
+    private const val STZ2_PAYLOAD_MIN = 12
+    private const val STZ2_FIELD_SIZE_OFFSET = 7
+    private const val STZ2_ENTRIES_OFFSET = 12
+    private const val OFFSETS_PAYLOAD_MIN = 8
+    private const val OFFSETS_START = 8
+    private const val STSC_PAYLOAD_MIN = 8
+    private const val STSC_ENTRIES_OFFSET = 8
+    private const val STSC_ENTRY_BYTES = 12
+    private const val COUNT_OFFSET = 4
+    private const val UINT32_BYTES = 4
+    private const val UINT64_BYTES = 8
+    private const val BYTE_MASK = 0xFF
+    private const val NIBBLE_MASK = 0x0F
+    private const val SHIFT_8 = 8
+    private const val SHIFT_16 = 16
+    private const val SHIFT_24 = 24
+    private const val THIRD_BYTE_OFFSET = 3
+    private const val SECOND_BYTE_OFFSET = 2
+    private const val FIRST_BYTE_OFFSET = 1
+    private const val NIBBLE_SHIFT = 4
+    private const val PAIRS_PER_BYTE = 2
+    private const val FIELD_4 = 4
+    private const val FIELD_8 = 8
+    private const val FIELD_16 = 16
+    private const val BITS_PER_BYTE = 8L
+    private const val MAX_INT = Int.MAX_VALUE.toLong()
+    private const val MIN_CHUNK = 1
+
+    /** Ranges of every sample of [stbl], in sample order; empty when the track has no samples. */
+    fun ranges(stbl: IsoBmffBox): List<SampleRange> {
+        val tables =
+            IsoBmffBoxSequence
+                .readAll(Buffer().write(stbl.payload), boundedBy = stbl.payload.size.toLong())
+                .associateBy { it.type }
+        val usableSizes = sizes(tables)?.takeIf { it.count > 0 } ?: return emptyList()
+        val chunkOffsets =
+            tables[TYPE_STCO]?.let { chunkOffsets(it, TYPE_STCO) }
+                ?: tables[TYPE_CO64]?.let { chunkOffsets(it, TYPE_CO64) }
+                ?: throw IsoBmffParseException(
+                    "Telemetry track has ${usableSizes.count} sample(s) but no '$TYPE_STCO' or '$TYPE_CO64' box",
+                )
+        val stsc =
+            tables[TYPE_STSC]
+                ?: throw IsoBmffParseException(
+                    "Telemetry track has ${usableSizes.count} sample(s) but no '$TYPE_STSC' box",
+                )
+        return walk(usableSizes, chunkOffsets, samplesPerChunk(stsc, chunkOffsets.size))
+    }
+
+    private fun sizes(tables: Map<String, IsoBmffBox>): SampleSizes? =
+        tables[TYPE_STSZ]?.let(::sampleSizes)
+            ?: tables[TYPE_STZ2]?.let(::compactSampleSizes)
+
+    private fun sampleSizes(box: IsoBmffBox): SampleSizes {
+        val reader = TableReader(box.payload)
+        reader.require(STSZ_PAYLOAD_MIN.toLong(), TYPE_STSZ)
+        val sampleSize = reader.u32(COUNT_OFFSET)
+        val count = reader.count(8, TYPE_STSZ)
+        if (sampleSize != 0L) return ConstantSampleSizes(count, sampleSize)
+        reader.require(STSZ_TABLE_OFFSET + count.toLong() * UINT32_BYTES, TYPE_STSZ)
+        val values = List(count) { index -> reader.u32(STSZ_TABLE_OFFSET + index * UINT32_BYTES) }
+        return ListedSampleSizes(values)
+    }
+
+    private fun compactSampleSizes(box: IsoBmffBox): SampleSizes {
+        val reader = TableReader(box.payload)
+        reader.require(STZ2_PAYLOAD_MIN.toLong(), TYPE_STZ2)
+        val fieldSize = box.payload[STZ2_FIELD_SIZE_OFFSET].toInt() and BYTE_MASK
+        if (fieldSize != FIELD_4 && fieldSize != FIELD_8 && fieldSize != FIELD_16) {
+            reader.fail("Box '$TYPE_STZ2' declares unsupported field_size $fieldSize")
+        }
+        val count = reader.count(8, TYPE_STZ2)
+        val entryBytes = (count.toLong() * fieldSize.toLong() + (BITS_PER_BYTE - 1)) / BITS_PER_BYTE
+        reader.require(STZ2_ENTRIES_OFFSET + entryBytes, TYPE_STZ2)
+        val values = List(count) { index -> compactSize(box.payload, index, fieldSize) }
+        return ListedSampleSizes(values)
+    }
+
+    private fun compactSize(
+        payload: ByteArray,
+        index: Int,
+        fieldSize: Int,
+    ): Long =
+        when (fieldSize) {
+            FIELD_16 -> {
+                val at = STZ2_ENTRIES_OFFSET + index * PAIRS_PER_BYTE
+                val high = (payload[at].toInt() and BYTE_MASK) shl SHIFT_8
+                (high or (payload[at + FIRST_BYTE_OFFSET].toInt() and BYTE_MASK)).toLong()
+            }
+            FIELD_8 -> (payload[STZ2_ENTRIES_OFFSET + index].toInt() and BYTE_MASK).toLong()
+            else -> {
+                val byte = payload[STZ2_ENTRIES_OFFSET + index / PAIRS_PER_BYTE].toInt() and BYTE_MASK
+                (if (index % PAIRS_PER_BYTE == 0) byte ushr NIBBLE_SHIFT else byte and NIBBLE_MASK).toLong()
+            }
+        }
+
+    private fun chunkOffsets(
+        box: IsoBmffBox,
+        type: String,
+    ): List<Long> {
+        val reader = TableReader(box.payload)
+        reader.require(OFFSETS_PAYLOAD_MIN.toLong(), type)
+        val count = reader.count(COUNT_OFFSET, type)
+        val width = if (type == TYPE_CO64) UINT64_BYTES else UINT32_BYTES
+        reader.require(OFFSETS_START + count.toLong() * width, type)
+        return List(count) { index ->
+            val at = OFFSETS_START + index * width
+            if (type == TYPE_CO64) {
+                val value = box.payload.copyOfRange(at, at + UINT64_BYTES).toBigEndianLong()
+                if (value < 0) reader.fail("Box '$TYPE_CO64' declares a chunk offset above 2^63-1")
+                value
+            } else {
+                reader.u32(at)
+            }
+        }
+    }
+
+    private fun samplesPerChunk(
+        box: IsoBmffBox,
+        chunkCount: Int,
+    ): IntArray {
+        val reader = TableReader(box.payload)
+        reader.require(STSC_PAYLOAD_MIN.toLong(), TYPE_STSC)
+        val entryCount = reader.count(COUNT_OFFSET, TYPE_STSC)
+        if (entryCount == 0) reader.fail("Box '$TYPE_STSC' has no entries for a track with samples")
+        reader.require(STSC_ENTRIES_OFFSET + entryCount.toLong() * STSC_ENTRY_BYTES, TYPE_STSC)
+        if (chunkCount == 0) reader.fail("Telemetry track has samples but its chunk table is empty")
+        val entries = mutableListOf<Pair<Int, Int>>()
+        var previousFirst = 0
+        for (index in 0 until entryCount) {
+            val at = STSC_ENTRIES_OFFSET + index * STSC_ENTRY_BYTES
+            val firstChunk = reader.count(at, TYPE_STSC)
+            val perChunk = reader.count(at + COUNT_OFFSET, TYPE_STSC)
+            validateStscEntry(reader, index, firstChunk, chunkCount, previousFirst)
+            entries.add(firstChunk to perChunk)
+            previousFirst = firstChunk
+        }
+        return fillChunks(entries, chunkCount, reader)
+    }
+
+    private fun validateStscEntry(
+        reader: TableReader,
+        index: Int,
+        firstChunk: Int,
+        chunkCount: Int,
+        previousFirst: Int,
+    ) {
+        if (firstChunk < MIN_CHUNK || firstChunk > chunkCount) {
+            reader.fail("Box '$TYPE_STSC' entry $index names chunk $firstChunk outside 1..$chunkCount")
+        }
+        if (index == 0 && firstChunk != MIN_CHUNK) {
+            reader.fail("Box '$TYPE_STSC' first entry must start at chunk 1, got $firstChunk")
+        }
+        if (firstChunk <= previousFirst) {
+            reader.fail("Box '$TYPE_STSC' entries are not strictly increasing at entry $index")
+        }
+    }
+
+    private fun fillChunks(
+        entries: List<Pair<Int, Int>>,
+        chunkCount: Int,
+        reader: TableReader,
+    ): IntArray {
+        val perChunk = IntArray(chunkCount) { -1 }
+        entries.forEachIndexed { index, entry ->
+            val start = entry.first
+            val end = if (index + 1 < entries.size) entries[index + 1].first - 1 else chunkCount
+            for (chunk in start..end) perChunk[chunk - 1] = entry.second
+        }
+        if (perChunk.any { it < 0 }) {
+            reader.fail("Box '$TYPE_STSC' does not describe every chunk of the telemetry track")
+        }
+        return perChunk
+    }
+
+    private fun walk(
+        sizes: SampleSizes,
+        chunkOffsets: List<Long>,
+        perChunk: IntArray,
+    ): List<SampleRange> {
+        val ranges = ArrayList<SampleRange>(sizes.count)
+        var sampleIndex = 0
+        for (chunkIndex in chunkOffsets.indices) {
+            var offset = chunkOffsets[chunkIndex]
+            repeat(perChunk[chunkIndex]) {
+                if (sampleIndex >= sizes.count) {
+                    throw IsoBmffParseException(
+                        "Telemetry track sample table maps more samples than its '$TYPE_STSZ'/'$TYPE_STZ2' declares",
+                    )
+                }
+                val size = sizes.sizeAt(sampleIndex)
+                val end = sampleEnd(offset, size, sampleIndex)
+                if (size > 0L) ranges.add(SampleRange(offset, end))
+                offset = end
+                sampleIndex++
+            }
+        }
+        if (sampleIndex != sizes.count) {
+            throw IsoBmffParseException(
+                "Telemetry track sample table covers $sampleIndex of ${sizes.count} samples",
+            )
+        }
+        return ranges
+    }
+
+    private fun sampleEnd(
+        offset: Long,
+        size: Long,
+        sampleIndex: Int,
+    ): Long {
+        if (size > Long.MAX_VALUE - offset) {
+            throw IsoBmffParseException("Telemetry track sample offset overflows 64 bits at sample $sampleIndex")
+        }
+        return offset + size
+    }
+
+    private class TableReader(
+        private val payload: ByteArray,
+    ) {
+        fun require(
+            length: Long,
+            type: String,
+        ) {
+            if (length > payload.size.toLong()) {
+                fail("Box '$type' needs at least $length payload bytes, got ${payload.size}")
+            }
+        }
+
+        fun count(
+            offset: Int,
+            type: String,
+        ): Int {
+            val value = u32(offset)
+            if (value > MAX_INT) fail("Box '$type' declares $value entries, more than a reader can index")
+            return value.toInt()
+        }
+
+        fun u32(offset: Int): Long {
+            if (offset < 0 || offset + UINT32_BYTES > payload.size) {
+                fail("Sample table payload is truncated at byte $offset")
+            }
+            return ((payload[offset].toLong() and BYTE_MASK.toLong()) shl SHIFT_24) or
+                ((payload[offset + FIRST_BYTE_OFFSET].toLong() and BYTE_MASK.toLong()) shl SHIFT_16) or
+                ((payload[offset + SECOND_BYTE_OFFSET].toLong() and BYTE_MASK.toLong()) shl SHIFT_8) or
+                (payload[offset + THIRD_BYTE_OFFSET].toLong() and BYTE_MASK.toLong())
+        }
+
+        fun fail(message: String): Nothing = throw IsoBmffParseException(message)
+    }
+}

@@ -2,13 +2,14 @@
 """Deriva fixtures que FFmpeg no puede expresar, a partir del MP4 que él ya produjo.
 
 Por qué existe: `tools/generate-fixtures.sh` deja que FFmpeg codifique, porque FFmpeg es determinista
-bit a bit y eso es lo que hace útil un fixture como oráculo. Pero hay tres cosas que FFmpeg no sabe
-emitir y que ISO-1.9 necesita para poder probarse:
+bit a bit y eso es lo que hace útil un fixture como oráculo. Pero hay cuatro cosas que FFmpeg no
+sabe emitir y que el motor necesita para poder probarse:
 
   1. un NAL SEI que lleve `pic_timing` Y el GPS en el MISMO NAL, para que quitar uno obliga a
      reescribir el NAL en vez de borrarlo entero;
   2. una caja `stz2`, que FFmpeg nunca escribe y que la corrección B4 pone en el alcance;
-  3. una tabla de muestras partida en varios chunks, el único caso donde `stco` se desplaza.
+  3. una tabla de muestras partida en varios chunks, el único caso donde `stco` se desplaza;
+  4. una pista de telemetría GoPro (`gpmd`) con muestras en `mdat` (TELEM).
 
 Este script hace cirugía de cajas sobre la salida de FFmpeg y se autoverifica. No re-encodifica.
 
@@ -169,6 +170,128 @@ def make_mixed_sei(src: bytes) -> bytes:
     # El NAL está en la muestra 0, la primera de su chunk: `stco` no se mueve, solo `stsz`.
     return rebuild_with_grown_mdat(
         src, nal_at - 4, nal_at + nal_len, unit, 0, sizes[0] + delta, delta
+    )
+
+
+def mkbox(typ: bytes, payload: bytes) -> bytes:
+    return struct.pack(">I", 8 + len(payload)) + typ + payload
+
+
+def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
+    """Un `trak` de telemetría GoPro (`hdlr` meta, `stsd` gpmd) con sus tablas de muestras.
+
+    Las tablas apuntan a `sample_offset` (absoluto al fichero), un chunk contiguo con todas las
+    muestras de telemetría añadidas al final de `mdat`. El resto de la pista (tkhd/mdhd) se escribe
+    con los campos mínimos que un lector ISO BMFF espera encontrar.
+    """
+    identity = struct.pack(
+        ">9i",
+        0x00010000,
+        0,
+        0,
+        0,
+        0x00010000,
+        0,
+        0,
+        0,
+        0x40000000,
+    )
+    tkhd = mkbox(
+        b"tkhd",
+        struct.pack(">I", 0x00000003)
+        + struct.pack(">IIII", 0, 0, 99, 0)
+        + struct.pack(">I", 0)
+        + b"\x00" * 8
+        + struct.pack(">hhhh", 0, 0, 0, 0)
+        + identity
+        + struct.pack(">II", 0, 0),
+    )
+    mdhd = mkbox(
+        b"mdhd",
+        struct.pack(">I", 0)
+        + struct.pack(">IIII", 0, 0, 1000, 1000)
+        + struct.pack(">HH", 0x55C4, 0),
+    )
+    hdlr = mkbox(
+        b"hdlr",
+        struct.pack(">I", 0)
+        + struct.pack(">I", 0)
+        + b"meta"
+        + b"\x00" * 12
+        + b"MetaExorcist telemetry\x00",
+    )
+    nmhd = mkbox(b"nmhd", b"\x00" * 4)
+    url = mkbox(b"url ", struct.pack(">I", 1))
+    dref = mkbox(b"dref", struct.pack(">I", 0) + struct.pack(">I", 1) + url)
+    dinf = mkbox(b"dinf", dref)
+    stsd_entry = mkbox(b"gpmd", b"\x00" * 8)
+    stsd = mkbox(
+        b"stsd",
+        struct.pack(">I", 0) + struct.pack(">I", 1) + stsd_entry,
+    )
+    stts = mkbox(
+        b"stts",
+        struct.pack(">I", 0)
+        + struct.pack(">I", 1)
+        + struct.pack(">II", len(sizes), 500),
+    )
+    stsc = mkbox(
+        b"stsc",
+        struct.pack(">I", 0)
+        + struct.pack(">I", 1)
+        + struct.pack(">III", 1, len(sizes), 1),
+    )
+    stsz = mkbox(
+        b"stsz",
+        struct.pack(">I", 0)
+        + struct.pack(">I", 0)
+        + struct.pack(">I", len(sizes))
+        + b"".join(struct.pack(">I", size) for size in sizes),
+    )
+    stco = mkbox(
+        b"stco",
+        struct.pack(">I", 0) + struct.pack(">I", 1) + struct.pack(">I", sample_offset),
+    )
+    stbl = mkbox(b"stbl", stsd + stts + stsc + stsz + stco)
+    minf = mkbox(b"minf", nmhd + dinf + stbl)
+    mdia = mkbox(b"mdia", mdhd + hdlr + minf)
+    return mkbox(b"trak", tkhd + mdia)
+
+
+def make_telemetry_gpmd(src: bytes) -> bytes:
+    """Añade una pista de telemetría GoPro (`gpmd`) y sus muestras al final de `mdat`.
+
+    El `moov` de `moov-after-mdat.mp4` está después de `mdat`, así que:
+    - las muestras nuevas van al final del payload de `mdat`, después de todo el vídeo, y los
+      `stco`/`co64` del vídeo no se mueven;
+    - el `trak` nuevo se añade al final de `moov`, y como `moov` es la última caja del fichero,
+      crecerlo no desplaza ninguna otra caja.
+    """
+    top = [(p, o, s, h) for p, o, s, h in boxes(src, 0, len(src)) if len(p) == 1]
+    mdat = next((o, s, h) for p, o, s, h in top if p[-1] == "mdat")
+    moov = next((o, s, h) for p, o, s, h in top if p[-1] == "moov")
+    mdat_off, mdat_size, mdat_hdr = mdat
+    moov_off, moov_size, moov_hdr = moov
+    if moov_off + moov_size != len(src):
+        raise ValueError("este fixture asume que moov es la última caja")
+    if mdat_hdr != 8:
+        raise ValueError(f"mdat con cabecera de {mdat_hdr} bytes, se esperaba 8")
+
+    sample1 = b"GPMF-GPS-SECRET!"
+    sample2 = b"GPS5-LAT-SECRET!"
+    samples = sample1 + sample2
+    sample_offset = mdat_off + mdat_size
+    mdat_payload = src[mdat_off + mdat_hdr : mdat_off + mdat_size]
+    new_mdat = mkbox(b"mdat", mdat_payload + samples)
+    trak = telemetry_trak(sample_offset, [len(sample1), len(sample2)])
+    moov_payload = src[moov_off + moov_hdr : moov_off + moov_size]
+    new_moov = mkbox(b"moov", moov_payload + trak)
+    return splice(
+        src,
+        [
+            (mdat_off, mdat_off + mdat_size, new_mdat),
+            (moov_off, moov_off + moov_size, new_moov),
+        ],
     )
 
 
@@ -359,6 +482,45 @@ def main() -> int:
     )
     decodes(stz2)
 
+    # 4 · pista de telemetría GoPro (gpmd) con muestras en mdat
+    moov_src_path = gen / "moov-after-mdat.mp4"
+    if not moov_src_path.exists():
+        raise SystemExit(
+            f"[FAIL] falta {moov_src_path}; corre antes tools/generate-fixtures.sh"
+        )
+    telemetry = gen / "telemetry-gpmd.mp4"
+    telemetry.write_bytes(make_telemetry_gpmd(moov_src_path.read_bytes()))
+    telemetry_data = telemetry.read_bytes()
+    check(
+        "telemetry-gpmd.mp4: lleva trak gpmd y las dos muestras de telemetría",
+        b"gpmd" in telemetry_data
+        and b"GPMF-GPS-SECRET!" in telemetry_data
+        and b"GPS5-LAT-SECRET!" in telemetry_data,
+    )
+    probe = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_tag_string",
+            "-of",
+            "csv=p=0",
+            str(telemetry),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    check(
+        "telemetry-gpmd.mp4: ffprobe ve el vídeo y la pista de datos gpmd",
+        probe.returncode == 0
+        and "video,avc1" in probe.stdout
+        and "data,gpmd" in probe.stdout,
+        probe.stdout.strip().replace("\n", " | "),
+    )
+    decodes(telemetry)
+
     # 3 · varios chunks — el único escenario donde `stco` se desplaza.
     multichunk = gen / "sei-multichunk.mp4"
     multichunk.write_bytes(make_multichunk(src))
@@ -393,7 +555,7 @@ def main() -> int:
     )
     decodes(multichunk)
 
-    print("\nTres derivados listos.")
+    print("\nCuatro derivados listos.")
     return 0
 
 
