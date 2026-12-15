@@ -7,5 +7,12 @@ package com.metaexorcist.app
  */
 enum class SaveMode {
     COPY,
-    REPLACEMENT,
+    REPLACEMENT;
+
+    /**
+     * Whether the destination is a folder the user has to pick. Replacement acts only on the files
+     * the user already chose (S10), so it never asks for a folder nor walks one.
+     */
+    val asksForFolder: Boolean
+        get() = this == COPY
 }

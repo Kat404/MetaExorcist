@@ -11,12 +11,15 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.metaexorcist.core.SanitizationException
 import okio.sink
 import okio.source
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -37,6 +40,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
+    private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
 
     private lateinit var settings: ConsentSettings
     private lateinit var flow: BatchFlow
@@ -44,10 +48,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
     private lateinit var skipConfirmation: CheckBox
+    private lateinit var copyMode: RadioButton
+    private lateinit var replaceMode: RadioButton
 
     // shortcut: the batch and the dialog state live in the Activity and are not restored after
     // rotation or process death; move the flow into a saved-state holder when that becomes a unit.
     private var pendingUris: Map<String, Uri> = emptyMap()
+    private var batchMode: SaveMode = SaveMode.COPY
     private var working: Boolean = false
 
     private val openInputs =
@@ -63,7 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = PreferenceConsentSettings(this)
-        flow = BatchFlow(settings, SaveMode.COPY)
+        flow = BatchFlow(settings, batchMode)
         setContentView(buildScreen())
         render(PROMPT)
     }
@@ -85,10 +92,31 @@ class MainActivity : ComponentActivity() {
         layout.addView(status)
         progress = ProgressBar(this).apply { visibility = View.GONE }
         layout.addView(progress)
+        val modes =
+            RadioGroup(this).apply {
+                orientation = RadioGroup.VERTICAL
+            }
+        copyMode =
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Copia limpia (recomendado)"
+            }
+        replaceMode =
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Reemplazar el original (lo sobrescribe)"
+            }
+        modes.addView(copyMode)
+        modes.addView(replaceMode)
+        modes.check(copyMode.id)
+        layout.addView(modes)
         choose =
             Button(this).apply {
                 text = "Elegir archivos"
-                setOnClickListener { openInputs.launch(arrayOf("*/*")) }
+                setOnClickListener {
+                    batchMode = selectedMode()
+                    openInputs.launch(arrayOf("*/*"))
+                }
             }
         layout.addView(choose)
         skipConfirmation =
@@ -101,15 +129,34 @@ class MainActivity : ComponentActivity() {
         return layout
     }
 
+    private fun selectedMode(): SaveMode = if (replaceMode.isChecked) SaveMode.REPLACEMENT else SaveMode.COPY
+
     private fun onFilesPicked(uris: List<Uri>) {
+        flow = BatchFlow(settings, batchMode)
         pendingUris = uris.associateBy { it.toString() }
         when (val step = flow.picked(uris.map { it.toString() })) {
             is BatchStep.AskConfirmation -> showConfirmation(step.message)
-            is BatchStep.ChooseDestination -> chooseFolder.launch(null)
+            is BatchStep.ChooseDestination -> startDestination()
             BatchStep.Idle -> {
                 pendingUris = emptyMap()
                 render(PROMPT)
             }
+        }
+    }
+
+    /** Copy asks for a destination folder; replacement acts only on the files already chosen (S10). */
+    private fun startDestination() {
+        if (batchMode.asksForFolder) {
+            chooseFolder.launch(null)
+            return
+        }
+        val ids = flow.destinationChosen()
+        val uris = ids.mapNotNull { pendingUris[it] }
+        pendingUris = emptyMap()
+        if (uris.isEmpty()) {
+            render(PROMPT)
+        } else {
+            replaceBatch(uris)
         }
     }
 
@@ -126,7 +173,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onAccepted() {
         when (flow.accepted()) {
-            is BatchStep.ChooseDestination -> chooseFolder.launch(null)
+            is BatchStep.ChooseDestination -> startDestination()
             BatchStep.Idle -> {
                 pendingUris = emptyMap()
                 render(PROMPT)
@@ -220,6 +267,37 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Replaces each chosen document in place; no folder is listed or swept (S10). */
+    private fun replaceBatch(inputUris: List<Uri>) {
+        working = true
+        render(CLEANING, busy = true)
+        val resolver = contentResolver
+        val cache = cacheDir
+        worker.execute {
+            val items = mutableListOf<BatchItem>()
+            for (inputUri in inputUris) {
+                val inputName = displayName(inputUri)
+                val result =
+                    replacer.run(
+                        newTempFile = { File.createTempFile("metaexorcist-", ".tmp", cache) },
+                        openInput = {
+                            resolver.openInputStream(inputUri)?.source()
+                                ?: throw SanitizationException.ReadFailed(
+                                    IllegalStateException("Could not open input: $inputUri"),
+                                )
+                        },
+                        openOutput = { resolver.openOutputStream(inputUri, "wt")?.sink() },
+                    )
+                items += BatchItem(inputName, result)
+            }
+            val report = BatchSummary.of(items)
+            runOnUiThread {
+                working = false
+                if (!isFinishing && !isDestroyed) render(report)
+            }
+        }
+    }
+
     private fun asDomain(failure: Throwable): Throwable =
         if (failure is SanitizationException) failure else SanitizationException.ReadFailed(failure)
 
@@ -276,6 +354,8 @@ class MainActivity : ComponentActivity() {
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         choose.isEnabled = !busy
         skipConfirmation.isEnabled = !busy
+        copyMode.isEnabled = !busy
+        replaceMode.isEnabled = !busy
     }
 
     private companion object {

@@ -81,6 +81,15 @@ class UserMessageTest {
     }
 
     @Test
+    fun `a document the provider will not let us write says it was skipped without changes`() {
+        val message = UserMessage.notWritable()
+
+        assertTrue(message.contains("no permite escribir"), "dice el motivo: $message")
+        assertTrue(message.contains("sin cambiar nada"), "deja claro que no se tocó: $message")
+        assertFalse(message.contains("Exception"), "sin nombres de excepción: $message")
+    }
+
+    @Test
     fun `a success says what was cleaned`() {
         assertTrue(
             UserMessage.of(FileFormat.JPEG).contains("foto"),

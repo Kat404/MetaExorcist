@@ -54,6 +54,23 @@ class BatchSummaryTest {
     }
 
     @Test
+    fun `a skipped replacement is named with its reason and counts as not cleaned`() {
+        val skipped = CleanResult.Skipped(UserMessage.notWritable())
+
+        val message =
+            BatchSummary.of(
+                listOf(
+                    BatchItem("foto.jpg", CleanResult.Cleaned("ok")),
+                    BatchItem("solo-lectura.mp4", skipped),
+                ),
+            )
+
+        assertTrue(message.contains("1 de 2"), "dice cuántos de cuántos: $message")
+        assertTrue(message.contains("solo-lectura.mp4"), "nombra el que se saltó: $message")
+        assertTrue(message.contains(UserMessage.notWritable()), "informa del motivo: $message")
+    }
+
+    @Test
     fun `no files is not a lie about cleaning`() {
         assertEquals("No se ha seleccionado ningún archivo.", BatchSummary.of(emptyList()))
     }

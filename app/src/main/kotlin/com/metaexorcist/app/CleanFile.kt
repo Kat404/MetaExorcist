@@ -21,6 +21,14 @@ sealed interface CleanResult {
         val message: String,
         val domain: Boolean,
     ) : CleanResult
+
+    /**
+     * The file was left untouched because its provider would not let us write to it (S11). It is
+     * skipped and reported with [reason]; it never falls back silently to a copy.
+     */
+    data class Skipped(
+        val reason: String,
+    ) : CleanResult
 }
 
 /**

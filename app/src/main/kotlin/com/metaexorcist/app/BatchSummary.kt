@@ -23,11 +23,17 @@ object BatchSummary {
             } else {
                 "Se han limpiado $cleaned de ${files(items.size)}."
             }
-        val failures =
+        val problems =
             items.mapNotNull { item ->
-                (item.result as? CleanResult.Failed)?.let { "${item.name}: ${it.message}" }
+                val problem =
+                    when (val result = item.result) {
+                        is CleanResult.Cleaned -> null
+                        is CleanResult.Failed -> result.message
+                        is CleanResult.Skipped -> result.reason
+                    }
+                problem?.let { "${item.name}: $it" }
             }
-        return if (failures.isEmpty()) header else "$header\n" + failures.joinToString("\n")
+        return if (problems.isEmpty()) header else "$header\n" + problems.joinToString("\n")
     }
 
     private fun files(count: Int): String = if (count == 1) "1 archivo" else "$count archivos"
