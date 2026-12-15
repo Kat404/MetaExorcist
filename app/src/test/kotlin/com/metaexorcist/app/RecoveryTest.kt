@@ -12,12 +12,26 @@ import org.junit.jupiter.api.Test
  */
 class RecoveryTest {
     private class MemoryRecords(
-        var names: Set<String> = emptySet(),
+        var entries: MutableMap<String, String> = mutableMapOf(),
+        var failWrites: Boolean = false,
     ) : PendingRecords {
-        override fun read(): Set<String> = names
+        override fun all(): Map<String, String> = entries.toMap()
 
-        override fun write(names: Set<String>) {
-            this.names = names
+        override fun put(
+            id: String,
+            name: String,
+        ): Boolean {
+            if (failWrites) return false
+            entries[id] = name
+            return true
+        }
+
+        override fun remove(id: String) {
+            entries.remove(id)
+        }
+
+        override fun clear() {
+            entries.clear()
         }
     }
 
@@ -29,32 +43,41 @@ class RecoveryTest {
     }
 
     @Test
-    fun `a process that died mid-clean leaves a notice naming the file and consumes it once`() {
+    fun `a notice names every pending file and does not consume them before the user starts work`() {
         val records = MemoryRecords()
         val crashed = RecoveryTracker(records)
-        crashed.markPending("foto-cleaned.jpg")
-        crashed.markPending("video-cleaned.mp4")
+        assertTrue(crashed.markPending("id-foto", "foto-cleaned.jpg"))
+        assertTrue(crashed.markPending("id-video", "video-cleaned.mp4"))
 
         val restarted = RecoveryTracker(records)
         val notice = requireNotNull(restarted.initialNotice())
 
         assertTrue(notice.contains("foto-cleaned.jpg") && notice.contains("video-cleaned.mp4"), notice)
         assertTrue(notice.contains("incompleto") || notice.contains("sin limpiar"), notice)
-        assertNull(RecoveryTracker(records).initialNotice(), "el aviso se consume una sola vez")
+        assertTrue(requireNotNull(RecoveryTracker(records).initialNotice()).isNotBlank(), "no se consume al construir")
+        restarted.beginWork()
+        assertNull(RecoveryTracker(records).initialNotice(), "al empezar trabajo nuevo se olvida lo avisado")
     }
 
     @Test
-    fun `finishing a file clears its pending record`() {
+    fun `clearing by identity keeps another document with the same display name`() {
         val records = MemoryRecords()
         val tracker = RecoveryTracker(records)
-        tracker.markPending("foto-cleaned.jpg")
-        tracker.markPending("video-cleaned.mp4")
+        tracker.markPending("id-a", "foto.jpg")
+        tracker.markPending("id-b", "foto.jpg")
 
-        tracker.clear("foto-cleaned.jpg")
+        tracker.clear("id-a")
 
-        assertEquals(setOf("video-cleaned.mp4"), records.names)
+        assertEquals(mapOf("id-b" to "foto.jpg"), records.entries)
         val notice = requireNotNull(RecoveryTracker(records).initialNotice())
-        assertTrue(notice.contains("video-cleaned.mp4"), notice)
-        assertFalse(notice.contains("foto-cleaned.jpg"), notice)
+        assertTrue(notice.contains("foto.jpg"), notice)
+    }
+
+    @Test
+    fun `a failed durable write is reported so cleaning does not proceed without a record`() {
+        val tracker = RecoveryTracker(MemoryRecords(failWrites = true))
+
+        assertFalse(tracker.markPending("id", "foto.jpg"))
+        assertTrue(tracker.initialNotice() == null)
     }
 }

@@ -2,52 +2,91 @@ package com.metaexorcist.app
 
 import android.content.Context
 
-/** Where the names of possibly-interrupted outputs are stored. */
+/** Durable storage for recovery records, keyed by a document or operation identity. */
 interface PendingRecords {
-    fun read(): Set<String>
+    fun all(): Map<String, String>
 
-    fun write(names: Set<String>)
+    /** Persists one record durably; false means the write was not acknowledged. */
+    fun put(
+        id: String,
+        name: String,
+    ): Boolean
+
+    fun remove(id: String)
+
+    fun clear()
 }
 
 /**
- * Keeps a small recovery record while a file is being created or overwritten, so a process death
- * mid-run does not leave an empty, partial or unverified copy with no trace for the next start.
+ * Keeps a recovery record while a file is being created or overwritten, keyed by the document or
+ * operation identity so a later pass with the same display name can never clear an older warning.
+ * The record is reported on the next start until the user starts new work.
  */
 class RecoveryTracker(
     private val records: PendingRecords,
 ) {
-    /** Returns a one-time notice naming any file left unverified by an interrupted run. */
-    fun initialNotice(): String? {
-        val pending = records.read()
-        if (pending.isEmpty()) return null
-        records.write(emptySet())
-        val list = pending.sorted().joinToString(", ") { "«$it»" }
-        return "La aplicación se cerró durante una limpieza anterior: comprueba $list; " +
-            "puede estar incompleto o sin limpiar."
+    /** Returns a notice naming any file left unverified by an interrupted run, without consuming it. */
+    fun initialNotice(): String? =
+        synchronized(LOCK) {
+            val pending = records.all()
+            if (pending.isEmpty()) {
+                null
+            } else {
+                val list = pending.values.distinct().sorted().joinToString(", ") { "«$it»" }
+                "La aplicación se cerró durante una limpieza anterior: comprueba $list; " +
+                    "puede estar incompleto o sin limpiar."
+            }
+        }
+
+    /** The user has seen the notice and starts new work; old leftovers are forgotten. */
+    fun beginWork() {
+        synchronized(LOCK) { records.clear() }
     }
 
-    fun markPending(name: String) {
-        records.write(records.read() + name)
+    /** Persists a pending record for [id] with the document [name] durably. */
+    fun markPending(
+        id: String,
+        name: String,
+    ): Boolean = synchronized(LOCK) { records.put(id, name) }
+
+    fun clear(id: String) {
+        synchronized(LOCK) { records.remove(id) }
     }
 
-    fun clear(name: String) {
-        records.write(records.read() - name)
+    private companion object {
+        /** Serializes read-modify-write across model instances in this process. */
+        val LOCK = Any()
     }
 }
 
-/** App-private SharedPreferences backing of [PendingRecords]. */
+/** App-private SharedPreferences backing of [PendingRecords], one key per identity. */
 class PreferencesPendingRecords(
     context: Context,
 ) : PendingRecords {
     private val preferences = context.getSharedPreferences("metaexorcist-recovery", Context.MODE_PRIVATE)
 
-    override fun read(): Set<String> = preferences.getStringSet(KEY, emptySet())?.toSet() ?: emptySet()
+    override fun all(): Map<String, String> =
+        preferences.all
+            .mapNotNull { (key, value) ->
+                if (key.startsWith(PREFIX) && value is String) key.removePrefix(PREFIX) to value else null
+            }.toMap()
 
-    override fun write(names: Set<String>) {
-        preferences.edit().putStringSet(KEY, names).apply()
+    override fun put(
+        id: String,
+        name: String,
+    ): Boolean = preferences.edit().putString(PREFIX + id, name).commit()
+
+    override fun remove(id: String) {
+        preferences.edit().remove(PREFIX + id).commit()
+    }
+
+    override fun clear() {
+        val editor = preferences.edit()
+        preferences.all.keys.filter { it.startsWith(PREFIX) }.forEach(editor::remove)
+        editor.commit()
     }
 
     private companion object {
-        const val KEY = "pending"
+        const val PREFIX = "pending:"
     }
 }

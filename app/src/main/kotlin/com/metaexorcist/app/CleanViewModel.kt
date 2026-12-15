@@ -9,8 +9,11 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import com.metaexorcist.core.SanitizationException
+import okio.buffer
 import okio.sink
 import okio.source
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -28,14 +31,10 @@ sealed interface ScreenState {
 /**
  * Owns the single-file cleaning pass and its result across configuration changes.
  *
- * The Activity only wires SAF and renders [state]; the worker, the running pass and the result live
- * here, so rotating while the picker or the pass is open neither loses the selection nor starts a
- * second run nor throws the result away. The resolver passed to [start] is the application's, never
- * an Activity's: this object outlives the screen.
- *
- * If the pass fails after `CreateDocument` already created the destination, the empty or partial
- * document is deleted. When the provider refuses the delete, the message names the document so the
- * user knows it remains and can remove it.
+ * The clean bytes are produced in a private temporary file first and copied to the provider only
+ * after the facade accepted the cleaning verdict, so a refused file never sends its original
+ * metadata bytes to the provider. The recovery record is keyed by the output URI and persisted with
+ * a durable write before cleaning starts, so a process death mid-run is reported on the next start.
  */
 class CleanViewModel(
     application: Application,
@@ -64,45 +63,76 @@ class CleanViewModel(
         outputName: String,
     ) {
         if (state is ScreenState.Cleaning) return
-        recovery.markPending(outputName)
         publish(ScreenState.Cleaning)
+        val recoveryId = outputUri.toString()
+        val cache = getApplication<Application>().cacheDir
         worker.execute {
-            val result =
-                cleaner.run(
-                    openInput = {
-                        resolver.openInputStream(inputUri)?.source()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open input: $inputUri"),
-                            )
-                    },
-                    openOutput = {
-                        resolver.openOutputStream(outputUri)?.sink()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open output: $outputUri"),
-                            )
-                    },
-                )
-            publish(
-                when (result) {
-                    is CleanResult.Cleaned -> {
-                        recovery.clear(outputName)
-                        ScreenState.Done(result.message)
-                    }
-                    is CleanResult.Failed -> ScreenState.Done(discardFailedOutput(resolver, outputUri, outputName, result.message))
-                },
-            )
+            recovery.beginWork()
+            if (!recovery.markPending(recoveryId, outputName)) {
+                publish(ScreenState.Done(RECORD_FAILED))
+                return@execute
+            }
+            val temporary =
+                try {
+                    File.createTempFile("metaexorcist-", ".tmp", cache)
+                } catch (failure: Throwable) {
+                    val message = UserMessage.of(SanitizationException.ReadFailed(failure))
+                    publish(ScreenState.Done(failAndDiscard(resolver, outputUri, outputName, recoveryId, message)))
+                    return@execute
+                }
+            try {
+                val cleaned =
+                    cleaner.run(
+                        openInput = {
+                            resolver.openInputStream(inputUri)?.source()
+                                ?: throw SanitizationException.ReadFailed(
+                                    IllegalStateException("Could not open input: $inputUri"),
+                                )
+                        },
+                        openOutput = { temporary.sink().buffer() },
+                    )
+                if (cleaned is CleanResult.Failed) {
+                    publish(ScreenState.Done(failAndDiscard(resolver, outputUri, outputName, recoveryId, cleaned.message)))
+                    return@execute
+                }
+                if (!writeToDocument(resolver, outputUri, temporary)) {
+                    val message = UserMessage.of(SanitizationException.ReadFailed(IOException("Could not write output")))
+                    publish(ScreenState.Done(failAndDiscard(resolver, outputUri, outputName, recoveryId, message)))
+                    return@execute
+                }
+                recovery.clear(recoveryId)
+                publish(ScreenState.Done((cleaned as CleanResult.Cleaned).message))
+            } finally {
+                temporary.delete()
+            }
         }
     }
 
-    private fun discardFailedOutput(
+    private fun writeToDocument(
+        resolver: ContentResolver,
+        outputUri: Uri,
+        temporary: File,
+    ): Boolean =
+        try {
+            val sink = resolver.openOutputStream(outputUri)?.sink() ?: return false
+            temporary.source().use { source ->
+                sink.buffer().use { output -> output.writeAll(source) }
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun failAndDiscard(
         resolver: ContentResolver,
         outputUri: Uri,
         outputName: String,
+        recoveryId: String,
         failureMessage: String,
     ): String {
         val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
         if (deleted) {
-            recovery.clear(outputName)
+            recovery.clear(recoveryId)
             return failureMessage
         }
         return "$failureMessage\nNo se ha podido borrar el archivo de salida sin resultado: $outputName."
@@ -127,5 +157,7 @@ class CleanViewModel(
 
     private companion object {
         const val TAG = "MetaExorcist"
+        const val RECORD_FAILED =
+            "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada."
     }
 }

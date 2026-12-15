@@ -23,11 +23,16 @@ from pathlib import Path
 # Where the app declares what it asks the system for.
 MANIFEST = Path("app/src/main/AndroidManifest.xml")
 
-# What the Android plugin actually merges into the APK. It only exists after a build, and the gate
-# runs `just build` before this script so the check is over the packaged surface, not a source wish.
-MERGED_MANIFEST = Path(
-    "app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
-)
+# What the Android plugin actually merges into each APK. They only exist after a build, and the
+# `qa-manifest` recipe generates both before this script runs, so both packaged surfaces are checked.
+MERGED_MANIFESTS = {
+    "debug": Path(
+        "app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+    ),
+    "release": Path(
+        "app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+    ),
+}
 
 # The Android namespace, which every element of the manifest carries.
 ANDROID = "{http://schemas.android.com/apk/res/android}"
@@ -88,23 +93,24 @@ def main() -> int:
         for name in permissions:
             print(f"    · {name}")
         return 1
-    if not MERGED_MANIFEST.exists():
-        print(
-            f"✗ {MERGED_MANIFEST} no existe — ejecuta `just build` antes: la puerta comprueba el "
-            "manifest fusionado del APK, no solo la fuente"
-        )
-        return 1
-    surviving = merged_permissions(MERGED_MANIFEST)
-    if surviving:
-        print(
-            f"✗ {len(surviving)} permiso(s) sobreviven en el manifest fusionado del APK:"
-        )
-        for name in surviving:
-            print(f"    · {name}")
-        return 1
+    for variant, merged_manifest in MERGED_MANIFESTS.items():
+        if not merged_manifest.exists():
+            print(
+                f"✗ {merged_manifest} no existe — la puerta comprueba los manifests fusionados "
+                "debug y release; ejecuta `just qa-manifest` o `just build` antes"
+            )
+            return 1
+        surviving = merged_permissions(merged_manifest)
+        if surviving:
+            print(
+                f"✗ {len(surviving)} permiso(s) sobreviven en el manifest fusionado {variant} del APK:"
+            )
+            for name in surviving:
+                print(f"    · {name}")
+            return 1
     print(
-        "✓ cero permisos en runtime — la fuente no declara y el manifest fusionado no contiene "
-        "ninguno"
+        "✓ cero permisos en runtime — la fuente no declara y los manifests fusionados debug y "
+        "release no contienen ninguno"
     )
     return 0
 
