@@ -202,6 +202,51 @@ class ReplaceFileTest {
         assertFalse(readInput, "si no hay temporal no se lee nada")
     }
 
+    @Test
+    fun `a provider sink opens before the temporary source and closes when the source fails`() {
+        val dir = Files.createTempDirectory("replace-file-test").toFile()
+        lateinit var sink: TrackingSink
+        try {
+            val result =
+                ReplaceFile(
+                    sanitize = { _, output ->
+                        output.write(Buffer().writeUtf8("clean"), 5)
+                        FileFormat.JPEG
+                    },
+                ).run(
+                    newTempFile = { File.createTempFile("metaexorcist-", ".tmp", dir) },
+                    openInput = { Buffer().writeUtf8("original") },
+                    openOutput = {
+                        dir.listFiles()!!.filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
+                        TrackingSink().also { sink = it }
+                    },
+                )
+
+            assertTrue(result is CleanResult.Failed, result.toString())
+            assertTrue(sink.closed, "el sink del proveedor se cierra aunque la fuente temporal falle")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private class TrackingSink : Sink {
+        var closed = false
+            private set
+
+        override fun write(
+            source: Buffer,
+            byteCount: Long,
+        ) = Unit
+
+        override fun flush() = Unit
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun close() {
+            closed = true
+        }
+    }
+
     private class TrackSource(
         private val delegate: Source,
     ) : Source {

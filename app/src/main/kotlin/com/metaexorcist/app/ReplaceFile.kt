@@ -53,8 +53,8 @@ class ReplaceFile(
                     return failed(failure)
                 } ?: return CleanResult.Skipped(UserMessage.notWritable())
             return try {
-                temporary.source().use { source ->
-                    sink.buffer().use { output -> output.writeAll(source) }
+                sink.buffer().use { output ->
+                    temporary.source().use { source -> output.writeAll(source) }
                 }
                 CleanResult.Cleaned(cleaned.message)
             } catch (failure: Throwable) {

@@ -55,7 +55,7 @@
   > de solo lectura impediría limpiar los otros cuarenta y nueve.
 
 - **S6** · **Asunción de implementación**: el replacement limpia primero a un temporal privado
-  (`cacheDir`) y solo entonces abre el Uri original en escritura (`"wt"`), de modo que un fallo de
+  (`noBackupFilesDir` vía `Staging`) y solo entonces abre el Uri original en escritura (`"wt"`), de modo que un fallo de
   saneado deja el original intacto; si el proveedor deniega abrir la escritura, el resultado es
   `CleanResult.Skipped` con su motivo y el fichero no se toca. La modal en replacement dice que el
   original se reemplaza y que no se puede deshacer. La verificación en dispositivo (SAF real y
@@ -124,8 +124,9 @@ escritura, ese fichero queda `Skipped` con su motivo y el lote sigue (S11/A6); n
   permissions`: sólo `package`.
 
 **Decisiones de diseño**:
-- `ReplaceFile` reutiliza `CleanFile` hacia un temporal en `cacheDir` y sólo abre el destino en
-  escritura cuando la copia limpia completa existe; el temporal se borra siempre (`finally`).
+- `ReplaceFile` reutiliza `CleanFile` hacia un temporal privado (`noBackupFilesDir` vía `Staging`
+  tras los avisos de CodeRabbit) y sólo abre el destino en escritura cuando la copia limpia
+  completa existe; el temporal se borra siempre (`finally`).
 - Un fallo al abrir la escritura (`IOException`/`SecurityException`/`IllegalArgumentException` o
   stream nulo) es `Skipped` con `UserMessage.notWritable`; un fallo de copia a mitad es `Failed`
   `ReadFailed`; un fallo inesperado se registra y recibe el mensaje genérico.

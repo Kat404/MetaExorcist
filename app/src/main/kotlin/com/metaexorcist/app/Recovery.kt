@@ -25,10 +25,14 @@ interface PendingRecords {
 class RecoveryTracker(
     private val records: PendingRecords,
 ) {
+    /** Identities reported by [initialNotice]; only these are acknowledged by [beginWork]. */
+    private var reported: Set<String> = emptySet()
+
     /** Returns a notice naming any file left unverified by an interrupted run, without consuming it. */
     fun initialNotice(): String? =
         synchronized(LOCK) {
             val pending = records.all()
+            reported = pending.keys
             if (pending.isEmpty()) {
                 null
             } else {
@@ -38,9 +42,12 @@ class RecoveryTracker(
             }
         }
 
-    /** The user has seen the notice and starts new work; old leftovers are forgotten. */
+    /** Acknowledges only the records this tracker reported; records added later are preserved. */
     fun beginWork() {
-        synchronized(LOCK) { records.clear() }
+        synchronized(LOCK) {
+            reported.forEach(records::remove)
+            reported = emptySet()
+        }
     }
 
     /** Persists a pending record for [id] with the document [name] durably. */
