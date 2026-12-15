@@ -25,7 +25,7 @@ plugins {
 
 dependencies {
     implementation(libs.kotlin.stdlib)
-    implementation(libs.okio)
+    api(libs.okio)
 
     testImplementation(platform(libs.junit.bom))
     // Las pruebas basadas en propiedades: los parsers reciben entrada hostil y una suite de
