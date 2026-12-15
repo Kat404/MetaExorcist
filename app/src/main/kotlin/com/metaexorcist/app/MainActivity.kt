@@ -1,11 +1,14 @@
 package com.metaexorcist.app
 
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -18,42 +21,49 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * The minimal screen of issue #20: pick a file, clean it, see what happened.
+ * The minimal screen of issue #20, now with the batch consent of A3 + A5.
  *
- * The file is read through `ContentResolver` and the result goes to a **new** document chosen with
- * `CreateDocument`, so the original is never opened for writing. Zero runtime permissions: SAF is
- * the whole permission model.
+ * The user picks one or more files with `OpenMultipleDocuments`, confirms **once** in a modal that
+ * says what will happen and how many files (unless the copy-mode omission is saved and the mode is
+ * copy), and then chooses a destination folder with `OpenDocumentTree`. Each output is a new
+ * document named `<nombre>-cleaned.<ext>`, numbered if the folder already has that name. Originals
+ * are only ever opened for reading.
  *
- * The screen only wires SAF to [CleanFile]; the pass itself, its messages and its stream handling
- * live in pure Kotlin and are tested on the JVM. What is left here is Android plumbing and is
+ * Cancelling the modal is an absolute no-op: the batch is forgotten, no folder is requested, no
+ * stream is opened and the engine is never reached. All decisions of the flow live in pure Kotlin
+ * ([BatchFlow], [OutputName], [BatchSummary]); the Activity only carries out SAF plumbing, which is
  * verified on a device (issue #21).
  */
 class MainActivity : ComponentActivity() {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
 
+    private lateinit var settings: ConsentSettings
+    private lateinit var flow: BatchFlow
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
+    private lateinit var skipConfirmation: CheckBox
 
-    // shortcut: pendingInput lives in the Activity and is not restored after process death; move the
-    // flow into a saved-state holder when the batch/modal unit (A3) needs to survive rotation.
-    private var pendingInput: Uri? = null
+    // shortcut: the batch and the dialog state live in the Activity and are not restored after
+    // rotation or process death; move the flow into a saved-state holder when that becomes a unit.
+    private var pendingUris: Map<String, Uri> = emptyMap()
     private var working: Boolean = false
 
-    private val openInput =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) selectInput(uri)
+    private val openInputs =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            onFilesPicked(uris)
         }
 
-    private val createOutput =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-            val input = pendingInput
-            pendingInput = null
-            if (uri != null && input != null && !working) clean(input, uri)
+    private val chooseFolder =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            onDestinationChosen(tree)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        settings = PreferenceConsentSettings(this)
+        flow = BatchFlow(settings, SaveMode.COPY)
         setContentView(buildScreen())
         render(PROMPT)
     }
@@ -77,17 +87,164 @@ class MainActivity : ComponentActivity() {
         layout.addView(progress)
         choose =
             Button(this).apply {
-                text = "Elegir archivo"
-                setOnClickListener { openInput.launch(arrayOf("*/*")) }
+                text = "Elegir archivos"
+                setOnClickListener { openInputs.launch(arrayOf("*/*")) }
             }
         layout.addView(choose)
+        skipConfirmation =
+            CheckBox(this).apply {
+                text = "Ajustes: omitir la confirmación en modo copia"
+                isChecked = settings.isSkipConfirmationEnabled()
+                setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
+            }
+        layout.addView(skipConfirmation)
         return layout
     }
 
-    /** After the user picked the input, ask where the cleaned copy should go. */
-    private fun selectInput(uri: Uri) {
-        pendingInput = uri
-        createOutput.launch(OutputName.suggest(displayName(uri)))
+    private fun onFilesPicked(uris: List<Uri>) {
+        pendingUris = uris.associateBy { it.toString() }
+        when (val step = flow.picked(uris.map { it.toString() })) {
+            is BatchStep.AskConfirmation -> showConfirmation(step.message)
+            is BatchStep.ChooseDestination -> chooseFolder.launch(null)
+            BatchStep.Idle -> {
+                pendingUris = emptyMap()
+                render(PROMPT)
+            }
+        }
+    }
+
+    /** One modal for the whole batch (S8). Cancel is a real no-op (S8/A5). */
+    private fun showConfirmation(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle("¿Limpiar metadatos?")
+            .setMessage(message)
+            .setPositiveButton("Limpiar") { _, _ -> onAccepted() }
+            .setNegativeButton("Cancelar") { _, _ -> onCancelled() }
+            .setOnCancelListener { onCancelled() }
+            .show()
+    }
+
+    private fun onAccepted() {
+        when (flow.accepted()) {
+            is BatchStep.ChooseDestination -> chooseFolder.launch(null)
+            BatchStep.Idle -> {
+                pendingUris = emptyMap()
+                render(PROMPT)
+            }
+            is BatchStep.AskConfirmation -> Unit
+        }
+    }
+
+    private fun onCancelled() {
+        flow.cancelled()
+        pendingUris = emptyMap()
+        render(PROMPT)
+    }
+
+    private fun onDestinationChosen(tree: Uri?) {
+        if (tree == null) {
+            flow.cancelled()
+            pendingUris = emptyMap()
+            render("No se ha elegido ninguna carpeta, así que no se ha cambiado nada.")
+            return
+        }
+        val ids = flow.destinationChosen()
+        val uris = ids.mapNotNull { pendingUris[it] }
+        pendingUris = emptyMap()
+        if (uris.isEmpty()) {
+            render(PROMPT)
+            return
+        }
+        cleanBatch(tree, uris)
+    }
+
+    private fun cleanBatch(
+        treeUri: Uri,
+        inputUris: List<Uri>,
+    ) {
+        working = true
+        render(CLEANING, busy = true)
+        val resolver = contentResolver
+        worker.execute {
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+            val existing = existingNames(treeUri, rootId)
+            val items = mutableListOf<BatchItem>()
+            for (inputUri in inputUris) {
+                val inputName = displayName(inputUri)
+                val outputName = OutputName.available(inputName, existing)
+                val result = cleanInto(parent, inputUri, outputName, existing)
+                items += BatchItem(inputName, result)
+            }
+            val report = BatchSummary.of(items)
+            runOnUiThread {
+                working = false
+                if (!isFinishing && !isDestroyed) render(report)
+            }
+        }
+    }
+
+    private fun cleanInto(
+        parent: Uri,
+        inputUri: Uri,
+        outputName: String,
+        existing: MutableSet<String>,
+    ): CleanResult {
+        val resolver = contentResolver
+        val outputUri =
+            try {
+                val mime = resolver.getType(inputUri) ?: FALLBACK_MIME
+                DocumentsContract.createDocument(resolver, parent, mime, outputName)
+            } catch (failure: Throwable) {
+                val translated = asDomain(failure)
+                return CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated))
+            } ?: return CleanResult.Failed(
+                UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $outputName"))),
+                domain = true,
+            )
+        // The document exists even if cleaning fails later; the next file must not reuse its name.
+        existing += outputName
+        return cleaner.run(
+            openInput = {
+                resolver.openInputStream(inputUri)?.source()
+                    ?: throw SanitizationException.ReadFailed(
+                        IllegalStateException("Could not open input: $inputUri"),
+                    )
+            },
+            openOutput = {
+                resolver.openOutputStream(outputUri)?.sink()
+                    ?: throw SanitizationException.ReadFailed(
+                        IllegalStateException("Could not open output: $outputUri"),
+                    )
+            },
+        )
+    }
+
+    private fun asDomain(failure: Throwable): Throwable =
+        if (failure is SanitizationException) failure else SanitizationException.ReadFailed(failure)
+
+    private fun existingNames(
+        treeUri: Uri,
+        rootId: String,
+    ): MutableSet<String> {
+        val names = mutableSetOf<String>()
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+        runCatching {
+            contentResolver
+                .query(
+                    children,
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    val column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    if (column >= 0) {
+                        while (cursor.moveToNext()) cursor.getString(column)?.let(names::add)
+                    }
+                }
+        }
+        return names
     }
 
     private fun displayName(uri: Uri): String {
@@ -111,43 +268,6 @@ class MainActivity : ComponentActivity() {
             ?: "archivo"
     }
 
-    private fun clean(
-        inputUri: Uri,
-        outputUri: Uri,
-    ) {
-        working = true
-        render(CLEANING, busy = true)
-        val resolver = contentResolver
-        worker.execute {
-            val result =
-                CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) }).run(
-                    openInput = {
-                        resolver.openInputStream(inputUri)?.source()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open input: $inputUri"),
-                            )
-                    },
-                    openOutput = {
-                        resolver.openOutputStream(outputUri)?.sink()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open output: $outputUri"),
-                            )
-                    },
-                )
-            runOnUiThread {
-                working = false
-                if (!isFinishing && !isDestroyed) {
-                    val message =
-                        when (result) {
-                            is CleanResult.Cleaned -> result.message
-                            is CleanResult.Failed -> result.message
-                        }
-                    render(message)
-                }
-            }
-        }
-    }
-
     private fun render(
         text: String,
         busy: Boolean = false,
@@ -155,11 +275,13 @@ class MainActivity : ComponentActivity() {
         status.text = text
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         choose.isEnabled = !busy
+        skipConfirmation.isEnabled = !busy
     }
 
     private companion object {
         const val TAG = "MetaExorcist"
-        const val PROMPT = "Elige un archivo para limpiar sus metadatos."
+        const val FALLBACK_MIME = "application/octet-stream"
+        const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
         const val CLEANING = "Limpiando…"
     }
 }

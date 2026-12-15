@@ -147,9 +147,9 @@ tools/**
 | `A1b` | El **vocabulario** de la app en español, verificado **sin teléfono**, y las pruebas de la app dentro de la puerta | S4 | inline | ✅ **Hecho 2026-12-12** — `UserMessage`, 6 tests, y `:app:testDebugUnitTest` entra en `just test` |
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
 | `A2a` | **SAF y la pantalla mínima** (issue #20 parte 2): selector, progreso, resultado y llamada a `:core`, sin teléfono | S1, S3, S4, S6, S7 | inline | ✅ **Hecho 2026-12-14** — `MainActivity`, 16 pruebas de app, `just qa` verde → [`app-saf-screen.md`](./app-saf-screen.md) |
-| `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
+| `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ✅ **Hecho 2026-12-14** — `BatchFlow`, modal única, omisión solo copia → [`app-batch-consent.md`](./app-batch-consent.md) |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
-| `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ⬜ |
+| `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ✅ **Hecho 2026-12-14** — `BatchFlow.cancelled()` → `Idle`, sin carpeta ni engine → [`app-batch-consent.md`](./app-batch-consent.md) |
 | `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ⬜ |
 | `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ✅ **Hecho 2026-10-16** — `JpegSegments`, 3 tests |
 | `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ✅ **Hecho 2026-10-16** — `ExifTiff`, ambos órdenes de bytes, 4 tests |
@@ -382,3 +382,13 @@ a la pregunta que `valueOf` no respondía bien.
   [`app-saf-screen.md`](./app-saf-screen.md): SAF con `OpenDocument`/`CreateDocument`, pantalla
   mínima elegir → progreso → resultado, modo copia con sufijo `-cleaned` y el original intacto; los
   criterios que exigen teléfono siguen en #21.
+
+- **L9** — 2026-12-14, el owner eligió por `question` la pieza siguiente sobre `feat/app-saf-screen`,
+  verbatim:
+
+  > A3 + A5 completas: tanda y carpeta SAF (Recommended)
+
+  La unidad vive en [`app-batch-consent.md`](./app-batch-consent.md): selección múltiple
+  (`OpenMultipleDocuments`), una modal por tanda, omisión persistente en ajustes solo para modo copia
+  (S9), cancelar = no-op absoluto (A5) y carpeta SAF (`OpenDocumentTree`) como destino con nombres
+  `<nombre>-cleaned.<ext>` numerados. `A4` (replacement) y `A6` (no escribible) siguen fuera.
