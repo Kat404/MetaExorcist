@@ -85,7 +85,7 @@ def criterion_4_moov_never_grows():
 
 
 def criterion_5_chunk_offsets_identical():
-    """stco / co64 must be byte-identical between the original and the sanitized file."""
+    """stco / co64 of every surviving track must be byte-identical to the original."""
     checked = 0
     for orig in sorted(QA.glob("orig-*.mp4")):
         clean = orig.with_name(orig.name.replace("orig-", "clean-"))
@@ -93,28 +93,57 @@ def criterion_5_chunk_offsets_identical():
             continue
         a, b = orig.read_bytes(), clean.read_bytes()
         for tag in (b"stco", b"co64"):
-            for off, size in deep(a, 0, len(a), tag.decode()):
+            name = tag.decode()
+            before = set(deep(a, 0, len(a), name))
+            for off, size in deep(b, 0, len(b), name):
+                if (off, size) not in before:
+                    return False, f"{clean.name}: {name} moved or appeared"
                 if a[off : off + size] != b[off : off + size]:
-                    return False, f"{clean.name}: {tag.decode()} changed"
+                    return False, f"{clean.name}: {name} changed"
                 checked += 1
     if not checked:
         return False, "no stco/co64 found in any fixture"
     return True, f"{checked} chunk offset tables byte-identical"
 
 
+TELEMETRY_MARKERS = (b"GPMF-GPS-SECRET!", b"GPS5-LAT-SECRET!")
+
+
+def telemetry_span(mdat: bytes):
+    """Byte range covering the telemetry fixture's two sample payloads, if present."""
+    starts = [mdat.find(marker) for marker in TELEMETRY_MARKERS]
+    if any(start < 0 for start in starts):
+        return None
+    ends = [start + len(marker) for start, marker in zip(starts, TELEMETRY_MARKERS)]
+    return min(starts), max(ends)
+
+
 def criterion_6_mdat_copied_verbatim():
-    """A mdat carrying no SEI must be copied byte for byte; a hash proves it."""
+    """An mdat without SEI or telemetry is copied byte for byte; telemetry zeroes only its samples."""
     for orig in sorted(QA.glob("orig-*.mp4")):
         clean = orig.with_name(orig.name.replace("orig-", "clean-"))
         if not clean.exists():
             continue
         a, b = orig.read_bytes(), clean.read_bytes()
         for off, size in deep(a, 0, len(a), "mdat"):
-            if b"GPGGA" in a[off : off + size]:
+            original_mdat = a[off : off + size]
+            clean_mdat = b[off : off + size]
+            if b"GPGGA" in original_mdat:
                 continue  # the SEI fixture carries GPS inside mdat on purpose; see criterion 3
-            if a[off : off + size] != b[off : off + size]:
+            span = telemetry_span(original_mdat)
+            if span is not None:
+                start, end = span
+                if (
+                    clean_mdat[:start] != original_mdat[:start]
+                    or clean_mdat[end:] != original_mdat[end:]
+                ):
+                    return False, f"{clean.name}: mdat outside telemetry changed"
+                if any(clean_mdat[start:end]):
+                    return False, f"{clean.name}: telemetry samples not zeroed"
+                continue
+            if original_mdat != clean_mdat:
                 return False, f"{clean.name}: mdat differs"
-    return True, "every SEI-free mdat is byte-identical"
+    return True, "every SEI-free, telemetry-free mdat is byte-identical"
 
 
 def criterion_1_byte_exact_roundtrip():
@@ -210,13 +239,13 @@ MATRIX = [
     ),
     (
         "5",
-        "stco/co64 bit-idénticos al original",
+        "stco/co64 de las pistas conservadas bit-idénticos al original",
         "-",
         criterion_5_chunk_offsets_identical,
     ),
     (
         "6",
-        "un mdat sin SEI se copia byte a byte",
+        "un mdat sin SEI ni telemetría se copia byte a byte; en telemetría sólo sus muestras se ponen a cero",
         "-",
         criterion_6_mdat_copied_verbatim,
     ),

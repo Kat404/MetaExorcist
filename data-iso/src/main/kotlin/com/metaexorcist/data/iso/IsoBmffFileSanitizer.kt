@@ -109,6 +109,9 @@ object IsoBmffFileSanitizer {
                     result.moov
                 }
             }
+        if (boxes.count { it.type == TYPE_MOOV } > 1 && telemetryRanges.isNotEmpty()) {
+            refuseMultipleMoovsWithTelemetry()
+        }
         val mdatSpans =
             boxes
                 .filter { it.type == TYPE_MDAT }
@@ -146,6 +149,7 @@ private class StreamingFilePass(
 ) {
     private var sanitizedMoov = false
     private var fragmented = false
+    private var moovCount = 0
     private val telemetryRanges = mutableListOf<SampleRange>()
     private val mdatSpans = mutableListOf<SampleRange>()
     private var sourceOffset = 0L
@@ -177,8 +181,10 @@ private class StreamingFilePass(
         if (header.extendsToEnd) refuseMoovToEnd()
         val original = IsoBmffBox.read(source)
         sourceOffset += header.declaredSize
+        moovCount++
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
+        if (moovCount > 1 && telemetryRanges.isNotEmpty()) refuseMultipleMoovsWithTelemetry()
         sanitizedMoov = true
         if (spool != null) drainSpool(SampleRanges.merge(telemetryRanges))
         IsoBmffBox.write(result.moov, sink)
@@ -282,6 +288,12 @@ private fun refuseMoovToEnd(): Nothing =
         "The '$TYPE_MOOV' at the top level declares size 0, which means it runs to the " +
             "end of the file; that length cannot be kept when sanitizing shrinks it, so " +
             "the file is refused",
+    )
+
+private fun refuseMultipleMoovsWithTelemetry(): Nothing =
+    throw IsoBmffParseException(
+        "File has more than one '$TYPE_MOOV' box and a telemetry track; which sample table " +
+            "to trust is ambiguous, so the file is refused",
     )
 
 /** Every top-level box of [input], located by reading **only** their headers. */

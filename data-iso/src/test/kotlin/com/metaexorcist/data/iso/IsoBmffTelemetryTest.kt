@@ -251,9 +251,9 @@ class IsoBmffTelemetryTest {
         assertTrue(replaced.payload.all { it == 0.toByte() }, "el payload del trak antiguo queda a ceros")
         assertEquals("trak", children[2].type, "la pista de vídeo sigue siendo trak")
         assertEquals(
-            listOf(SampleRange(1000, 1016), SampleRange(1016, 1032)),
+            listOf(SampleRange(1000, 1032)),
             result.telemetryRanges,
-            "las dos muestras de 16 bytes se localizan con stsc/stco/stsz",
+            "las dos muestras contiguas de 16 bytes se localizan con stsc/stco/stsz",
         )
         assertTrue(containsBytes(telemetry, "gpmd".toByteArray()), "prueba de control: el trak original lo tiene")
     }
@@ -312,8 +312,7 @@ class IsoBmffTelemetryTest {
 
         assertEquals(
             listOf(
-                SampleRange(first, first + 10),
-                SampleRange(first + 10, first + 30),
+                SampleRange(first, first + 30),
                 SampleRange(second, second + 30),
             ),
             ranges,
@@ -511,6 +510,96 @@ class IsoBmffTelemetryTest {
         val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
 
         assertEquals(byStream.message, bySeekable.message)
+    }
+
+    @Test
+    fun `a telemetry track with chunk offsets but no stsz or stz2 is refused, not declared clean`() {
+        val video = ByteArray(16) { 0x5A }
+        val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val videoTrak =
+            trak("vide", stbl("avc1", listOf(16), stsc(listOf(Triple(1, 1, 1))), stco(listOf(payloadStart))))
+        val telemetryStbl =
+            box(
+                "stbl",
+                concat(
+                    stsd("gpmd"),
+                    stts(1),
+                    stsc(listOf(Triple(1, 1, 1))),
+                    stco(listOf(payloadStart + 16)),
+                ),
+            )
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), videoTrak, trak("meta", telemetryStbl)))
+        val input = concat(ftypBytes, box("mdat", concat(video, secret)), moovBytes)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+
+        assertEquals(byStream.message, bySeekable.message)
+        assertTrue(byStream.message!!.contains("stsz"), byStream.message)
+    }
+
+    @Test
+    fun `a constant stsz with an absurd sample count is refused as a parse error, never OutOfMemoryError`() {
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val hugeStsz = box("stsz", concat(byteArrayOf(0, 0, 0, 0), be32(4), be32(Int.MAX_VALUE.toLong())))
+        val telemetryStbl =
+            box(
+                "stbl",
+                concat(
+                    stsd("gpmd"),
+                    stts(1),
+                    stsc(listOf(Triple(1, 1, 1))),
+                    hugeStsz,
+                    stco(listOf(payloadStart)),
+                ),
+            )
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), trak("meta", telemetryStbl)))
+        val input = concat(ftypBytes, box("mdat", ByteArray(64) { 0x33 }), moovBytes)
+
+        assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+    }
+
+    @Test
+    fun `a file with two moov boxes and a telemetry track is refused by both routes with the same message`() {
+        val video = ByteArray(16) { 0x71 }
+        val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val firstMoov =
+            box(
+                "moov",
+                concat(
+                    box("mvhd", ByteArray(20)),
+                    trak("vide", stbl("avc1", listOf(16), stsc(listOf(Triple(1, 1, 1))), stco(listOf(payloadStart)))),
+                ),
+            )
+        val secondMoov =
+            box(
+                "moov",
+                concat(
+                    box("mvhd", ByteArray(20)),
+                    trak(
+                        "meta",
+                        stbl(
+                            "gpmd",
+                            listOf(secret.size),
+                            stsc(listOf(Triple(1, 1, 1))),
+                            stco(listOf(payloadStart + 16)),
+                        ),
+                    ),
+                ),
+            )
+        val input = concat(ftypBytes, box("mdat", concat(video, secret)), firstMoov, secondMoov)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+
+        assertEquals(byStream.message, bySeekable.message)
+        assertTrue(byStream.message!!.contains("more than one"), byStream.message)
     }
 
     private fun indexOf(

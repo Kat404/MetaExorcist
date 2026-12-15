@@ -6,14 +6,33 @@ import okio.Buffer
 private sealed interface SampleSizes {
     val count: Int
 
-    fun sizeAt(index: Int): Long
+    /** Total bytes of the [sampleCount] samples starting at [startIndex], rejecting overflow. */
+    fun chunkBytes(
+        startIndex: Int,
+        sampleCount: Int,
+    ): Long
 }
+
+private fun sampleOverflow(sampleIndex: Int): Nothing =
+    throw IsoBmffParseException("Telemetry track sample offset overflows 64 bits at sample $sampleIndex")
+
+private fun sampleTablesFail(message: String): Nothing = throw IsoBmffParseException(message)
 
 private class ConstantSampleSizes(
     override val count: Int,
     private val constant: Long,
 ) : SampleSizes {
-    override fun sizeAt(index: Int): Long = constant
+    override fun chunkBytes(
+        startIndex: Int,
+        sampleCount: Int,
+    ): Long =
+        if (sampleCount == 0) {
+            0L
+        } else if (sampleCount.toLong() > Long.MAX_VALUE / constant) {
+            sampleOverflow(startIndex)
+        } else {
+            sampleCount.toLong() * constant
+        }
 }
 
 private class ListedSampleSizes(
@@ -21,7 +40,18 @@ private class ListedSampleSizes(
 ) : SampleSizes {
     override val count: Int get() = values.size
 
-    override fun sizeAt(index: Int): Long = values[index]
+    override fun chunkBytes(
+        startIndex: Int,
+        sampleCount: Int,
+    ): Long {
+        var total = 0L
+        for (index in startIndex until startIndex + sampleCount) {
+            val size = values[index]
+            if (size > Long.MAX_VALUE - total) sampleOverflow(index)
+            total += size
+        }
+        return total
+    }
 }
 
 /**
@@ -74,19 +104,24 @@ internal object IsoBmffSampleTables {
             IsoBmffBoxSequence
                 .readAll(Buffer().write(stbl.payload), boundedBy = stbl.payload.size.toLong())
                 .associateBy { it.type }
-        val usableSizes = sizes(tables)?.takeIf { it.count > 0 } ?: return emptyList()
+        val sampleSizes =
+            sizes(tables)
+                ?: sampleTablesFail(
+                    "Telemetry track has no '$TYPE_STSZ' or '$TYPE_STZ2' box, so its samples cannot be located",
+                )
+        if (sampleSizes.count == 0) return emptyList()
         val chunkOffsets =
             tables[TYPE_STCO]?.let { chunkOffsets(it, TYPE_STCO) }
                 ?: tables[TYPE_CO64]?.let { chunkOffsets(it, TYPE_CO64) }
-                ?: throw IsoBmffParseException(
-                    "Telemetry track has ${usableSizes.count} sample(s) but no '$TYPE_STCO' or '$TYPE_CO64' box",
+                ?: sampleTablesFail(
+                    "Telemetry track has ${sampleSizes.count} sample(s) but no '$TYPE_STCO' or '$TYPE_CO64' box",
                 )
         val stsc =
             tables[TYPE_STSC]
-                ?: throw IsoBmffParseException(
-                    "Telemetry track has ${usableSizes.count} sample(s) but no '$TYPE_STSC' box",
+                ?: sampleTablesFail(
+                    "Telemetry track has ${sampleSizes.count} sample(s) but no '$TYPE_STSC' box",
                 )
-        return walk(usableSizes, chunkOffsets, samplesPerChunk(stsc, chunkOffsets.size))
+        return walk(sampleSizes, chunkOffsets, samplesPerChunk(stsc, chunkOffsets.size))
     }
 
     private fun sizes(tables: Map<String, IsoBmffBox>): SampleSizes? =
@@ -220,27 +255,26 @@ internal object IsoBmffSampleTables {
         chunkOffsets: List<Long>,
         perChunk: IntArray,
     ): List<SampleRange> {
-        val ranges = ArrayList<SampleRange>(sizes.count)
+        val mappedSamples = perChunk.sumOf { it.toLong() }
+        if (mappedSamples > sizes.count) {
+            throw IsoBmffParseException(
+                "Telemetry track sample table maps more samples than its '$TYPE_STSZ'/'$TYPE_STZ2' declares",
+            )
+        }
+        if (mappedSamples < sizes.count) {
+            throw IsoBmffParseException(
+                "Telemetry track sample table covers $mappedSamples of ${sizes.count} samples",
+            )
+        }
+        val ranges = ArrayList<SampleRange>(chunkOffsets.size)
         var sampleIndex = 0
         for (chunkIndex in chunkOffsets.indices) {
-            var offset = chunkOffsets[chunkIndex]
-            repeat(perChunk[chunkIndex]) {
-                if (sampleIndex >= sizes.count) {
-                    throw IsoBmffParseException(
-                        "Telemetry track sample table maps more samples than its '$TYPE_STSZ'/'$TYPE_STZ2' declares",
-                    )
-                }
-                val size = sizes.sizeAt(sampleIndex)
-                val end = sampleEnd(offset, size, sampleIndex)
-                if (size > 0L) ranges.add(SampleRange(offset, end))
-                offset = end
-                sampleIndex++
-            }
-        }
-        if (sampleIndex != sizes.count) {
-            throw IsoBmffParseException(
-                "Telemetry track sample table covers $sampleIndex of ${sizes.count} samples",
-            )
+            val sampleCount = perChunk[chunkIndex]
+            val bytes = sizes.chunkBytes(sampleIndex, sampleCount)
+            val start = chunkOffsets[chunkIndex]
+            val end = sampleEnd(start, bytes, sampleIndex)
+            if (bytes > 0L) ranges.add(SampleRange(start, end))
+            sampleIndex += sampleCount
         }
         return ranges
     }
@@ -250,9 +284,7 @@ internal object IsoBmffSampleTables {
         size: Long,
         sampleIndex: Int,
     ): Long {
-        if (size > Long.MAX_VALUE - offset) {
-            throw IsoBmffParseException("Telemetry track sample offset overflows 64 bits at sample $sampleIndex")
-        }
+        if (size > Long.MAX_VALUE - offset) sampleOverflow(sampleIndex)
         return offset + size
     }
 

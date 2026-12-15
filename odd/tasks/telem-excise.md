@@ -86,6 +86,8 @@ core/src/main/kotlin/com/metaexorcist/core/**
 core/src/test/kotlin/com/metaexorcist/core/**
 tools/generate-fixtures.sh
 tools/mp4-fixtures.py
+tools/acceptance.py
+justfile
 README.md
 AGENTS.md
 ```
@@ -95,10 +97,10 @@ AGENTS.md
 | ID | Tarea | Spec | Ruta | Estado |
 |---|---|---|---|---|
 | `T1` | `IsoBmffTelemetry`: detección de pista (`hdlr`/`stsd`) y cálculo de rangos de muestras (`stsz`/`stz2`, `stsc`, `stco`/`co64`) con validación; pruebas unitarias (RED antes que GREEN) | S3, S5 | inline | ✅ **Hecho 2026-12-15** — `IsoBmffTelemetry`/`IsoBmffSampleTables`, 8 pruebas |
-| `T2` | `IsoBmffMoovSanitizer`: reemplazo del `trak` por `free` zeroed del mismo tamaño y recogida de rangos; prueba en `IsoBmffMoovSanitizerTest` | S4 | inline | ✅ **Hecho 2026-12-15** — `sanitizeWithTelemetry`, rango y `free` same-size |
+| `T2` | `IsoBmffMoovSanitizer`: reemplazo del `trak` por `free` zeroed del mismo tamaño y recogida de rangos; prueba en `IsoBmffTelemetryTest` | S4 | inline | ✅ **Hecho 2026-12-15** — `sanitizeWithTelemetry`, rango y `free` same-size |
 | `T3` | `IsoBmffFileSanitizer`: puesta a cero de rangos en `mdat` en ambas rutas, spool temporal para `mdat` antes de `moov`, validación y misma salida; pruebas de rutas y fichero | S5, S6 | inline | ✅ **Hecho 2026-12-15** — `SampleRanges`, `StreamingFilePass`, seekable |
 | `T4` | Fixture `telemetry-gpmd.mp4` en `mp4-fixtures.py`/generador con autoverificación y `ffprobe`/decodificación; evidencia | S2, S3 | inline | ✅ **Hecho 2026-12-15** — `ffprobe` ve `data,gpmd`; clean sólo `video,avc1`; `framemd5` idéntico |
-| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | 🟡 **Local verde 2026-12-15** — verificación y revisión en el PR |
+| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | 🟡 **Local y bloqueadores de verificación corregidos 2026-12-15** — esperando CodeRabbit en el PR #85 |
 
 ## Progreso
 
@@ -107,8 +109,9 @@ AGENTS.md
 **Qué**: el motor identifica pistas de telemetría (`hdlr` `meta`/`subt` o sample entry `gpmd`/`djmd`/`mett`), sustituye su `trak` en `moov` por un `free` del mismo tamaño con el payload a ceros, y sobrescribe con `0x00` los bytes de sus muestras en `mdat` usando las tablas `stsz`/`stz2`, `stsc`, `stco`/`co64`. El resto de `mdat` se copia bit a bit idéntico; el fichero conserva longitud y offsets.
 
 **Medido**:
-- **RED**: `:data-iso:compileTestKotlin` falló por `IsoBmffTelemetry`, `SampleRange` y `sanitizeWithTelemetry` inexistentes; tras implementar, `IsoBmffTelemetryTest` corre **8 pruebas** (detección por hdlr/stsd, `stsz`/`stz2`/`stsc`/`stco`/`co64`, moov antes/después de mdat, mismas bytes en ambas rutas, rango fuera de mdat y tabla inconsistente rechazados, fixture real).
-- `:data-iso:test` 164 pruebas, `:core:test` 99, `:app:testDebugUnitTest` 75; `just qa` completo en verde (incluye `qa-playback`, `qa-oracle`, `qa-oracle-fields` con la fixture nueva).
+- **RED**: `:data-iso:compileTestKotlin` falló por `IsoBmffTelemetry`, `SampleRange` y `sanitizeWithTelemetry` inexistentes; tras implementar, `IsoBmffTelemetryTest` corre **11 pruebas** (detección por hdlr/stsd, `stsz`/`stz2`/`stsc`/`stco`/`co64`, moov antes/después de mdat, mismas bytes en ambas rutas, rango fuera de mdat y tabla inconsistente rechazados, ausencia de `stsz`/`stz2` rechazada, `stsz` constante con conteo absurdo rechazado sin OOM, dos `moov` con telemetría rechazados igual en ambas rutas, fixture real).
+- `:data-iso:test` 167 pruebas, `:core:test` 99, `:app:testDebugUnitTest` 75; `just qa` completo en verde (incluye `qa-playback`, `qa-oracle` con la fixture nueva).
+- `just qa-oracle-fields` ✓ (`MetaFormat` de `gpmd` está en `EXPECTED` porque la pista se elimina); `just qa-acceptance` ✓ 7 PASS · 0 FAIL · 1 NO PROBADO declarado (criterio 3).
 - Fixture `telemetry-gpmd.mp4`: `ffprobe` original ve `video,avc1 | data,gpmd`; saneado sólo `video,avc1`; `rg` no encuentra `gpmf`/`GPS5`/`gpmd` en `clean-`; `framemd5` orig vs clean idéntico.
 - `ruff check tools/`, `ruff format --check tools/`, `ty check tools/` ✓; `just lint`/`:data-iso:check` ✓ sin cambios de API pública.
 
@@ -117,6 +120,16 @@ AGENTS.md
 - `moov`: `trak` de telemetría → `free` del mismo tamaño total con payload a ceros; el padder sigue cubriendo la reducción de `meta`/`udta`.
 - `mdat`: sólo se ponen a cero los rangos de muestras de la pista de telemetría; un rango fuera de todo `mdat` o tablas inconsistentes lanzan `IsoBmffParseException` en ambas rutas con el mismo mensaje.
 - Streaming: si `mdat` aparece antes de `moov`, se guarda ese tramo en un temporal privado (`metaexorcist-telem-*.tmp`) hasta leer el `moov`, se reproduce con los rangos a ceros y se borra siempre en `finally`; el heap no crece con el fichero.
+
+### Correcciones tras la verificación independiente (2026-12-15)
+
+La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nueva o puerta verde:
+
+- **B1 — falta `stsz`/`stz2`**: una pista de telemetría con tablas de chunks pero sin tabla de tamaños ya no se declara limpia: `IsoBmffSampleTables.ranges` lanza `IsoBmffParseException` en ambas rutas.
+- **B2 — `stsz` constante con conteo absurdo**: los rangos se agrupan por chunk y el conteo se valida contra `stsc` antes de reservar memoria; `sample_count = Int.MAX_VALUE` lanza `IsoBmffParseException`, nunca `OutOfMemoryError` (prueba nueva con ambas rutas).
+- **B3 — dos `moov` con telemetría**: la ruta streaming podía dejar muestras de un segundo `moov` sin poner a cero. Ahora ambas rutas rechazan con el mismo `IsoBmffParseException` un fichero con más de un `moov` y telemetría; los ficheros con varios `moov` sin telemetría conservan el comportamiento anterior (S7).
+- **B4 — `qa-oracle-fields`**: `mat2 -s` reporta `MetaFormat` (`gpmd`) en el original; se clasifica en `EXPECTED` porque TELEM elimina la pista entera. `just qa` no ejecuta `qa-oracle-fields` ni `qa-acceptance` (sí `ci-gate`); ambas se corrieron aparte y quedan verdes.
+- **B5 — `qa-acceptance`**: el criterio 5 ahora exige que los `stco`/`co64` de las pistas conservadas sean bit-idénticos en el mismo offset (el de la pista de telemetría desaparece a propósito); el criterio 6 sigue exigiendo el `mdat` bit a bit idéntico salvo SEI o telemetría, y en telemetría comprueba que sólo el tramo de sus muestras queda a cero. `just qa-acceptance` queda 7 PASS · 0 FAIL · 1 NO PROBADO declarado.
 
 ## Log
 
@@ -142,3 +155,5 @@ just qa-manifest
 - **L1** — 2026-12-15, el owner eligió por `question` **TELEM — excise de pista de telemetría**,
   pidiendo verificar documentación con Context7 y web, usar CodeGraph y esperar la revisión de
   CodeRabbit en el PR.
+
+- **L2** — 2026-12-15, corrección de los bloqueadores B1–B5 de `gentle-ai-verify` sobre `feat/telem` (PR #85): rechazo de pistas sin `stsz`/`stz2`, conteo constante absurdo sin OOM (rangos por chunk), rechazo simétrico de dos `moov` con telemetría, `MetaFormat` en el allowlist de `qa-oracle-fields` y criterios 5/6 de `acceptance.py` adaptados a la pista de telemetría eliminada. Evidencia: `:data-iso:test` 167 · `:core:test` 99 · `:app:testDebugUnitTest` 75; `just qa`, `just qa-oracle-fields` y `just qa-acceptance` verdes; herramientas `ruff`/`ty` verdes. Pendiente: revisión de CodeRabbit antes de mergear.

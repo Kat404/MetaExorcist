@@ -154,11 +154,12 @@ object IsoBmffMoovSanitizer {
     private val TIMESTAMP_TYPES = setOf("mvhd", "tkhd", "mdhd")
 
     /**
-     * Returns a rebuilt `moov` with every [REMOVED_TYPES] box gone from it at any depth and every
-     * timestamp in it zeroed.
+     * Returns a rebuilt `moov` with every [REMOVED_TYPES] box gone from it at any depth, every
+     * timestamp in it zeroed and every telemetry `trak` replaced by a zeroed `free` of the same size.
      *
-     * The result is never larger than [moov] and is smaller whenever anything was removed. See the
-     * class documentation for why placing it back in a file is `ISO-1.5`'s problem and not this one's.
+     * The result is never larger than [moov] and is smaller whenever anything was removed after the
+     * telemetry replacement. See the class documentation for why placing it back in a file is
+     * `ISO-1.5`'s problem and not this one's.
      *
      * @throws IsoBmffParseException if a child declares `size == 0`, if a header box declares a
      *   version above 1, or if a header box payload is too short for the layout its version implies.

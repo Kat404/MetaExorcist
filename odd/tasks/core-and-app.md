@@ -409,3 +409,5 @@ a la pregunta que `valueOf` no respondía bien.
   [`telem-excise.md`](./telem-excise.md): detección de pistas `gpmd`/`djmd`/`mett`/`subt` por
   handler/sample entry, `trak` → `free` a ceros del mismo tamaño, muestras de `mdat` a ceros por
   tablas `stbl` y paridad de las dos rutas (spool temporal en streaming si `mdat` precede a `moov`).
+
+- **L12** — 2026-12-15, TELEM (PR #85) cerró los bloqueadores de la verificación independiente antes de pedir revisión a CodeRabbit: `stsz`/`stz2` ausente se rechaza, `stsz` constante absurdo no provoca `OutOfMemoryError`, dos `moov` con telemetría se rechazan igual en ambas rutas y `qa-oracle-fields`/`qa-acceptance` quedan verdes con la fixture `telemetry-gpmd.mp4`. Evidencia en [`telem-excise.md`](./telem-excise.md) §Correcciones.
