@@ -164,7 +164,13 @@ La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nue
   UP-TO-DATE de `JustfileContractTest`.
 - **Tradeoff documentado**: la ruta streaming necesita el spool cuando `mdat` precede a `moov` para
   conocer los rangos; un fallo de disco temporal durante esa fase es un límite aceptado (la copia
-  directa del base no podía enmascarar muestras sin rewind). Se registra como riesgo residual.
+  directa del base no podía enmascarar muestras sin rewind). En filesystems sin vista POSIX el
+  streaming con `mdat` antes de `moov` se rechaza de forma explícita en vez de crear un spool
+  legible; es el comportamiento seguro acordado.
+- **API pública `IsoBmffMoovSanitizer.sanitize`**: el saneado de un `moov` suelto ya no excisa pistas
+  de telemetría (no puede devolver los rangos de muestras para ponerlas a cero); conserva el
+  comportamiento del base y solo `sanitizeWithTelemetry`/las rutas de fichero completo hacen TELEM.
+  Prueba añadida en `IsoBmffTelemetryTest`.
 
 ## Log
 
@@ -201,3 +207,8 @@ just qa-manifest
   spool se crea atómicamente con permisos POSIX de propietario (y se rechaza fuera de POSIX), la
   relectura de verificación traduce `IOException` a `IsoBmffParseException` y `:core:test` declara
   `justfile` como input. `just qa` verde.
+
+- **L6** — 2026-12-15, revisión posterior de CodeRabbit (arquitectura): se separa el TELEM de
+  `IsoBmffMoovSanitizer.sanitize` (moov suelto) para no ocultar una pista cuyas muestras no puede
+  vaciar; el spool de streaming sigue rechazándose en filesystems no POSIX (tradeoff de seguridad
+  documentado). `:data-iso:check :core:check` y `just qa` verdes.

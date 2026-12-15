@@ -56,6 +56,12 @@ class IsoBmffTelemetryTest {
             "las dos muestras contiguas de 16 bytes se localizan con stsc/stco/stsz",
         )
         assertTrue(containsBytes(telemetry, "gpmd".toByteArray()), "prueba de control: el trak original lo tiene")
+        val standalone = IsoBmffBoxSequence.readAll(Buffer().write(IsoBmffMoovSanitizer.sanitize(originalMoov).payload))
+        assertEquals(
+            "trak",
+            standalone[1].type,
+            "el sanitize público de un moov suelto no oculta la pista sin poder vaciar sus muestras",
+        )
     }
 
     @Test

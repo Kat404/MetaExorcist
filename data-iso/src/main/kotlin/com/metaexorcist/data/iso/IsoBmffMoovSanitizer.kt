@@ -154,24 +154,31 @@ object IsoBmffMoovSanitizer {
     private val TIMESTAMP_TYPES = setOf("mvhd", "tkhd", "mdhd")
 
     /**
-     * Returns a rebuilt `moov` with every [REMOVED_TYPES] box gone from it at any depth, every
-     * timestamp in it zeroed and every telemetry `trak` replaced by a zeroed `free` of the same size.
+     * Returns a rebuilt `moov` with every [REMOVED_TYPES] box gone from it at any depth and every
+     * timestamp in it zeroed. The standalone method does not hide telemetry tracks: it has no return
+     * value for their sample ranges, so excising them here would leave recoverable samples behind an
+     * apparently cleaned movie box. Whole-file callers use [sanitizeWithTelemetry].
      *
-     * The result is never larger than [moov] and is smaller whenever anything was removed after the
-     * telemetry replacement. See the class documentation for why placing it back in a file is
-     * `ISO-1.5`'s problem and not this one's.
+     * The result is never larger than [moov] and is smaller whenever anything was removed. See the
+     * class documentation for why placing it back in a file is `ISO-1.5`'s problem and not this one's.
      *
      * @throws IsoBmffParseException if a child declares `size == 0`, if a header box declares a
      *   version above 1, or if a header box payload is too short for the layout its version implies.
      */
-    fun sanitize(moov: IsoBmffBox): IsoBmffBox = sanitizeWithTelemetry(moov).moov
+    fun sanitize(moov: IsoBmffBox): IsoBmffBox = sanitizeInternal(moov, exciseTelemetry = false).moov
 
     /**
      * The same pass as [sanitize], plus TELEM: every telemetry `trak` is replaced by a zeroed
      * `free` box of the same total size, and the sample ranges that track named are returned so the
      * file sanitizer can zero those bytes in `mdat`.
      */
-    internal fun sanitizeWithTelemetry(moov: IsoBmffBox): SanitizedMoov {
+    internal fun sanitizeWithTelemetry(moov: IsoBmffBox): SanitizedMoov =
+        sanitizeInternal(moov, exciseTelemetry = true)
+
+    private fun sanitizeInternal(
+        moov: IsoBmffBox,
+        exciseTelemetry: Boolean,
+    ): SanitizedMoov {
         require(moov.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be sanitized, got '${moov.type}'" }
         // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
         // reader would give them.
@@ -180,9 +187,17 @@ object IsoBmffMoovSanitizer {
         val rebuilt =
             rebuild(
                 moov,
-                payloadOf(sanitizeChildren(moov.payload, depth = 2, telemetryRanges, retainedTracks)),
+                payloadOf(
+                    sanitizeChildren(
+                        moov.payload,
+                        depth = 2,
+                        telemetryRanges,
+                        retainedTracks,
+                        exciseTelemetry,
+                    ),
+                ),
             )
-        refuseRetainedOverlap(telemetryRanges, retainedTracks)
+        if (exciseTelemetry) refuseRetainedOverlap(telemetryRanges, retainedTracks)
         return SanitizedMoov(rebuilt, telemetryRanges)
     }
 
@@ -203,6 +218,7 @@ object IsoBmffMoovSanitizer {
         depth: Int,
         telemetryRanges: MutableList<SampleRange>,
         retainedTracks: MutableList<IsoBmffBox>,
+        exciseTelemetry: Boolean,
     ): List<IsoBmffBox> {
         // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
         // container that sits exactly at the limit with no children is a file the reader accepts too.
@@ -221,14 +237,16 @@ object IsoBmffMoovSanitizer {
                         "sibling after it; a structure that ambiguous cannot be rewritten safely",
                 )
             }
-            val isTelemetry = child.type == TYPE_TRAK && IsoBmffTelemetry.isTelemetryTrack(child)
-            if (child.type == TYPE_TRAK && !isTelemetry) retainedTracks.add(child)
-            when {
-                child.type in REMOVED_TYPES -> Unit
-                isTelemetry -> {
+            if (exciseTelemetry && child.type == TYPE_TRAK) {
+                if (IsoBmffTelemetry.isTelemetryTrack(child)) {
                     telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
                     kept.add(zeroedFree(child))
+                    continue
                 }
+                retainedTracks.add(child)
+            }
+            when {
+                child.type in REMOVED_TYPES -> Unit
                 child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
                 child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
                 child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
@@ -236,7 +254,13 @@ object IsoBmffMoovSanitizer {
                         rebuild(
                             child,
                             payloadOf(
-                                sanitizeChildren(child.payload, depth + 1, telemetryRanges, retainedTracks),
+                                sanitizeChildren(
+                                    child.payload,
+                                    depth + 1,
+                                    telemetryRanges,
+                                    retainedTracks,
+                                    exciseTelemetry,
+                                ),
                             ),
                         ),
                     )
