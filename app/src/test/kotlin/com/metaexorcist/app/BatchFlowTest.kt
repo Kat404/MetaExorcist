@@ -33,6 +33,23 @@ class BatchFlowTest {
     }
 
     @Test
+    fun `the modal warns that replacement overwrites the original and cannot be undone`() {
+        val flow = BatchFlow(FakeSettings(skip = false), SaveMode.REPLACEMENT)
+
+        val message = (flow.picked(listOf("a", "b")) as BatchStep.AskConfirmation).message
+
+        assertTrue(message.contains("reemplazará"), "dice que reemplaza: $message")
+        assertTrue(message.contains("no se puede deshacer"), "avisa de que es irreversible: $message")
+        assertFalse(message.contains("no se modifican"), "no miente sobre el original: $message")
+    }
+
+    @Test
+    fun `only copy mode asks for a destination folder`() {
+        assertTrue(SaveMode.COPY.asksForFolder)
+        assertFalse(SaveMode.REPLACEMENT.asksForFolder, "S10: replacement no pide carpeta ni barre")
+    }
+
+    @Test
     fun `the modal wording changes for a single file`() {
         val flow = BatchFlow(FakeSettings(skip = false))
 

@@ -148,9 +148,9 @@ tools/**
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
 | `A2a` | **SAF y la pantalla mínima** (issue #20 parte 2): selector, progreso, resultado y llamada a `:core`, sin teléfono | S1, S3, S4, S6, S7 | inline | ✅ **Hecho 2026-12-14** — `MainActivity`, pruebas JVM de la app, `just qa` verde → [`app-saf-screen.md`](./app-saf-screen.md) |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ✅ **Hecho 2026-12-14** — `BatchFlow`, modal única, omisión solo copia → [`app-batch-consent.md`](./app-batch-consent.md) |
-| `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
+| `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ✅ **Hecho 2026-12-14** — selector de modos, `replaceBatch` sin carpeta/barrido → [`app-replacement.md`](./app-replacement.md) |
 | `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ✅ **Hecho 2026-12-14** — `BatchFlow.cancelled()` → `Idle`, sin carpeta ni engine → [`app-batch-consent.md`](./app-batch-consent.md) |
-| `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ⬜ |
+| `A6` | Fichero no escribible en replacement: se salta, se informa con su motivo | S11 | inline | ✅ **Hecho 2026-12-14** — `Skipped` con motivo y el lote sigue, sin fallback a copia → [`app-replacement.md`](./app-replacement.md) |
 | `J1` | Parser de segmentos JPEG: `SOI`, `APP1`, `SOS`, `EOI` | — | inline | ✅ **Hecho 2026-10-16** — `JpegSegments`, 3 tests |
 | `J2` | Parser de IFD: endianness, offsets anidados, cadenas | — | inline | ✅ **Hecho 2026-10-16** — `ExifTiff`, ambos órdenes de bytes, 4 tests |
 | `J3` | Borrado del GPS IFD y del `IFD1` embebido → cierra **V1 del plan viejo** | — | inline | ✅ **Hecho 2026-12-09** — `JpegSanitizer`, y `just qa-image` pasa de medidor a **puerta** |
@@ -392,3 +392,13 @@ a la pregunta que `valueOf` no respondía bien.
   (`OpenMultipleDocuments`), una modal por tanda, omisión persistente en ajustes solo para modo copia
   (S9), cancelar = no-op absoluto (A5) y carpeta SAF (`OpenDocumentTree`) como destino con nombres
   `<nombre>-cleaned.<ext>` numerados. `A4` (replacement) y `A6` (no escribible) siguen fuera.
+
+- **L10** — 2026-12-14, el owner eligió por `question` la pieza siguiente sobre
+  `feat/app-batch-consent`, verbatim:
+
+  > A4 + A6 — modo replacement completo (Recommended)
+
+  La unidad vive en [`app-replacement.md`](./app-replacement.md): selector de modo en la UI,
+  replacement solo sobre los Uri elegidos (sin carpeta ni barrido, S10), modal siempre obligatoria en
+  replacement (S9), sobrescritura del contenido vía Uri escribible (S11) y fichero no escribible se
+  salta y se informa con su motivo (A6).

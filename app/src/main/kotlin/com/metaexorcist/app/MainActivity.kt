@@ -8,6 +8,8 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -16,13 +18,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 
 /**
- * The minimal screen of issue #20 with the batch consent of A3 + A5.
+ * The minimal screen of issue #20 with batch consent and the replacement mode of A4 + A6.
  *
  * The user picks one or more files with `OpenMultipleDocuments`, confirms **once** in a modal that
- * says what will happen and how many files (unless the copy-mode omission is saved), and then
- * chooses a destination folder with `OpenDocumentTree`. Each output is a new document named
- * `<nombre>-cleaned.<ext>`, numbered if the folder already has that name. Originals are only ever
- * opened for reading.
+ * says what will happen and how many files (unless the copy-mode omission is saved and the mode is
+ * copy), and then either chooses a destination folder (`OpenDocumentTree`) for copies or replaces
+ * the chosen documents in place. Originals are only ever opened for writing by replacement.
  *
  * Cancelling the modal is an absolute no-op: the batch is forgotten, no folder is requested, no
  * stream is opened and the engine is never reached. The flow, the worker and its outcomes live in
@@ -39,6 +40,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
     private lateinit var skipConfirmation: CheckBox
+    private lateinit var copyMode: RadioButton
+    private lateinit var replaceMode: RadioButton
+    private var chosenMode: SaveMode = SaveMode.COPY
     private var dialog: AlertDialog? = null
     private var dialogMessage: String? = null
 
@@ -51,7 +55,7 @@ class MainActivity : ComponentActivity() {
 
     private val openInputs =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (model.filesPicked(uris, settings)) chooseFolder.launch(null)
+            if (model.filesPicked(uris, chosenMode, settings)) chooseFolder.launch(null)
         }
 
     private val chooseFolder =
@@ -61,6 +65,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        chosenMode =
+            savedInstanceState?.getString(KEY_MODE)?.let { stored ->
+                runCatching { SaveMode.valueOf(stored) }.getOrDefault(SaveMode.COPY)
+            } ?: SaveMode.COPY
         settings = PreferenceConsentSettings(applicationContext)
         onBackPressedDispatcher.addCallback(this, backBlocker)
         setContentView(buildScreen())
@@ -69,6 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(KEY_MODE, chosenMode.name)
         model.saveState(outState)
     }
 
@@ -111,6 +120,27 @@ class MainActivity : ComponentActivity() {
         )
         progress = ProgressBar(this).apply { visibility = View.GONE }
         layout.addView(progress)
+        val modes =
+            RadioGroup(this).apply {
+                orientation = RadioGroup.VERTICAL
+            }
+        copyMode =
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Copia limpia (recomendado)"
+            }
+        replaceMode =
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Reemplazar el original (lo sobrescribe)"
+            }
+        modes.addView(copyMode)
+        modes.addView(replaceMode)
+        modes.check(if (chosenMode == SaveMode.REPLACEMENT) replaceMode.id else copyMode.id)
+        modes.setOnCheckedChangeListener { _, checkedId ->
+            chosenMode = if (checkedId == replaceMode.id) SaveMode.REPLACEMENT else SaveMode.COPY
+        }
+        layout.addView(modes)
         choose =
             Button(this).apply {
                 text = "Elegir archivos"
@@ -191,9 +221,12 @@ class MainActivity : ComponentActivity() {
     private fun setControls(enabled: Boolean) {
         choose.isEnabled = enabled
         skipConfirmation.isEnabled = enabled
+        copyMode.isEnabled = enabled
+        replaceMode.isEnabled = enabled
     }
 
     private companion object {
+        const val KEY_MODE = "chosen-mode"
         const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
     }
 }

@@ -33,6 +33,9 @@ object UserMessage {
             else -> UNEXPECTED
         }
 
+    /** The message for a replacement the provider refused to let us write (S11). */
+    fun notWritable(): String = NOT_WRITABLE
+
     /** The message for a success: what was cleaned, by name. */
     fun of(format: FileFormat): String =
         when (format) {
@@ -73,4 +76,8 @@ object UserMessage {
 
     private const val UNEXPECTED =
         "Algo ha fallado de una forma que no esperábamos, así que no se ha cambiado nada."
+
+    private const val NOT_WRITABLE =
+        "El proveedor de archivos no permite escribir en este documento, así que se ha saltado sin " +
+            "cambiar nada."
 }

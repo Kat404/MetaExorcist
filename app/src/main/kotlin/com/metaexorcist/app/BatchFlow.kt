@@ -37,7 +37,7 @@ class BatchFlow(
         pending = ids
         if (ids.isEmpty()) return BatchStep.Idle
         return if (needsConfirmation()) {
-            BatchStep.AskConfirmation(CONFIRMATION.count(ids.size))
+            BatchStep.AskConfirmation(CONFIRMATION.count(ids.size, mode))
         } else {
             BatchStep.ChooseDestination(ids)
         }
@@ -65,11 +65,20 @@ class BatchFlow(
         mode != SaveMode.COPY || !settings.isSkipConfirmationEnabled()
 }
 
-/** The words of the single confirmation modal. */
+/** The words of the single confirmation modal, honest about what the chosen mode does. */
 object CONFIRMATION {
-    fun count(count: Int): String {
+    fun count(
+        count: Int,
+        mode: SaveMode,
+    ): String {
         val files = if (count == 1) "1 archivo" else "$count archivos"
-        return "Se quitarán los metadatos de $files y se guardará una copia limpia de cada uno. " +
-            "Los originales no se modifican."
+        return when (mode) {
+            SaveMode.COPY ->
+                "Se quitarán los metadatos de $files y se guardará una copia limpia de cada uno. " +
+                    "Los originales no se modifican."
+            SaveMode.REPLACEMENT ->
+                "Se quitarán los metadatos de $files y se reemplazará el contenido original de cada " +
+                    "uno. Esto no se puede deshacer."
+        }
     }
 }

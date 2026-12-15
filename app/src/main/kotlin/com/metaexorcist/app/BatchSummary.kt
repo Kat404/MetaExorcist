@@ -11,8 +11,9 @@ data class BatchItem(
  * What the user reads when a whole batch ends.
  *
  * Every message comes from [CleanResult], which already went through [UserMessage]: the summary
- * cannot leak a raw exception because it never receives one. Failed files are named one per line
- * with their domain message, so the user knows which of the batch was not cleaned and why.
+ * cannot leak a raw exception because it never receives one. Non-cleaned files are listed one per
+ * line, numbered by their position in the batch and with their output document when it differs, so
+ * two inputs with the same display name are still distinguishable.
  */
 object BatchSummary {
     fun of(items: List<BatchItem>): String {
@@ -24,14 +25,20 @@ object BatchSummary {
             } else {
                 "Se han limpiado $cleaned de ${files(items.size)}."
             }
-        val failures =
+        val problems =
             items.mapIndexedNotNull { index, item ->
-                (item.result as? CleanResult.Failed)?.let {
+                val problem =
+                    when (val result = item.result) {
+                        is CleanResult.Cleaned -> null
+                        is CleanResult.Failed -> result.message
+                        is CleanResult.Skipped -> result.reason
+                    }
+                problem?.let {
                     val output = item.outputName?.takeIf { name -> name != item.name }?.let { name -> " -> $name" } ?: ""
-                    "${index + 1}. ${item.name}$output: ${it.message}"
+                    "${index + 1}. ${item.name}$output: $it"
                 }
             }
-        return if (failures.isEmpty()) header else "$header\n" + failures.joinToString("\n")
+        return if (problems.isEmpty()) header else "$header\n" + problems.joinToString("\n")
     }
 
     private fun files(count: Int): String = if (count == 1) "1 archivo" else "$count archivos"

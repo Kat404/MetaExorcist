@@ -46,7 +46,8 @@ sealed interface MainState {
  * [onCleared] stops the worker and the cancellation flag is checked right before every provider
  * write so no new document is created after teardown.
  *
- * Only the copy-mode batch lives here; replacement is another unit.
+ * Copy batches (A3 + A5) write into a chosen folder; replacement batches (A4 + A6) act only on the
+ * chosen files and overwrite them via [ReplaceFile], never sweeping a folder.
  */
 class MainViewModel(
     application: Application,
@@ -56,6 +57,7 @@ class MainViewModel(
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
+    private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
     private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
 
     private var flow: BatchFlow? = null
@@ -83,12 +85,13 @@ class MainViewModel(
      */
     fun filesPicked(
         uris: List<Uri>,
+        mode: SaveMode,
         settings: ConsentSettings,
     ): Boolean {
         cancelled = false
         awaitingFolder = false
-        val batchFlow = BatchFlow(settings, SaveMode.COPY)
-        batchMode = SaveMode.COPY
+        batchMode = mode
+        val batchFlow = BatchFlow(settings, mode)
         flow = batchFlow
         pendingUris = uris.associateBy { it.toString() }
         return when (val step = batchFlow.picked(uris.map { it.toString() })) {
@@ -96,7 +99,7 @@ class MainViewModel(
                 publish(MainState.Confirming(step.message))
                 false
             }
-            is BatchStep.ChooseDestination -> startDestination()
+            is BatchStep.ChooseDestination -> startDestination(step.ids)
             BatchStep.Idle -> {
                 pendingUris = emptyMap()
                 publish(MainState.Idle)
@@ -108,8 +111,8 @@ class MainViewModel(
     /** Accepts the modal. Returns true when the Activity has to launch the destination folder picker. */
     fun accept(): Boolean {
         val batchFlow = flow ?: return false
-        return when (batchFlow.accepted()) {
-            is BatchStep.ChooseDestination -> startDestination()
+        return when (val step = batchFlow.accepted()) {
+            is BatchStep.ChooseDestination -> startDestination(step.ids)
             BatchStep.Idle -> {
                 pendingUris = emptyMap()
                 publish(MainState.Idle)
@@ -185,10 +188,62 @@ class MainViewModel(
             }
     }
 
-    private fun startDestination(): Boolean {
-        awaitingFolder = true
-        publish(MainState.Idle)
-        return true
+    /** Copy asks for a destination folder; replacement acts only on the files already chosen (S10). */
+    private fun startDestination(ids: List<String>): Boolean {
+        if (batchMode.asksForFolder) {
+            awaitingFolder = true
+            publish(MainState.Idle)
+            return true
+        }
+        awaitingFolder = false
+        val uris = ids.mapNotNull { pendingUris[it] }
+        pendingUris = emptyMap()
+        if (uris.isEmpty()) {
+            publish(MainState.Idle)
+            return false
+        }
+        publish(MainState.Cleaning(CLEANING))
+        worker.execute { replaceLoop(uris) }
+        return false
+    }
+
+    /** Replaces only the chosen documents in place; no folder is queried or swept (S10). */
+    private fun replaceLoop(inputUris: List<Uri>) {
+        recovery.beginWork()
+        val items = mutableListOf<BatchItem>()
+        for (inputUri in inputUris) {
+            if (cancelled) break
+            val inputName = displayName(inputUri)
+            val recoveryId = inputUri.toString()
+            if (!recovery.markPending(recoveryId, inputName)) {
+                items += BatchItem(inputName, recordFailure(), inputName)
+                continue
+            }
+            if (cancelled) {
+                recovery.clear(recoveryId)
+                break
+            }
+            val result =
+                replacer.run(
+                    newTempFile = { File.createTempFile("metaexorcist-", ".tmp", cacheDir) },
+                    openInput = {
+                        resolver.openInputStream(inputUri)?.source()
+                            ?: throw SanitizationException.ReadFailed(
+                                IllegalStateException("Could not open input: $inputUri"),
+                            )
+                    },
+                    openOutput = {
+                        if (cancelled) {
+                            null
+                        } else {
+                            resolver.openOutputStream(inputUri, "wt")?.sink()
+                        }
+                    },
+                )
+            recovery.clear(recoveryId)
+            items += BatchItem(inputName, result, inputName)
+        }
+        if (!cancelled) publish(MainState.Done(BatchSummary.of(items)))
     }
 
     private fun copyBatch(
