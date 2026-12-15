@@ -180,8 +180,9 @@ en `shortcut:`). Queda sin ejecutar teléfono/emulador y un `just ci` en frío (
   intacta. `FragmentRefusalTest` cubre las dos rutas; `data-iso/api/data-iso.api` actualizado con
   las dos firmas nuevas (`just api`).
 
-**Medido**: `:core:test` 102 pruebas (3 nuevas), `:app:testDebugUnitTest` 25 (una nueva),
-`just qa` completo en verde, `just qa-manifest` ✓ sobre fuente y manifest fusionado.
+**Medido**: `:core:test` 96 pruebas (3 nuevas; 99 con los probes del verificador), `:app:testDebugUnitTest`
+25 (una nueva), `just qa` completo en verde, `just qa-manifest` ✓ sobre fuente y manifest fusionado,
+y `just ci-gate` también ejecuta `qa-manifest` tras `build`.
 
 ## Log
 

@@ -37,8 +37,9 @@ dependencies {
     // The facade, and nothing else. `:core` carries the engine behind it, so the app never sees a
     // box, a segment or an Exif tag.
     implementation(project(":core"))
-    // The screen and the SAF pickers. `ComponentActivity` and `ActivityResultContracts` are the only
-    // AndroidX surface the app uses; no Material, no Compose, no ViewModel yet.
+    // The screen, the SAF pickers and the ViewModel that survives rotations. `ComponentActivity`,
+    // `ActivityResultContracts` and `ViewModel`/`viewModels()` come from `activity-ktx`; no Material,
+    // no Compose, and no extra lifecycle dependency to keep in sync.
     implementation(libs.androidx.activity)
     // okio because the facade speaks it: a `ContentResolver` stream is a `Source` and a
     // `ParcelFileDescriptor` is a `Sink`, and neither can become a path without losing the promise
