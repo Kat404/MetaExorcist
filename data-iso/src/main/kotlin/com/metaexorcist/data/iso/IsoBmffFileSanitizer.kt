@@ -8,6 +8,7 @@ import okio.sink
 import okio.source
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -31,9 +32,10 @@ import java.nio.file.attribute.PosixFilePermissions
  *
  * The seekable route reads every `moov` before touching the media. The streaming route can meet
  * `mdat` before `moov`; in that case it spools the stretch until the `moov` arrives in a private
- * temporary file (owner-only permissions, deleted in `finally` and registered with
- * `deleteOnExit`), so both routes produce the same bytes and the heap bound is unchanged. An
- * abrupt process death can still leave the temp file to the OS temp-directory cleanup.
+ * temporary file (owner-only permissions created atomically on POSIX, deleted in `finally` and
+ * registered with `deleteOnExit`), so both routes produce the same bytes and the heap bound is
+ * unchanged. A non-POSIX filesystem is refused rather than falling back to a readable temp file.
+ * An abrupt process death can still leave the temp file to the OS temp-directory cleanup.
  *
  * ## What it does not do
  *
@@ -161,6 +163,7 @@ private class StreamingFilePass(
     private var fragmented = false
     private var moovCount = 0
     private val telemetryRanges = mutableListOf<SampleRange>()
+    private var mergedTelemetryRanges: List<SampleRange> = emptyList()
     private val mdatSpans = mutableListOf<SampleRange>()
     private var sourceOffset = 0L
     private var spool: Spool? = null
@@ -168,8 +171,8 @@ private class StreamingFilePass(
     fun run(): Boolean {
         try {
             while (!source.exhausted()) processNextBox()
-            drainSpool(emptyList())
-            SampleRanges.validate(SampleRanges.merge(telemetryRanges), mdatSpans)
+            drainSpool(mergedTelemetryRanges)
+            SampleRanges.validate(mergedTelemetryRanges, mdatSpans)
             return sanitizedMoov && !fragmented
         } finally {
             closeSpool()
@@ -195,8 +198,9 @@ private class StreamingFilePass(
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
         if (moovCount > 1 && telemetryRanges.isNotEmpty()) refuseMultipleMoovsWithTelemetry()
+        mergedTelemetryRanges = SampleRanges.merge(telemetryRanges)
         sanitizedMoov = true
-        if (spool != null) drainSpool(SampleRanges.merge(telemetryRanges))
+        if (spool != null) drainSpool(mergedTelemetryRanges)
         IsoBmffBox.write(result.moov, sink)
     }
 
@@ -260,7 +264,7 @@ private class StreamingFilePass(
     ) {
         val ranges =
             if (header.type == TYPE_MDAT && sanitizedMoov) {
-                SampleRanges.merge(telemetryRanges)
+                mergedTelemetryRanges
             } else {
                 emptyList()
             }
@@ -307,10 +311,20 @@ private class Spool(
 )
 
 private fun createSpoolFile(): File {
-    val file = File.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX)
-    runCatching {
-        Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------"))
+    if ("posix" !in FileSystems.getDefault().supportedFileAttributeViews()) {
+        throw IsoBmffParseException(
+            "Temporary telemetry spool requires POSIX owner-only permissions, which this filesystem does not support",
+        )
     }
+    val permissions = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+    val file =
+        try {
+            Files.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX, permissions).toFile()
+        } catch (_: UnsupportedOperationException) {
+            throw IsoBmffParseException(
+                "Temporary telemetry spool cannot apply POSIX owner-only permissions",
+            )
+        }
     file.deleteOnExit()
     return file
 }
@@ -385,8 +399,15 @@ private fun verifyMoovSnapshots(
 ) {
     for (snapshot in snapshots) {
         val current =
-            input.openAt(snapshot.offset, snapshot.totalSize).buffer().use {
-                it.readByteArray()
+            try {
+                input.openAt(snapshot.offset, snapshot.totalSize).buffer().use {
+                    it.readByteArray()
+                }
+            } catch (failure: IOException) {
+                throw IsoBmffParseException(
+                    "Could not re-read '$TYPE_MOOV' at offset ${snapshot.offset}: " +
+                        (failure.message ?: failure::class.java.simpleName),
+                )
             }
         if (!current.contentEquals(snapshot.originalBytes)) {
             throw IsoBmffParseException(

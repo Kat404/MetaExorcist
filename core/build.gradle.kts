@@ -72,6 +72,7 @@ tasks.test {
     val generated = rootProject.layout.projectDirectory.dir("data-iso/src/test/resources/generated")
     systemProperty("metaexorcist.fixtures", generated.asFile.absolutePath)
     inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("justfile")).withPathSensitivity(PathSensitivity.RELATIVE)
 
     useJUnitPlatform()
     testLogging {

@@ -150,6 +150,22 @@ La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nue
 - **Minor — `acceptance.py`**: el criterio 5 identifica las pistas de telemetría (handler/sample entry), exige que toda tabla `stco`/`co64` de pistas conservadas siga presente y bit-idéntica, y falla si una tabla de telemetría sobrevive; el criterio 6 comprueba la longitud del `mdat` antes de comparar el tramo de telemetría. `just qa-acceptance` sigue 7 PASS · 0 FAIL · 1 NO PROBADO.
 - **Pruebas**: el test de telemetría creció por encima de `LargeClass`; los helpers se movieron a `IsoBmffTelemetryTestSupport.kt` (19 pruebas en `IsoBmffTelemetryTest`).
 
+## Revisión final de CodeRabbit (PR #85, `a53d1d6`)
+
+- **Rendimiento de rangos**: el streaming cachea `SampleRanges.merge` al aceptar el `moov` y reutiliza
+  la lista para copiar cada `mdat`, reproducir el spool y validar; `SampleRanges.validate` usa un
+  cursor monótono sobre rangos/spans ordenados y `copy` busca el primer rango con búsqueda binaria.
+- **Spool seguro**: `createSpoolFile` crea el temporal con `Files.createTempFile` y atributo POSIX
+  `rw-------` atómico; en filesystems sin vista POSIX se rechaza con `IsoBmffParseException` en vez
+  de crear un fichero legible.
+- **Verificación seekable**: la relectura de `moov` en `verifyMoovSnapshots` traduce `IOException` a
+  `IsoBmffParseException`, conservando `use` y la comparación de bytes.
+- **Test input**: `:core:test` declara `justfile` como input para que un cambio en `qa:` invalide el
+  UP-TO-DATE de `JustfileContractTest`.
+- **Tradeoff documentado**: la ruta streaming necesita el spool cuando `mdat` precede a `moov` para
+  conocer los rangos; un fallo de disco temporal durante esa fase es un límite aceptado (la copia
+  directa del base no podía enmascarar muestras sin rewind). Se registra como riesgo residual.
+
 ## Log
 
 **Declaración de ruta**: inline. Verificación independiente por la línea `Risk:`.
@@ -179,3 +195,9 @@ just qa-manifest
 - **L3** — 2026-12-15, primera revisión de CodeRabbit sobre `feat/telem`: se añade rechazo de solapamiento entre rangos de telemetría y pistas conservadas, rechazo de pista de telemetría sin `stbl`, endurecimiento del spool temporal (permisos de propietario, `deleteOnExit`, borrado comprobado) y reutilización de `ByteArray.toBigEndianLong`; `acceptance.py` ya cumplía el criterio 5/6 corregido. Pendiente: recheck final y nueva pasada de CodeRabbit sobre el HEAD.
 
 - **L4** — 2026-12-15, segunda revisión de CodeRabbit sobre `feat/telem` (PR #85, commit `0fbe97a`): se corrigen el falso vacío de `stsz` con `count = 0` y tablas de chunks, el riesgo de rangos obsoletos ante modificación concurrente del `moov` en la ruta seekable (relectura y comparación antes de devolver), el coste del chequeo de solapamiento (barrido con cursor), la traducción de fallos del spool temporal a `IsoBmffParseException` y los criterios 5/6 de `acceptance.py`. Verificación local: `just qa`, `just qa-acceptance`, `:data-iso:check :core:check`, `ruff` y `ty` verdes; pendiente recheck independiente y nueva pasada de CodeRabbit.
+
+- **L5** — 2026-12-15, revisión final de CodeRabbit sobre `feat/telem`: se cachean los rangos
+  fusionados en streaming, se cambian `validate`/`copy` a recorrido monótono/búsqueda binaria, el
+  spool se crea atómicamente con permisos POSIX de propietario (y se rechaza fuera de POSIX), la
+  relectura de verificación traduce `IOException` a `IsoBmffParseException` y `:core:test` declara
+  `justfile` como input. `just qa` verde.

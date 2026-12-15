@@ -31,9 +31,11 @@ internal object SampleRanges {
         mdatSpans: List<SampleRange>,
     ) {
         val spans = mdatSpans.sortedBy { it.start }
-        for (range in ranges) {
-            val inside = spans.any { it.start <= range.start && range.endExclusive <= it.endExclusive }
-            if (!inside) {
+        var spanIndex = 0
+        for (range in ranges.sortedBy { it.start }) {
+            while (spanIndex < spans.size && spans[spanIndex].endExclusive <= range.start) spanIndex++
+            val span = spans.getOrNull(spanIndex)
+            if (span == null || range.start < span.start || range.endExclusive > span.endExclusive) {
                 throw IsoBmffParseException(
                     "Telemetry sample range ${range.start}..${range.endExclusive} lies outside every 'mdat' payload",
                 )
@@ -108,9 +110,13 @@ internal object SampleRanges {
         ranges: List<SampleRange>,
         position: Long,
     ): Int {
-        var index = 0
-        while (index < ranges.size && ranges[index].endExclusive <= position) index++
-        return index
+        var low = 0
+        var high = ranges.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (ranges[mid].endExclusive <= position) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     private fun zeroOverlaps(
