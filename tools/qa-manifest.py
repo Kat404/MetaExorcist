@@ -36,13 +36,9 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 # instead of declaring it, so an unscoped removal is not a permission the app asks for.
 TOOLS = "{http://schemas.android.com/tools}"
 
-# Every tag that asks the system for something. The `sdk-23` variant is the same ask with a lower
-# API floor, and it counts the same.
-PERMISSION_TAGS = ("uses-permission", "uses-permission-sdk-23")
-
-# What can survive in a merged manifest: a `<permission>` definition also appears in the APK's
-# permission dump, so it counts as a surface the app exposes.
-MERGED_PERMISSION_TAGS = ("permission", *PERMISSION_TAGS)
+# Every tag that asks the system for something or defines a permission surface: a `<permission>`
+# definition also appears in the APK's permission dump, so it counts the same as a use.
+PERMISSION_TAGS = ("permission", "uses-permission", "uses-permission-sdk-23")
 
 
 def declared_permissions(manifest: Path) -> list[str]:
@@ -69,7 +65,7 @@ def merged_permissions(manifest: Path) -> list[str]:
     """Every permission element present in the merged manifest, definitions included."""
     names = []
     for element in ET.parse(manifest).iter():
-        if element.tag.replace(ANDROID, "") not in MERGED_PERMISSION_TAGS:
+        if element.tag.replace(ANDROID, "") not in PERMISSION_TAGS:
             continue
         name = element.get(f"{ANDROID}name")
         if name:

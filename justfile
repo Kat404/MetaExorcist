@@ -533,9 +533,10 @@ qa-image: fixtures-check
 # so the user picks the file and the app never asks for `READ_EXTERNAL_STORAGE`. The product's claim
 # is that it requests no permission at all, and a claim nobody executes is a comment.
 #
-# This layer READS the manifest and fails on the first permission it finds. It needs no SDK and no
-# build, so it runs everywhere the gate runs — which is the point: a permission added by accident
-# turns the gate red the same day it is added.
+# This layer READS the source manifest and the merged manifest the Android plugin produces for the
+# APK, and fails on the first permission it finds in either. It needs the build (the merged manifest
+# only exists after `just build`), so the gate runs it after building; a permission added by accident
+# or inherited from a library turns the gate red the same day it is added.
 [group('qa')]
 [doc('Gate for the app: fails if the manifest declares any runtime permission.')]
 qa-manifest:
@@ -650,6 +651,7 @@ ci-gate:
     @just qa-acceptance
     @just coverage
     @just build
+    @just qa-manifest
     @echo ""
     @just qa-sei
     @echo ""
