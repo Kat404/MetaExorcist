@@ -53,7 +53,6 @@
 ```
 tools/install-android-sdk.sh
 tools/test-install-android-sdk.sh
-tools/ci-image.sh
 justfile
 Containerfile.ci
 .github/workflows/ci.yml
@@ -151,6 +150,21 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
   la imagen por digest, revisión distinta dispara `podman build` y un build fallido falla el paso.
 - **Evidencia**: `just test-sdk` ✓, `CiContractTest` ✓, `just qa` ✓.
 
+## Tercera revisión de CodeRabbit (PR #86, `7a7895d`)
+
+- **La selección de imagen no ejecuta un script del checkout** (Major): se eliminó `tools/ci-image.sh`
+  y la lógica volvió dentro del `run:` inline de `.github/workflows/ci.yml` (el workflow de base no lo
+  controla el PR); `CiContractTest` extrae ese bloque del YAML y lo ejecuta con `podman` simulado para
+  probar revisión coincidente, mismatch y build fallido.
+- **Caché de Gradle sin escritura desde el build** (Minor): el fallback monta `~/.gradle` como
+  `:/cache/gradle:ro` y pasa `GRADLE_RO_CACHE=/cache/gradle`; `Containerfile.ci` copia esa caché de
+  solo lectura a `/home/builder/.gradle` antes del warm, de modo que el build del checkout no puede
+  modificar la caché restaurada del runner.
+- **Directorios incompletos preservados** (Minor): solo las rutas que no existían antes se registran
+  en `new_packages` para limpiarse en fallo; un paquete preexistente sin `source.properties` se mueve
+  a un backup en `$work` y `cleanup` lo restaura si falla la licencia o la instalación. Probado con
+  un fallo de licencia: `existing-file` y `latest` 22.0 quedan restaurados, sin workdirs.
+
 ## Log
 
 - **L2** — 2026-12-15, migración a 24.0 implementada y verificada (stub, instalación limpia aislada,
@@ -162,3 +176,6 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
 - **L4** — 2026-12-15, segunda revisión de CodeRabbit sobre `292e30b`: se instala solo lo que falta para
   no mutar paquetes en un rollback, se reconocen backups symlink, se fija `ANDROID_USER_HOME` temporal
   y se prueba la selección de imagen con podman simulado en `CiContractTest`.
+- **L5** — 2026-12-15, tercera revisión sobre `7a7895d`: selector de imagen inline en el workflow
+  (sin script del checkout), caché de Gradle montada de solo lectura y copiada dentro de la imagen, y
+  backup/restauración de paquetes incompletos preexistentes en `cleanup`.

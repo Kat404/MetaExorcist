@@ -37,7 +37,20 @@ class CiContractTest {
 
     private val containerfile: String = withoutComments("../Containerfile.ci")
 
-    private val ciImageScript: String = withoutComments("../tools/ci-image.sh")
+    private fun imageSelectionScript(): String {
+        val lines = File("../.github/workflows/ci.yml").readLines()
+        val stepLine = lines.indexOfFirst { it.trim() == "- name: The QA image, from the registry" }
+        check(stepLine >= 0) { "the image selection step is missing from the workflow" }
+        val runLine = (stepLine + 1 until lines.size).first { lines[it].trim() == "run: |" }
+        val baseIndent = lines[runLine].indexOfFirst { !it.isWhitespace() }
+        val body = mutableListOf<String>()
+        for (index in runLine + 1 until lines.size) {
+            val line = lines[index]
+            if (line.isNotBlank() && line.indexOfFirst { !it.isWhitespace() } <= baseIndent) break
+            body.add(if (line.length >= baseIndent + 2) line.substring(baseIndent + 2) else "")
+        }
+        return body.joinToString("\n")
+    }
 
     @Test
     fun `the workflow fires on main and on every pull request`() {
@@ -66,23 +79,27 @@ class CiContractTest {
         assertTrue(workflow.contains(":/src:ro"), "the repository is not mounted read-only")
         assertTrue(workflow.contains("path: ~/.gradle"), "the Gradle cache is not cached")
         assertTrue(
-            ciImageScript.contains("-v \"\$HOME/.gradle\":/cache/gradle"),
-            "the cached Gradle is not fed to the image build",
+            workflow.contains("-v \"\$HOME/.gradle\":/cache/gradle:ro"),
+            "the cached Gradle is not fed read-only to the image build",
         )
         assertTrue(
-            ciImageScript.contains("--build-arg GRADLE_CACHE=/cache/gradle"),
-            "the image build does not warm the mounted cache",
+            workflow.contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"),
+            "the image build does not copy the mounted read-only cache",
+        )
+        assertTrue(
+            containerfile.contains("GRADLE_RO_CACHE"),
+            "the image does not copy the read-only Gradle cache into its own home",
         )
     }
 
     @Test
     fun `the gate refuses a published image whose SDK differs from the checkout pin`() {
         assertTrue(
-            ciImageScript.contains("/opt/android-sdk/cmdline-tools/latest/source.properties"),
+            workflow.contains("/opt/android-sdk/cmdline-tools/latest/source.properties"),
             "the image selector does not read the SDK revision from the published image",
         )
         assertTrue(
-            ciImageScript.contains("CMDLINE_TOOLS_REVISION"),
+            workflow.contains("CMDLINE_TOOLS_REVISION"),
             "the image selector does not compare the image SDK with the checkout pin",
         )
     }
@@ -114,8 +131,9 @@ class CiContractTest {
             fun run(extra: Map<String, String>): Pair<Int, String> {
                 log.delete()
                 output.writeText("")
+                val script = File(workspace, "image-selection.sh").apply { writeText(imageSelectionScript() + "\n") }
                 val process =
-                    ProcessBuilder("bash", "tools/ci-image.sh")
+                    ProcessBuilder("bash", script.absolutePath)
                         .directory(root)
                         .redirectErrorStream(true)
                 val environment = process.environment()
@@ -139,6 +157,8 @@ class CiContractTest {
             assertEquals(0, mismatched.first, mismatched.second)
             assertTrue(mismatched.second.contains("building it"), mismatched.second)
             assertTrue(log.readLines().any { it.startsWith("build ") }, log.readText())
+            assertTrue(log.readText().contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"), log.readText())
+            assertTrue(log.readText().contains("/cache/gradle:ro"), log.readText())
             assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci"))
             assertFalse(output.readText().contains("@sha256:fake"))
 
