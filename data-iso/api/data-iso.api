@@ -52,7 +52,9 @@ public final class com/metaexorcist/data/iso/IsoBmffBoxSequence {
 public final class com/metaexorcist/data/iso/IsoBmffFileSanitizer {
 	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffFileSanitizer;
 	public final fun sanitize (Lokio/BufferedSource;Lokio/BufferedSink;)V
+	public final fun sanitizeReporting (Lokio/BufferedSource;Lokio/BufferedSink;)Z
 	public final fun sanitizeSeekable (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)V
+	public final fun sanitizeSeekableReporting (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Z
 }
 
 public final class com/metaexorcist/data/iso/IsoBmffMoovPadder {

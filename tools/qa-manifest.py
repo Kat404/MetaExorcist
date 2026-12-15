@@ -8,6 +8,12 @@ cleaned when it was not.
 
 The manifest is READ, not trusted. A promise nobody executes is a comment, and this one is about the
 app's whole permission surface: the product's claim is that it asks for nothing.
+
+Two manifests are checked. The source manifest is where the app declares its surface; its
+`tools:node="remove"` directives delete library entries instead of declaring them, but a
+`tools:selector`-scoped removal cannot prove that another library does not re-add the same
+permission, so only an unscoped removal is ignored. The **merged** manifest produced by the Android
+plugin is what actually goes into the APK, and it must contain no permission element at all.
 """
 
 import sys
@@ -17,16 +23,51 @@ from pathlib import Path
 # Where the app declares what it asks the system for.
 MANIFEST = Path("app/src/main/AndroidManifest.xml")
 
+# What the Android plugin actually merges into each APK. They only exist after a build, and the
+# `qa-manifest` recipe generates both before this script runs, so both packaged surfaces are checked.
+MERGED_MANIFESTS = {
+    "debug": Path(
+        "app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+    ),
+    "release": Path(
+        "app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+    ),
+}
+
 # The Android namespace, which every element of the manifest carries.
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
-# Every tag that asks the system for something. The `sdk-23` variant is the same ask with a lower
-# API floor, and it counts the same.
-PERMISSION_TAGS = ("uses-permission", "uses-permission-sdk-23")
+# Manifest-merger's namespace. `tools:node="remove"` deletes an entry inherited from a library
+# instead of declaring it, so an unscoped removal is not a permission the app asks for.
+TOOLS = "{http://schemas.android.com/tools}"
+
+# Every tag that asks the system for something or defines a permission surface: a `<permission>`
+# definition also appears in the APK's permission dump, so it counts the same as a use.
+PERMISSION_TAGS = ("permission", "uses-permission", "uses-permission-sdk-23")
 
 
 def declared_permissions(manifest: Path) -> list[str]:
-    """Every permission the manifest declares, in the order they appear."""
+    """Every permission the source manifest declares, in the order they appear."""
+    names = []
+    for element in ET.parse(manifest).iter():
+        if element.tag.replace(ANDROID, "") not in PERMISSION_TAGS:
+            continue
+        # Only an unscoped removal can be ignored: with tools:selector another library may declare
+        # the same permission and the merger would keep it. Treating it as a declaration fails the
+        # gate instead of reporting a zero it cannot prove.
+        if (
+            element.get(f"{TOOLS}node") == "remove"
+            and element.get(f"{TOOLS}selector") is None
+        ):
+            continue
+        name = element.get(f"{ANDROID}name")
+        if name:
+            names.append(name)
+    return names
+
+
+def merged_permissions(manifest: Path) -> list[str]:
+    """Every permission element present in the merged manifest, definitions included."""
     names = []
     for element in ET.parse(manifest).iter():
         if element.tag.replace(ANDROID, "") not in PERMISSION_TAGS:
@@ -38,7 +79,7 @@ def declared_permissions(manifest: Path) -> list[str]:
 
 
 def main() -> int:
-    """Fail if the app declares any permission at all."""
+    """Fail if the source declares or the merged manifest contains any permission at all."""
     if not MANIFEST.exists():
         print(
             f"✗ {MANIFEST} no existe — ahí es donde la app declara su superficie de permisos"
@@ -52,7 +93,25 @@ def main() -> int:
         for name in permissions:
             print(f"    · {name}")
         return 1
-    print("✓ cero permisos en runtime — el manifest no declara ninguno")
+    for variant, merged_manifest in MERGED_MANIFESTS.items():
+        if not merged_manifest.exists():
+            print(
+                f"✗ {merged_manifest} no existe — la puerta comprueba los manifests fusionados "
+                "debug y release; ejecuta `just qa-manifest` o `just build` antes"
+            )
+            return 1
+        surviving = merged_permissions(merged_manifest)
+        if surviving:
+            print(
+                f"✗ {len(surviving)} permiso(s) sobreviven en el manifest fusionado {variant} del APK:"
+            )
+            for name in surviving:
+                print(f"    · {name}")
+            return 1
+    print(
+        "✓ cero permisos en runtime — la fuente no declara y los manifests fusionados debug y "
+        "release no contienen ninguno"
+    )
     return 0
 
 

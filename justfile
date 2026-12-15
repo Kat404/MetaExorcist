@@ -533,12 +533,14 @@ qa-image: fixtures-check
 # so the user picks the file and the app never asks for `READ_EXTERNAL_STORAGE`. The product's claim
 # is that it requests no permission at all, and a claim nobody executes is a comment.
 #
-# This layer READS the manifest and fails on the first permission it finds. It needs no SDK and no
-# build, so it runs everywhere the gate runs — which is the point: a permission added by accident
-# turns the gate red the same day it is added.
+# This layer READS the source manifest and the merged manifests the Android plugin produces for the
+# debug and release APKs, and fails on the first permission it finds in any of them. It generates
+# both merged manifests first so it works standalone; a permission added by accident, inherited from
+# a library, or present only in release turns the gate red the same day it is added.
 [group('qa')]
-[doc('Gate for the app: fails if the manifest declares any runtime permission.')]
+[doc('Gate for the app: fails if the manifest declares or the debug/release merged manifests contain any permission.')]
 qa-manifest:
+    @bash tools/gw :app:processDebugMainManifest :app:processReleaseMainManifest --console=plain
     @python3 tools/qa-manifest.py
 
 # Lint. Reports honestly why it cannot run here instead of pretending it passed
@@ -578,10 +580,12 @@ qa-fast: test qa-playback
     @echo ""
     @echo "✓ suite green and media intact — ready to commit"
 
-# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build
+# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build.
+# `build` runs BEFORE `qa-manifest`: the permissions gate checks the merged manifest the Android
+# plugin produces, not only the source manifest, so the APK surface has to exist when it runs.
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `qa-manifest` + `build`.')]
-qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei qa-manifest build
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `build` + `qa-manifest`.')]
+qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei build qa-manifest
     @echo ""
     @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 
@@ -648,6 +652,7 @@ ci-gate:
     @just qa-acceptance
     @just coverage
     @just build
+    @just qa-manifest
     @echo ""
     @just qa-sei
     @echo ""

@@ -146,6 +146,7 @@ tools/**
 | `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ✅ **Hecho 2026-12-10** — el módulo está en el árbol, compila un APK de 3.2 MB y el manifest declara **cero** permisos, con puerta que lo ejecuta → [`app-module.md`](./app-module.md) |
 | `A1b` | El **vocabulario** de la app en español, verificado **sin teléfono**, y las pruebas de la app dentro de la puerta | S4 | inline | ✅ **Hecho 2026-12-12** — `UserMessage`, 6 tests, y `:app:testDebugUnitTest` entra en `just test` |
 | `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
+| `A2a` | **SAF y la pantalla mínima** (issue #20 parte 2): selector, progreso, resultado y llamada a `:core`, sin teléfono | S1, S3, S4, S6, S7 | inline | ✅ **Hecho 2026-12-14** — `MainActivity`, pruebas JVM de la app, `just qa` verde → [`app-saf-screen.md`](./app-saf-screen.md) |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ⬜ |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ⬜ |
 | `A5` | Cancelar en la modal = **no-op absoluto**: ni motor, ni permiso, ni temporal | S8 | inline | ⬜ |
@@ -372,3 +373,12 @@ a la pregunta que `valueOf` no respondía bien.
   vocabulario ✓ (S4 ✓) y las pruebas de la app dentro de la puerta ✓.
   **El riesgo de la unidad**: ninguno nuevo ✓ —toca un fichero nuevo ✓ y el `justfile` ✓, y no
   cambia el comportamiento de nada que ya corriera ✓.
+
+- **L8** — 2026-12-14, el owner eligió por `question` la pieza siguiente, verbatim:
+
+  > #20 parte 2 — SAF + pantalla (Recommended)
+
+  La parte 1 (A1b, vocabulario) ya estaba en `main` vía PR #76. La unidad vive en
+  [`app-saf-screen.md`](./app-saf-screen.md): SAF con `OpenDocument`/`CreateDocument`, pantalla
+  mínima elegir → progreso → resultado, modo copia con sufijo `-cleaned` y el original intacto; los
+  criterios que exigen teléfono siguen en #21.
