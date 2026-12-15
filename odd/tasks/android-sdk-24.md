@@ -178,6 +178,9 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
   pin difiere es necesario para validar cambios de toolchain en el PR; un PR que cambia
   `Containerfile.ci` controla el entorno de la puerta, riesgo inherente que se documenta y no se
   resuelve moviendo el build a un workflow separado en esta unidad.
+- **Namespace de caché separado**: `ci.yml` usa `gradle-gate-` en la clave y restore-key de
+  `actions/cache`, mientras CodeQL conserva `gradle-`; así la caché exportada por una imagen
+  construida desde el checkout no llega al build runner-side de CodeQL. `CiContractTest` lo pinea.
 
 ## Log
 

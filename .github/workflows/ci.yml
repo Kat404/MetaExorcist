@@ -45,13 +45,15 @@ jobs:
 
       # The runner's Gradle cache. The key carries the wrapper and the version catalog: if either of
       # the two changes, the dependencies do too. It is mounted strictly read-only in the image
-      # build; the image copies it before warming its own writable cache.
+      # build; the image copies it before warming its own writable cache. The `gradle-gate-`
+      # namespace is separate from CodeQL's `gradle-` cache: a checkout-built fallback image can
+      # supply the warmed home, and that state must never be restored by CodeQL's runner-side build.
       - name: Gradle cache
         uses: actions/cache@v6
         with:
           path: ~/.gradle
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-gate-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-gate-${{ runner.os }}-
 
       # The image comes from the registry, BY DIGEST: the digest of the published tag is resolved and
       # THAT is pulled, so the run is pinned to the bytes the registry holds.

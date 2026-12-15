@@ -37,6 +37,8 @@ class CiContractTest {
 
     private val containerfile: String = withoutComments("../Containerfile.ci")
 
+    private val codeqlWorkflow: String = withoutComments("../.github/workflows/codeql.yml")
+
     private fun imageSelectionScript(): String {
         val lines = File("../.github/workflows/ci.yml").readLines()
         val stepLine = lines.indexOfFirst { it.trim() == "- name: The QA image, from the registry" }
@@ -78,6 +80,14 @@ class CiContractTest {
     fun `the repository is mounted read-only and the cached Gradle feeds the image build`() {
         assertTrue(workflow.contains(":/src:ro"), "the repository is not mounted read-only")
         assertTrue(workflow.contains("path: ~/.gradle"), "the Gradle cache is not cached")
+        assertTrue(
+            workflow.contains("key: gradle-gate-") && workflow.contains("restore-keys: gradle-gate-"),
+            "the gate cache is not in its own namespace",
+        )
+        assertFalse(
+            codeqlWorkflow.contains("gradle-gate-"),
+            "CodeQL must not restore the gate cache populated by a checkout-built image",
+        )
         assertTrue(
             workflow.contains("-v \"\$HOME/.gradle\":/cache/gradle:ro"),
             "the cached Gradle is not fed read-only to the image build",
