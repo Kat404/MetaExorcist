@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
         settings = PreferenceConsentSettings(applicationContext)
         onBackPressedDispatcher.addCallback(this, backBlocker)
         setContentView(buildScreen())
+        model.restoreState(savedInstanceState, settings)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_MODE, chosenMode.name)
+        model.saveState(outState)
     }
 
     override fun onStart() {
@@ -83,11 +90,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         model.onState = null
         super.onStop()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(KEY_MODE, chosenMode.name)
     }
 
     override fun onDestroy() {

@@ -170,11 +170,17 @@ en `shortcut:`). Queda sin ejecutar teléfono/emulador y un `just ci` en frío (
   que queda.
 - `OutputName`: el sufijo se parsea con `BigInteger`; `2147483647` pasa a `2147483648` en vez de
   desbordar a negativo o reiniciar a 2 (prueba en `OutputNameTest`).
-- **Recuperación tras muerte de proceso** (hallazgo architecture de la re-revisión del 01:15):
-  `RecoveryTracker` guarda en SharedPreferences privadas el nombre del archivo en curso antes de
-  limpiar y lo borra al confirmar o al borrar la salida fallida; si el proceso muere a mitad, el
-  siguiente arranque muestra un aviso único nombrando el archivo que puede estar incompleto o sin
-  limpiar (`RecoveryTest`).
+- **Recuperación tras muerte de proceso** (hallazgos de las re-revisiones): `RecoveryTracker` guarda
+  un registro durable (`commit()`, off-main) **por identidad** (URI de salida → nombre) antes de
+  limpiar; el aviso no consume el registro hasta que el usuario empieza trabajo nuevo; las
+  actualizaciones se serializan y cada borrado usa la identidad, así que una copia con el mismo
+  nombre en otra carpeta no borra el aviso de otra. Si la escritura durable falla, no se limpia.
+  `RecoveryTest` cubre identidad, durabilidad, no-consumo temprano y limpieza selectiva.
+- **Bytes rechazados nunca llegan al proveedor**: la limpieza de un archivo se hace primero a un
+  temporal privado y sólo si la fachada aceptó el veredicto se copia al documento del proveedor;
+  un rechazo (p. ej. fMP4) deja el documento vacío, que se intenta borrar.
+- **Puerta de permisos**: comprueba los manifests fusionados **debug y release** (el release puede
+  añadir `INTERNET`); `just qa-manifest` genera ambos antes de comprobarlos.
 - `tools/qa-manifest.py`: sólo ignora `tools:node="remove"` sin `tools:selector` (un remove con
   selector no prueba ausencia porque otra librería puede re-añadir el permiso; sondeado: remove sin
   selector → `[]`, remove con selector → falla, declaración real → falla). Además comprueba el

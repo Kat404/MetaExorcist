@@ -166,10 +166,15 @@ en frío (fuera de alcance).
   puede borrar el mensaje nombra el archivo que queda.
 - **Overflow**: `OutputName.available` también usa `BigInteger`; `VerifyProbesTest` actualizado al
   comportamiento nuevo.
-- **Recuperación tras muerte de proceso**: el `MainViewModel` de la tanda hereda `RecoveryTracker`
-  del PR #80; en copia marca cada salida antes de crearla, la limpia al terminar o al borrarla, y si
-  el proceso muere deja un aviso único al siguiente arranque nombrando el archivo posiblemente
-  incompleto (`RecoveryTest`).
+- **Recuperación tras muerte de proceso**: el `MainViewModel` de la tanda usa `RecoveryTracker`
+  durable por identidad (del PR #80) con un marcador de operación antes de crear el documento; al
+  crearlo lee el **nombre real** que devuelve el proveedor y registra ese URI/nombre para la reserva,
+  el resumen y el aviso (`RecoveryTest`). La tanda pendiente (ids, modo, fase de carpeta) se guarda y
+  restaura con el estado de instancia (`saveState`/`restoreState`), así que una recreación de proceso
+  con el selector de carpeta abierto aún completa la tanda; cancelar la modal olvida la tanda.
+- **Sin bytes rechazados en el proveedor**: la copia limpia primero a un temporal privado y sólo si
+  la fachada aceptó se copia al documento; el corte de cancelación se comprueba justo antes de
+  `createDocument`.
 - **Medido**: `:app:testDebugUnitTest` pruebas en verde (incluye `CleanViewModel` eliminado y
   `MainViewModel` en su lugar); `just qa` completo en verde; `just qa-manifest` ✓ sobre fuente y
   manifest fusionado.

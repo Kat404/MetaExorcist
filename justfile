@@ -533,13 +533,14 @@ qa-image: fixtures-check
 # so the user picks the file and the app never asks for `READ_EXTERNAL_STORAGE`. The product's claim
 # is that it requests no permission at all, and a claim nobody executes is a comment.
 #
-# This layer READS the source manifest and the merged manifest the Android plugin produces for the
-# APK, and fails on the first permission it finds in either. It needs the build (the merged manifest
-# only exists after `just build`), so the gate runs it after building; a permission added by accident
-# or inherited from a library turns the gate red the same day it is added.
+# This layer READS the source manifest and the merged manifests the Android plugin produces for the
+# debug and release APKs, and fails on the first permission it finds in any of them. It generates
+# both merged manifests first so it works standalone; a permission added by accident, inherited from
+# a library, or present only in release turns the gate red the same day it is added.
 [group('qa')]
-[doc('Gate for the app: fails if the manifest declares any runtime permission.')]
+[doc('Gate for the app: fails if the manifest declares or the debug/release merged manifests contain any permission.')]
 qa-manifest:
+    @bash tools/gw :app:processDebugMainManifest :app:processReleaseMainManifest --console=plain
     @python3 tools/qa-manifest.py
 
 # Lint. Reports honestly why it cannot run here instead of pretending it passed
