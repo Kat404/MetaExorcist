@@ -159,6 +159,30 @@ resuelto por el proveedor SAF, `openInput`/`openOutput` como plumbing, y rotaci�
 en `shortcut:`). Queda sin ejecutar teléfono/emulador y un `just ci` en frío (fuera de alcance,
 #21).
 
+### Correcciones de CodeRabbit al PR #80 (2026-12-15)
+
+**Inline y arquitectura, todos atendidos**:
+- `MainActivity`: la entrada elegida se guarda en `onSaveInstanceState` y se restaura en `onCreate`;
+  `CleanViewModel` (retenido por rotación) posee el worker, la pasada y el resultado, así que rotar
+  mientras el picker o la limpieza están abiertos no pierde la selección, no lanza una segunda
+  pasada y no descarta el resultado. Si el proveedor rechaza la escritura y `CreateDocument` ya creó
+  el destino, el fallo intenta `DocumentsContract.deleteDocument`; si no puede, nombra el archivo
+  que queda.
+- `OutputName`: el sufijo se parsea con `BigInteger`; `2147483647` pasa a `2147483648` en vez de
+  desbordar a negativo o reiniciar a 2 (prueba en `OutputNameTest`).
+- `tools/qa-manifest.py`: sólo ignora `tools:node="remove"` sin `tools:selector` (un remove con
+  selector no prueba ausencia porque otra librería puede re-añadir el permiso; sondeado: remove sin
+  selector → `[]`, remove con selector → falla, declaración real → falla). Además comprueba el
+  **manifest fusionado** del APK; `just qa` construye antes de ejecutar la puerta.
+- `data-iso` + `:core`: `IsoBmffFileSanitizer` gana `sanitizeReporting`/`sanitizeSeekableReporting`
+  (devuelven si hubo `moov` y no hubo `moof`) y la fachada rechaza ISO-BMFF sin `moov` o con
+  `moof` top-level con `FormatNotYetSupported(ISO_BMFF)` en vez de reportar como limpia una copia
+  intacta. `FragmentRefusalTest` cubre las dos rutas; `data-iso/api/data-iso.api` actualizado con
+  las dos firmas nuevas (`just api`).
+
+**Medido**: `:core:test` 102 pruebas (3 nuevas), `:app:testDebugUnitTest` 25 (una nueva),
+`just qa` completo en verde, `just qa-manifest` ✓ sobre fuente y manifest fusionado.
+
 ## Log
 
 - **L1** — 2026-12-14, el owner eligió por `question` la pieza siguiente: **#20 parte 2 — SAF +
