@@ -1,66 +1,75 @@
 package com.metaexorcist.app
 
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 
 /**
- * The minimal screen of issue #20: pick a file, clean it, see what happened.
+ * The minimal screen of issue #20 with the batch consent of A3 + A5.
  *
- * The file is read through `ContentResolver` and the result goes to a **new** document chosen with
- * `CreateDocument`, so the original is never opened for writing. Zero runtime permissions: SAF is
- * the whole permission model.
+ * The user picks one or more files with `OpenMultipleDocuments`, confirms **once** in a modal that
+ * says what will happen and how many files (unless the copy-mode omission is saved), and then
+ * chooses a destination folder with `OpenDocumentTree`. Each output is a new document named
+ * `<nombre>-cleaned.<ext>`, numbered if the folder already has that name. Originals are only ever
+ * opened for reading.
  *
- * The screen only wires SAF to [CleanFile]; the pass itself, its messages and its stream handling
- * live in pure Kotlin and are tested on the JVM. [CleanViewModel] owns the running pass and its
- * result across rotations, and the pending input is saved in the instance state so a recreated
- * Activity does not drop the file the picker was asked about. What is left here is Android plumbing
- * and is verified on a device (issue #21).
+ * Cancelling the modal is an absolute no-op: the batch is forgotten, no folder is requested, no
+ * stream is opened and the engine is never reached. The flow, the worker and its outcomes live in
+ * [MainViewModel], so rotation keeps the batch and re-shows the modal instead of starting a second
+ * worker or losing the report. The back button is blocked while a batch is running because S8 says
+ * a batch cannot be cancelled halfway; the report area scrolls so a long failure list never hides
+ * the controls.
  */
 class MainActivity : ComponentActivity() {
-    private val model: CleanViewModel by viewModels()
+    private val model: MainViewModel by viewModels()
 
+    private lateinit var settings: ConsentSettings
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
+    private lateinit var skipConfirmation: CheckBox
+    private var dialog: AlertDialog? = null
+    private var dialogMessage: String? = null
 
-    private var pendingInput: Uri? = null
-
-    private val openInput =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) selectInput(uri)
+    private val backBlocker =
+        object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                // S8: a batch cannot be cancelled halfway, so back does nothing while it is running.
+            }
         }
 
-    private val createOutput =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-            val input = pendingInput
-            pendingInput = null
-            when {
-                uri == null -> Unit
-                input == null ->
-                    render(
-                        ScreenState.Done(
-                            "No se ha podido recuperar el archivo elegido, así que no se ha cambiado nada.",
-                        ),
-                    )
-                model.state !is ScreenState.Cleaning ->
-                    model.start(applicationContext.contentResolver, input, uri, displayName(uri))
-            }
+    private val openInputs =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (model.filesPicked(uris, settings)) chooseFolder.launch(null)
+        }
+
+    private val chooseFolder =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            model.destinationChosen(tree)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingInput = savedInstanceState?.getString(KEY_PENDING_INPUT)?.let(Uri::parse)
+        settings = PreferenceConsentSettings(applicationContext)
+        onBackPressedDispatcher.addCallback(this, backBlocker)
         setContentView(buildScreen())
-        render(model.state)
+        model.restoreState(savedInstanceState, settings)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        model.saveState(outState)
     }
 
     override fun onStart() {
@@ -74,9 +83,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        pendingInput?.let { outState.putString(KEY_PENDING_INPUT, it.toString()) }
+    override fun onDestroy() {
+        dismissDialog()
+        super.onDestroy()
     }
 
     private fun buildScreen(): View {
@@ -88,51 +97,86 @@ class MainActivity : ComponentActivity() {
             }
         layout.addView(TextView(this).apply { text = "MetaExorcist"; textSize = 24f })
         status = TextView(this).apply { textSize = 16f }
-        layout.addView(status)
+        // The report gets the space that is left and scrolls; the controls below stay reachable
+        // even when a batch reports hundreds of failures.
+        val reportArea = ScrollView(this)
+        reportArea.addView(status)
+        layout.addView(
+            reportArea,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ),
+        )
         progress = ProgressBar(this).apply { visibility = View.GONE }
         layout.addView(progress)
         choose =
             Button(this).apply {
-                text = "Elegir archivo"
-                setOnClickListener { openInput.launch(arrayOf("*/*")) }
+                text = "Elegir archivos"
+                setOnClickListener { openInputs.launch(arrayOf("*/*")) }
             }
         layout.addView(choose)
+        skipConfirmation =
+            CheckBox(this).apply {
+                text = "Ajustes: omitir la confirmación en modo copia"
+                isChecked = settings.isSkipConfirmationEnabled()
+                setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
+            }
+        layout.addView(skipConfirmation)
         return layout
     }
 
-    /** After the user picked the input, ask where the cleaned copy should go. */
-    private fun selectInput(uri: Uri) {
-        pendingInput = uri
-        createOutput.launch(OutputName.suggest(displayName(uri)))
+    private fun showDialog(message: String) {
+        if (dialog?.isShowing == true && dialogMessage == message) return
+        dismissDialog()
+        dialogMessage = message
+        dialog =
+            AlertDialog.Builder(this)
+                .setTitle("¿Limpiar metadatos?")
+                .setMessage(message)
+                .setPositiveButton("Limpiar") { _, _ -> onAccepted() }
+                .setNegativeButton("Cancelar") { _, _ -> onCancelled() }
+                .setOnCancelListener { onCancelled() }
+                .show()
     }
 
-    private fun displayName(uri: Uri): String {
-        // A misbehaving provider can throw from query(); that must not crash the screen with a raw
-        // exception. When it cannot say the name, the URI's last segment is a safe fallback.
-        val fromProvider =
-            runCatching {
-                contentResolver
-                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (column >= 0) cursor.getString(column) else null
-                        } else {
-                            null
-                        }
-                    }
-            }.getOrNull()
-        return fromProvider?.takeIf { it.isNotBlank() }
-            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: "archivo"
+    private fun dismissDialog() {
+        dialog?.dismiss()
+        dialog = null
+        dialogMessage = null
     }
 
-    private fun render(state: ScreenState) {
+    private fun onAccepted() {
+        if (model.accept()) chooseFolder.launch(null)
+    }
+
+    private fun onCancelled() {
+        model.cancel()
+    }
+
+    private fun render(state: MainState) {
         when (state) {
-            ScreenState.Idle -> show(PROMPT, busy = false)
-            ScreenState.Cleaning -> show(CLEANING, busy = true)
-            is ScreenState.Done -> show(state.message, busy = false)
+            MainState.Idle -> {
+                dismissDialog()
+                show(PROMPT, busy = false)
+            }
+            is MainState.Confirming -> {
+                status.text = PROMPT
+                progress.visibility = View.GONE
+                setControls(enabled = false)
+                showDialog(state.message)
+            }
+            is MainState.Cleaning -> {
+                dismissDialog()
+                show(state.text, busy = true)
+            }
+            is MainState.Done -> {
+                dismissDialog()
+                show(state.report, busy = false)
+            }
         }
+        backBlocker.isEnabled = state is MainState.Cleaning
     }
 
     private fun show(
@@ -141,12 +185,15 @@ class MainActivity : ComponentActivity() {
     ) {
         status.text = text
         progress.visibility = if (busy) View.VISIBLE else View.GONE
-        choose.isEnabled = !busy
+        setControls(enabled = !busy)
+    }
+
+    private fun setControls(enabled: Boolean) {
+        choose.isEnabled = enabled
+        skipConfirmation.isEnabled = enabled
     }
 
     private companion object {
-        const val KEY_PENDING_INPUT = "pending-input"
-        const val PROMPT = "Elige un archivo para limpiar sus metadatos."
-        const val CLEANING = "Limpiando…"
+        const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
     }
 }

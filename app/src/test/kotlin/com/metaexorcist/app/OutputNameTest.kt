@@ -43,4 +43,43 @@ class OutputNameTest {
             "un sufijo mayor que Int.MAX no se parsea como ausente",
         )
     }
+
+    @Test
+    fun `available numbers a copy when the folder already has the suggested name`() {
+        assertEquals("foto-cleaned.jpg", OutputName.available("foto.jpg", emptySet()))
+        assertEquals("foto-cleaned-2.jpg", OutputName.available("foto.jpg", setOf("foto-cleaned.jpg")))
+        assertEquals(
+            "foto-cleaned-3.jpg",
+            OutputName.available("foto.jpg", setOf("foto-cleaned.jpg", "foto-cleaned-2.jpg")),
+        )
+        assertEquals(
+            "archive.tar-cleaned-3.gz",
+            OutputName.available(
+                "archive.tar.gz",
+                setOf("archive.tar-cleaned.gz", "archive.tar-cleaned-2.gz"),
+            ),
+        )
+    }
+
+    @Test
+    fun `available continues from an already suffixed input`() {
+        assertEquals("foto-cleaned-2.jpg", OutputName.available("foto-cleaned.jpg", emptySet()))
+        assertEquals(
+            "foto-cleaned-3.jpg",
+            OutputName.available("foto-cleaned.jpg", setOf("foto-cleaned-2.jpg")),
+        )
+        assertEquals("foto-cleaned-4.jpg", OutputName.available("foto-cleaned-3.jpg", emptySet()))
+        assertEquals(
+            "foto-cleaned-5.jpg",
+            OutputName.available("foto-cleaned-3.jpg", setOf("foto-cleaned-4.jpg")),
+        )
+    }
+
+    @Test
+    fun `available increments past int max instead of resetting the sequence`() {
+        assertEquals(
+            "foto-cleaned-2147483649.jpg",
+            OutputName.available("foto-cleaned-2147483647.jpg", setOf("foto-cleaned-2147483648.jpg")),
+        )
+    }
 }
