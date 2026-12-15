@@ -47,12 +47,13 @@ internal object SampleRanges {
         retained: List<SampleRange>,
     ) {
         val retainedSorted = retained.sortedBy { it.start }
-        for (range in telemetry) {
-            val overlap =
-                retainedSorted.firstOrNull {
-                    it.start < range.endExclusive && range.start < it.endExclusive
-                }
-            if (overlap != null) {
+        var cursor = 0
+        for (range in telemetry.sortedBy { it.start }) {
+            while (cursor < retainedSorted.size && retainedSorted[cursor].endExclusive <= range.start) {
+                cursor++
+            }
+            val overlap = retainedSorted.getOrNull(cursor)
+            if (overlap != null && overlap.start < range.endExclusive) {
                 throw IsoBmffParseException(
                     "Telemetry sample range ${range.start}..${range.endExclusive} overlaps retained " +
                         "track range ${overlap.start}..${overlap.endExclusive}",

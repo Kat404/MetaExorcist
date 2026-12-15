@@ -105,7 +105,31 @@ internal object IsoBmffSampleTables {
                 ?: sampleTablesFail(
                     "Telemetry track has no '$TYPE_STSZ' or '$TYPE_STZ2' box, so its samples cannot be located",
                 )
-        if (sampleSizes.count == 0) return emptyList()
+        if (sampleSizes.count == 0) {
+            val chunkBox = tables[TYPE_STCO] ?: tables[TYPE_CO64]
+            if (chunkBox != null) {
+                val reader = TableReader(chunkBox.payload)
+                reader.require(OFFSETS_PAYLOAD_MIN.toLong(), chunkBox.type)
+                val chunkCount = reader.count(COUNT_OFFSET, chunkBox.type)
+                if (chunkCount > 0) {
+                    sampleTablesFail(
+                        "Telemetry track declares 0 samples but '${chunkBox.type}' describes $chunkCount chunk(s)",
+                    )
+                }
+            }
+            val stscBox = tables[TYPE_STSC]
+            if (stscBox != null) {
+                val reader = TableReader(stscBox.payload)
+                reader.require(STSC_PAYLOAD_MIN.toLong(), TYPE_STSC)
+                val entries = reader.count(COUNT_OFFSET, TYPE_STSC)
+                if (entries > 0) {
+                    sampleTablesFail(
+                        "Telemetry track declares 0 samples but '$TYPE_STSC' has $entries entries",
+                    )
+                }
+            }
+            return emptyList()
+        }
         val chunkOffsets =
             tables[TYPE_STCO]?.let { chunkOffsets(it, TYPE_STCO) }
                 ?: tables[TYPE_CO64]?.let { chunkOffsets(it, TYPE_CO64) }

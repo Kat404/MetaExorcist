@@ -109,8 +109,8 @@ AGENTS.md
 **Qué**: el motor identifica pistas de telemetría (`hdlr` `meta`/`subt` o sample entry `gpmd`/`djmd`/`mett`), sustituye su `trak` en `moov` por un `free` del mismo tamaño con el payload a ceros, y sobrescribe con `0x00` los bytes de sus muestras en `mdat` usando las tablas `stsz`/`stz2`, `stsc`, `stco`/`co64`. El resto de `mdat` se copia bit a bit idéntico; el fichero conserva longitud y offsets.
 
 **Medido**:
-- **RED**: `:data-iso:compileTestKotlin` falló por `IsoBmffTelemetry`, `SampleRange` y `sanitizeWithTelemetry` inexistentes; tras implementar, `IsoBmffTelemetryTest` corre **14 pruebas** (detección por hdlr/stsd, `stsz`/`stz2`/`stsc`/`stco`/`co64`, moov antes/después de mdat, mismas bytes en ambas rutas, rango fuera de mdat y tabla inconsistente rechazados, ausencia de `stsz`/`stz2` o `stbl` rechazada, `stsz` constante con conteo absurdo rechazado sin OOM, dos `moov` con telemetría rechazados igual en ambas rutas y sin telemetría siguen saneándose, solapamiento con pista conservada rechazado, fixture real).
-- `:data-iso:test` 170 pruebas, `:core:test` 99, `:app:testDebugUnitTest` 75; `just qa` completo en verde (incluye `qa-playback`, `qa-oracle` con la fixture nueva).
+- **RED**: `:data-iso:compileTestKotlin` falló por `IsoBmffTelemetry`, `SampleRange` y `sanitizeWithTelemetry` inexistentes; tras implementar, `IsoBmffTelemetryTest` corre **19 pruebas** (detección por hdlr/stsd, `stsz`/`stz2`/`stsc`/`stco`/`co64`, moov antes/después de mdat, mismas bytes en ambas rutas, rango fuera de mdat y tabla inconsistente rechazados, ausencia de `stsz`/`stz2` o `stbl` rechazada, `stsz` constante con conteo absurdo rechazado sin OOM, dos `moov` con telemetría rechazados igual en ambas rutas y sin telemetría siguen saneándose, solapamiento con pista conservada rechazado, fixture real).
+- `:data-iso:test` 175 pruebas, `:core:test` 100, `:app:testDebugUnitTest` 75; `just qa` completo en verde (incluye `qa-playback`, `qa-oracle` con la fixture nueva).
 - `just qa-oracle-fields` ✓ (`MetaFormat` de `gpmd` está en `EXPECTED` porque la pista se elimina); `just qa-acceptance` ✓ 7 PASS · 0 FAIL · 1 NO PROBADO declarado (criterio 3).
 - Fixture `telemetry-gpmd.mp4`: `ffprobe` original ve `video,avc1 | data,gpmd`; saneado sólo `video,avc1`; `rg` no encuentra `gpmf`/`GPS5`/`gpmd` en `clean-`; `framemd5` orig vs clean idéntico.
 - `ruff check tools/`, `ruff format --check tools/`, `ty check tools/` ✓; `just lint`/`:data-iso:check` ✓ sin cambios de API pública.
@@ -141,6 +141,15 @@ La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nue
 - **Reutilización del decodificador**: `IsoBmffTelemetry.u32` y `IsoBmffSampleTables.TableReader.u32` usan el `ByteArray.toBigEndianLong` existente de `IsoBmffHeader.kt`.
 - **`acceptance.py` fuera del diff**: los criterios 5 y 6 quedaron adaptados y verdes (B5), sin eximir la fixture de telemetría.
 
+### Segunda revisión de CodeRabbit sobre `0fbe97a` (2026-12-15)
+
+- **Major — `stsz` con `count = 0` pero tablas que describen muestras**: `IsoBmffSampleTables.ranges` ya no devuelve vacío antes de mirar `stsc`/`stco`/`co64`; rechaza un conteo 0 con chunks o entradas de `stsc`, y acepta la pista explícitamente vacía con tablas vacías. Dos pruebas nuevas.
+- **Major — escritor concurrente en la ruta seekable**: tras copiar el medio se relee cada `moov` y se compara con los bytes validados; si cambió, se lanza `IsoBmffParseException` y no se publican rangos obsoletos. Prueba nueva con un `IsoBmffSeekableInput` que muta el `moov` durante la copia.
+- **Major (rendimiento) — solapamiento de rangos**: `SampleRanges.validateNoRetainedOverlap` hace un barrido con cursor sobre rangos ordenados en vez de un escaneo completo por rango de telemetría; prueba de adyacencia permitida.
+- **Minor — fallo de I/O del spool**: `StreamingFilePass` traduce fallos de creación, apertura, copia y cierre del spool temporal a `IsoBmffParseException`, conservando la limpieza en `finally`; prueba nueva con una fuente que falla a mitad de la copia.
+- **Minor — `acceptance.py`**: el criterio 5 identifica las pistas de telemetría (handler/sample entry), exige que toda tabla `stco`/`co64` de pistas conservadas siga presente y bit-idéntica, y falla si una tabla de telemetría sobrevive; el criterio 6 comprueba la longitud del `mdat` antes de comparar el tramo de telemetría. `just qa-acceptance` sigue 7 PASS · 0 FAIL · 1 NO PROBADO.
+- **Pruebas**: el test de telemetría creció por encima de `LargeClass`; los helpers se movieron a `IsoBmffTelemetryTestSupport.kt` (19 pruebas en `IsoBmffTelemetryTest`).
+
 ## Log
 
 **Declaración de ruta**: inline. Verificación independiente por la línea `Risk:`.
@@ -168,3 +177,5 @@ just qa-manifest
 
 - **L2** — 2026-12-15, corrección de los bloqueadores B1–B5 de `gentle-ai-verify` sobre `feat/telem` (PR #85): rechazo de pistas sin `stsz`/`stz2`, conteo constante absurdo sin OOM (rangos por chunk), rechazo simétrico de dos `moov` con telemetría, `MetaFormat` en el allowlist de `qa-oracle-fields` y criterios 5/6 de `acceptance.py` adaptados a la pista de telemetría eliminada. Evidencia: `:data-iso:test` 167 · `:core:test` 99 · `:app:testDebugUnitTest` 75; `just qa`, `just qa-oracle-fields` y `just qa-acceptance` verdes; herramientas `ruff`/`ty` verdes.
 - **L3** — 2026-12-15, primera revisión de CodeRabbit sobre `feat/telem`: se añade rechazo de solapamiento entre rangos de telemetría y pistas conservadas, rechazo de pista de telemetría sin `stbl`, endurecimiento del spool temporal (permisos de propietario, `deleteOnExit`, borrado comprobado) y reutilización de `ByteArray.toBigEndianLong`; `acceptance.py` ya cumplía el criterio 5/6 corregido. Pendiente: recheck final y nueva pasada de CodeRabbit sobre el HEAD.
+
+- **L4** — 2026-12-15, segunda revisión de CodeRabbit sobre `feat/telem` (PR #85, commit `0fbe97a`): se corrigen el falso vacío de `stsz` con `count = 0` y tablas de chunks, el riesgo de rangos obsoletos ante modificación concurrente del `moov` en la ruta seekable (relectura y comparación antes de devolver), el coste del chequeo de solapamiento (barrido con cursor), la traducción de fallos del spool temporal a `IsoBmffParseException` y los criterios 5/6 de `acceptance.py`. Verificación local: `just qa`, `just qa-acceptance`, `:data-iso:check :core:check`, `ruff` y `ty` verdes; pendiente recheck independiente y nueva pasada de CodeRabbit.

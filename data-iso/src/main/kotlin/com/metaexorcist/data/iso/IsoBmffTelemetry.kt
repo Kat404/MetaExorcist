@@ -60,7 +60,7 @@ internal object IsoBmffTelemetry {
     fun sampleRanges(trak: IsoBmffBox): List<SampleRange> =
         stblOf(trak)?.let(IsoBmffSampleTables::ranges)
             ?: throw IsoBmffParseException(
-                "Telemetry track has no 'mdia/minf/stbl' box, so its samples cannot be located",
+                "Track has no 'mdia/minf/stbl' box, so its samples cannot be located",
             )
 
     private fun isTelemetryMedia(mdia: IsoBmffBox): Boolean {

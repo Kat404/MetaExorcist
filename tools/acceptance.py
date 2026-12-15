@@ -35,18 +35,85 @@ def boxes(buf, off, end):
         off += size
 
 
-def deep(buf, off, end, wanted):
-    """Every occurrence of `wanted` at any depth, as (offset, size) inside buf."""
+def deep_boxes(buf, off, end, wanted):
+    """Every occurrence of `wanted` at any depth, as (offset, size, type, header_size)."""
     found = []
     stack = [(off, end)]
     while stack:
         start, stop = stack.pop()
         for o, size, typ, header in boxes(buf, start, stop):
             if typ == wanted:
-                found.append((o, size))
+                found.append((o, size, typ, header))
             if typ in CONTAINERS:
                 stack.append((o + header, o + size))
     return found
+
+
+def deep(buf, off, end, wanted):
+    """Every occurrence of `wanted` at any depth, as (offset, size) inside buf."""
+    return [(o, size) for o, size, _typ, _header in deep_boxes(buf, off, end, wanted)]
+
+
+TELEMETRY_HANDLERS = {b"meta", b"subt"}
+TELEMETRY_ENTRIES = {b"gpmd", b"djmd", b"mett"}
+
+
+def direct_child(buf, box, wanted):
+    """First direct child of `box` with type `wanted`, or None."""
+    off, size, _typ, header = box
+    for child in boxes(buf, off + header, off + size):
+        if child[2] == wanted:
+            return child
+    return None
+
+
+def is_telemetry_trak(buf, trak):
+    """Whether `trak` is a telemetry track per the engine's handler/sample-entry rule."""
+    mdia = direct_child(buf, trak, "mdia")
+    if mdia is None:
+        return False
+    hdlr = direct_child(buf, mdia, "hdlr")
+    if hdlr is not None:
+        payload = hdlr[0] + hdlr[3]
+        if (
+            payload + 12 <= hdlr[0] + hdlr[1]
+            and buf[payload + 8 : payload + 12] in TELEMETRY_HANDLERS
+        ):
+            return True
+    minf = direct_child(buf, mdia, "minf")
+    stbl = direct_child(buf, minf, "stbl") if minf is not None else None
+    stsd = direct_child(buf, stbl, "stsd") if stbl is not None else None
+    if stsd is None:
+        return False
+    off = stsd[0] + stsd[3] + 8
+    end = stsd[0] + stsd[1]
+    while off + 8 <= end:
+        entry_size = int.from_bytes(buf[off : off + 4], "big")
+        if entry_size < 8 or off + entry_size > end:
+            break
+        if buf[off + 4 : off + 8] in TELEMETRY_ENTRIES:
+            return True
+        off += entry_size
+    return False
+
+
+def telemetry_table_spans(buf):
+    """(offset, size) of every stco/co64 inside a telemetry trak of buf."""
+    spans = set()
+    for moov_off, moov_size, _moov_type, moov_header in deep_boxes(
+        buf, 0, len(buf), "moov"
+    ):
+        moov_payload = (moov_off + moov_header, moov_off + moov_size)
+        for trak in deep_boxes(buf, moov_payload[0], moov_payload[1], "trak"):
+            if not is_telemetry_trak(buf, trak):
+                continue
+            trak_off, trak_size, _trak_type, trak_header = trak
+            for tag in ("stco", "co64"):
+                for table_off, table_size in deep(
+                    buf, trak_off + trak_header, trak_off + trak_size, tag
+                ):
+                    spans.add((table_off, table_size))
+    return spans
 
 
 def criterion_2_no_raw_gps():
@@ -92,15 +159,23 @@ def criterion_5_chunk_offsets_identical():
         if not clean.exists():
             continue
         a, b = orig.read_bytes(), clean.read_bytes()
+        telemetry_tables = telemetry_table_spans(a)
         for tag in (b"stco", b"co64"):
             name = tag.decode()
             before = set(deep(a, 0, len(a), name))
-            for off, size in deep(b, 0, len(b), name):
-                if (off, size) not in before:
-                    return False, f"{clean.name}: {name} moved or appeared"
+            after = set(deep(b, 0, len(b), name))
+            for off, size in sorted(before):
+                if (off, size) in telemetry_tables:
+                    if (off, size) in after:
+                        return False, f"{clean.name}: telemetry {name} survived"
+                    continue
+                if (off, size) not in after:
+                    return False, f"{clean.name}: {name} missing or moved"
                 if a[off : off + size] != b[off : off + size]:
                     return False, f"{clean.name}: {name} changed"
                 checked += 1
+            for off, size in sorted(after - before):
+                return False, f"{clean.name}: {name} moved or appeared"
     if not checked:
         return False, "no stco/co64 found in any fixture"
     return True, f"{checked} chunk offset tables byte-identical"
@@ -128,6 +203,8 @@ def criterion_6_mdat_copied_verbatim():
         for off, size in deep(a, 0, len(a), "mdat"):
             original_mdat = a[off : off + size]
             clean_mdat = b[off : off + size]
+            if len(clean_mdat) != len(original_mdat):
+                return False, f"{clean.name}: mdat length changed"
             if b"GPGGA" in original_mdat:
                 continue  # the SEI fixture carries GPS inside mdat on purpose; see criterion 3
             span = telemetry_span(original_mdat)

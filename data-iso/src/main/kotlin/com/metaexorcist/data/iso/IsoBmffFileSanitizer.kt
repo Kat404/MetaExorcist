@@ -1,11 +1,13 @@
 package com.metaexorcist.data.iso
 
+import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.buffer
 import okio.sink
 import okio.source
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -101,14 +103,18 @@ object IsoBmffFileSanitizer {
     ): Boolean {
         val boxes = locateTopLevel(input)
         val telemetryRanges = mutableListOf<SampleRange>()
+        val moovSnapshots = mutableListOf<ValidatedMoov>()
         val rewritten =
             boxes.map { box ->
                 if (box.type != TYPE_MOOV) {
                     null
                 } else {
                     if (box.extendsToEnd) refuseMoovToEnd()
-                    val result = sanitizedMoov(IsoBmffBox.read(input.openAt(box.offset, box.totalSize).buffer()))
+                    val original = IsoBmffBox.read(input.openAt(box.offset, box.totalSize).buffer())
+                    val originalBytes = Buffer().apply { IsoBmffBox.write(original, this) }.readByteArray()
+                    val result = sanitizedMoov(original)
                     telemetryRanges += result.telemetryRanges
+                    moovSnapshots += ValidatedMoov(box.offset, box.totalSize, originalBytes)
                     result.moov
                 }
             }
@@ -129,6 +135,7 @@ object IsoBmffFileSanitizer {
                 IsoBmffBox.write(moov, sink)
             }
         }
+        verifyMoovSnapshots(input, moovSnapshots)
         return boxes.any { it.type == TYPE_MOOV } && boxes.none { it.type == TYPE_MOOF }
     }
 }
@@ -215,9 +222,13 @@ private class StreamingFilePass(
         boxStart: Long,
         totalBytes: Long,
     ) {
-        val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
-        sourceOffset += copied
-        recordUnboundedMdat(header, boxStart)
+        try {
+            val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
+            sourceOffset += copied
+            recordUnboundedMdat(header, boxStart)
+        } catch (failure: IOException) {
+            throw spoolFailure(failure)
+        }
     }
 
     private fun startSpool(
@@ -225,8 +236,19 @@ private class StreamingFilePass(
         boxStart: Long,
         totalBytes: Long,
     ) {
-        val file = createSpoolFile()
-        val active = Spool(file, file.sink().buffer(), boxStart)
+        val file =
+            try {
+                createSpoolFile()
+            } catch (failure: IOException) {
+                throw spoolFailure(failure)
+            }
+        val active =
+            try {
+                Spool(file, file.sink().buffer(), boxStart)
+            } catch (failure: IOException) {
+                deleteSpoolFile(file)
+                throw spoolFailure(failure)
+            }
         spool = active
         copyToSpool(active, header, boxStart, totalBytes)
     }
@@ -258,12 +280,16 @@ private class StreamingFilePass(
 
     private fun drainSpool(zeroRanges: List<SampleRange>) {
         val active = spool ?: return
-        active.sink.close()
-        active.file.source().buffer().use { spooled ->
-            SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
+        try {
+            active.sink.close()
+            active.file.source().buffer().use { spooled ->
+                SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
+            }
+            deleteSpoolFile(active.file)
+            spool = null
+        } catch (failure: IOException) {
+            throw spoolFailure(failure)
         }
-        deleteSpoolFile(active.file)
-        spool = null
     }
 
     private fun closeSpool() {
@@ -292,6 +318,9 @@ private fun createSpoolFile(): File {
 private fun deleteSpoolFile(file: File) {
     if (!file.delete() && file.exists()) file.deleteOnExit()
 }
+
+private fun spoolFailure(failure: IOException): IsoBmffParseException =
+    IsoBmffParseException("Temporary telemetry spool failed: ${failure.message ?: failure::class.java.simpleName}")
 
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
 private fun sanitizedMoov(moov: IsoBmffBox): SanitizedMoov {
@@ -345,6 +374,29 @@ private fun copyRange(
     SampleRanges.copy(source, sink, box.totalSize, box.offset, zeroRanges)
 }
 
+/**
+ * Re-reads every `moov` after the copy; a concurrent in-place writer that changed the movie while
+ * the media was copied makes the telemetry ranges stale, so the run is refused instead of publishing
+ * a mask the validated movie no longer describes.
+ */
+private fun verifyMoovSnapshots(
+    input: IsoBmffSeekableInput,
+    snapshots: List<ValidatedMoov>,
+) {
+    for (snapshot in snapshots) {
+        val current =
+            input.openAt(snapshot.offset, snapshot.totalSize).buffer().use {
+                it.readByteArray()
+            }
+        if (!current.contentEquals(snapshot.originalBytes)) {
+            throw IsoBmffParseException(
+                "Seekable input changed its '$TYPE_MOOV' at offset ${snapshot.offset} while sanitizing; " +
+                    "refusing stale telemetry ranges",
+            )
+        }
+    }
+}
+
 private fun peekHeader(source: BufferedSource): IsoBmffHeader {
     val peek = source.peek()
     peek.request(MAX_HEADER_BYTES.toLong())
@@ -357,4 +409,10 @@ private data class LocatedBox(
     val type: String,
     val extendsToEnd: Boolean,
     val headerSize: Int,
+)
+
+private data class ValidatedMoov(
+    val offset: Long,
+    val totalSize: Long,
+    val originalBytes: ByteArray,
 )

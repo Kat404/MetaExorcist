@@ -1,7 +1,7 @@
 package com.metaexorcist.data.iso
 
 import okio.Buffer
-import okio.Source
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -14,206 +14,6 @@ import org.junit.jupiter.api.assertThrows
  * size, and the bytes their samples occupy in `mdat` are zeroed while video and audio stay intact.
  */
 class IsoBmffTelemetryTest {
-    private fun be32(value: Long): ByteArray =
-        byteArrayOf(
-            (value ushr 24).toByte(),
-            (value ushr 16).toByte(),
-            (value ushr 8).toByte(),
-            value.toByte(),
-        )
-
-    private fun be64(value: Long): ByteArray = ByteArray(8) { (value ushr ((7 - it) * 8)).toByte() }
-
-    private fun box(
-        type: String,
-        payload: ByteArray = ByteArray(0),
-    ): ByteArray =
-        Buffer()
-            .writeInt(IsoBmffBox.HEADER_SIZE + payload.size)
-            .write(type.toByteArray(Charsets.ISO_8859_1))
-            .write(payload)
-            .readByteArray()
-
-    private fun concat(vararg parts: ByteArray): ByteArray =
-        Buffer().apply { parts.forEach(::write) }.readByteArray()
-
-    private fun hdlr(handler: String): ByteArray =
-        box(
-            "hdlr",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                ByteArray(4),
-                handler.toByteArray(Charsets.ISO_8859_1),
-                ByteArray(12),
-                "Name".toByteArray(Charsets.ISO_8859_1),
-            ),
-        )
-
-    private fun stsd(
-        entryType: String,
-        entryPayload: ByteArray = ByteArray(8),
-    ): ByteArray =
-        box(
-            "stsd",
-            concat(byteArrayOf(0, 0, 0, 0), be32(1), box(entryType, entryPayload)),
-        )
-
-    private fun stsc(entries: List<Triple<Int, Int, Int>>): ByteArray =
-        box(
-            "stsc",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                be32(entries.size.toLong()),
-                *entries.map { (firstChunk, samplesPerChunk, desc) ->
-                    concat(be32(firstChunk.toLong()), be32(samplesPerChunk.toLong()), be32(desc.toLong()))
-                }.toTypedArray(),
-            ),
-        )
-
-    private fun stsz(sizes: List<Int>): ByteArray =
-        box(
-            "stsz",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                be32(0),
-                be32(sizes.size.toLong()),
-                *sizes.map { be32(it.toLong()) }.toTypedArray(),
-            ),
-        )
-
-    private fun stz2(
-        fieldSize: Int,
-        sizes: List<Int>,
-    ): ByteArray {
-        val packed = Buffer()
-        if (fieldSize == 16) {
-            sizes.forEach { packed.writeShort(it) }
-        } else if (fieldSize == 8) {
-            sizes.forEach { packed.writeByte(it) }
-        } else {
-            sizes.forEach { packed.writeByte(it shr 4) }
-            if (sizes.size % 2 == 1) packed.writeByte(0)
-        }
-        return box(
-            "stz2",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                byteArrayOf(0, 0, 0, fieldSize.toByte()),
-                be32(sizes.size.toLong()),
-                packed.readByteArray(),
-            ),
-        )
-    }
-
-    private fun stco(offsets: List<Long>): ByteArray =
-        box(
-            "stco",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                be32(offsets.size.toLong()),
-                *offsets.map(::be32).toTypedArray(),
-            ),
-        )
-
-    private fun co64(offsets: List<Long>): ByteArray =
-        box(
-            "co64",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                be32(offsets.size.toLong()),
-                *offsets.map(::be64).toTypedArray(),
-            ),
-        )
-
-    private fun stts(sampleCount: Int): ByteArray =
-        box(
-            "stts",
-            concat(
-                byteArrayOf(0, 0, 0, 0),
-                be32(1),
-                be32(sampleCount.toLong()),
-                be32(1),
-            ),
-        )
-
-    private fun stbl(
-        entryType: String,
-        sizes: List<Int>,
-        stscBox: ByteArray,
-        offsetsBox: ByteArray,
-        compact: Boolean = false,
-    ): ByteArray {
-        val sizesBox = if (compact) stz2(16, sizes) else stsz(sizes)
-        return box(
-            "stbl",
-            concat(
-                stsd(entryType),
-                stts(sizes.size),
-                stscBox,
-                sizesBox,
-                offsetsBox,
-            ),
-        )
-    }
-
-    private fun trak(
-        handler: String,
-        stbl: ByteArray,
-    ): ByteArray =
-        box(
-            "trak",
-            concat(
-                box("tkhd", ByteArray(20)),
-                box(
-                    "mdia",
-                    concat(
-                        hdlr(handler),
-                        box(
-                            "minf",
-                            concat(box("nmhd", ByteArray(4)), stbl),
-                        ),
-                    ),
-                ),
-            ),
-        )
-
-    private fun moov(bytes: ByteArray): IsoBmffBox = IsoBmffBox.read(Buffer().write(bytes))
-
-    private fun ftyp(): ByteArray =
-        Buffer()
-            .writeInt(20)
-            .write("ftyp".toByteArray(Charsets.ISO_8859_1))
-            .write("isom".toByteArray(Charsets.ISO_8859_1))
-            .writeInt(0)
-            .write("isom".toByteArray(Charsets.ISO_8859_1))
-            .readByteArray()
-
-    private class BytesInput(
-        private val bytes: ByteArray,
-    ) : IsoBmffSeekableInput {
-        override val size: Long get() = bytes.size.toLong()
-
-        override fun openAt(
-            offset: Long,
-            length: Long,
-        ): Source {
-            val from = offset.toInt()
-            val count = minOf(length, (bytes.size - from).toLong()).coerceAtLeast(0L).toInt()
-            return Buffer().write(bytes, from, count)
-        }
-    }
-
-    private fun sanitizeStreaming(bytes: ByteArray): ByteArray =
-        Buffer().apply { IsoBmffFileSanitizer.sanitize(Buffer().write(bytes), this) }.readByteArray()
-
-    private fun sanitizeSeekable(bytes: ByteArray): ByteArray =
-        Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(BytesInput(bytes), this) }.readByteArray()
-
-    private fun containsBytes(
-        haystack: ByteArray,
-        needle: ByteArray,
-    ): Boolean = indexOf(haystack, needle) >= 0
-
     @Test
     fun `replaces a telemetry trak with a zeroed free box of the same size and reports sample ranges`() {
         val sourceEntry = "gpmd"
@@ -655,21 +455,114 @@ class IsoBmffTelemetryTest {
         assertTrue(byStream.message!!.contains("overlaps"), byStream.message)
     }
 
-    private fun indexOf(
-        haystack: ByteArray,
-        needle: ByteArray,
-    ): Int {
-        var found = -1
-        if (needle.isEmpty()) {
-            found = 0
-        } else {
-            for (i in 0..haystack.size - needle.size) {
-                if (needle.indices.all { j -> haystack[i + j] == needle[j] }) {
-                    found = i
-                    break
-                }
+    @Test
+    fun `a zero-sample telemetry track whose chunk tables describe samples is refused by both routes`() {
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val telemetry =
+            trak(
+                "meta",
+                stbl(
+                    "gpmd",
+                    emptyList(),
+                    stsc(listOf(Triple(1, 1, 1))),
+                    stco(listOf(payloadStart)),
+                ),
+            )
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), telemetry))
+        val input = concat(ftypBytes, box("mdat", ByteArray(16)), moovBytes)
+
+        val byStream = assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        val bySeekable = assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+
+        assertEquals(byStream.message, bySeekable.message)
+        assertTrue(byStream.message!!.contains("declares 0 samples"), byStream.message)
+    }
+
+    @Test
+    fun `an explicitly empty telemetry track with empty chunk tables is accepted`() {
+        val emptyStbl =
+            box(
+                "stbl",
+                concat(
+                    stsd("gpmd"),
+                    stts(0),
+                    stsc(emptyList()),
+                    stsz(emptyList()),
+                    stco(emptyList()),
+                ),
+            )
+        val telemetry = trak("meta", emptyStbl)
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), telemetry))
+        val input = concat(ftyp(), box("mdat", ByteArray(16) { 0x55 }), moovBytes)
+
+        val streamed = sanitizeStreaming(input)
+        val seekable = sanitizeSeekable(input)
+
+        assertArrayEquals(seekable, streamed)
+        assertEquals(input.size, streamed.size)
+    }
+
+    @Test
+    fun `a moov that changes during the seekable copy is refused instead of publishing stale ranges`() {
+        val video = ByteArray(32) { 0x22 }
+        val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
+        val ftypBytes = ftyp()
+        val payloadStart = (ftypBytes.size + 8).toLong()
+        val videoTrak =
+            trak(
+                "vide",
+                stbl("avc1", listOf(video.size), stsc(listOf(Triple(1, 1, 1))), stco(listOf(payloadStart))),
+            )
+        val telemetryTrak =
+            trak(
+                "meta",
+                stbl(
+                    "gpmd",
+                    listOf(secret.size),
+                    stsc(listOf(Triple(1, 1, 1))),
+                    stco(listOf(payloadStart + video.size)),
+                ),
+            )
+        val moovBytes = box("moov", concat(box("mvhd", ByteArray(20)), videoTrak, telemetryTrak))
+        val input = concat(ftypBytes, box("mdat", concat(video, secret)), moovBytes)
+        val moovStart = ftypBytes.size + 8 + video.size + secret.size
+        val mutating =
+            MutatingInput(
+                bytes = input.copyOf(),
+                triggerOffset = ftypBytes.size.toLong(),
+                mutateIndex = moovStart + moovBytes.size - 1,
+            )
+
+        val failure =
+            assertThrows<IsoBmffParseException> {
+                Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(mutating, this) }.readByteArray()
             }
-        }
-        return found
+
+        assertTrue(mutating.mutated, "the input change must have been triggered")
+        assertTrue(failure.message!!.contains("changed"), failure.message)
+    }
+
+    @Test
+    fun `a spool copy I-O failure leaves the engine as a parse exception`() {
+        val ftypBytes = ftyp()
+        val input = concat(ftypBytes, box("mdat", ByteArray(256) { 0x33 }), box("moov", ByteArray(0)))
+        val failAfter = ftypBytes.size + 8L + 64L
+        val failing = FailingSource(Buffer().write(input), failAfter).buffer()
+
+        val failure =
+            assertThrows<IsoBmffParseException> {
+                Buffer().apply { IsoBmffFileSanitizer.sanitizeReporting(failing, this) }.readByteArray()
+            }
+
+        assertTrue(failure.message!!.contains("spool"), failure.message)
+    }
+
+    @Test
+    fun `adjacent telemetry and retained ranges do not count as overlap`() {
+        SampleRanges.validateNoRetainedOverlap(
+            telemetry = listOf(SampleRange(16, 32)),
+            retained = listOf(SampleRange(0, 16), SampleRange(32, 48)),
+        )
     }
 }
