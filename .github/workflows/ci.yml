@@ -95,6 +95,9 @@ jobs:
               --build-arg GRADLE_RO_CACHE=/cache/gradle \
               -v "$HOME/.gradle":/cache/gradle:ro \
               -f Containerfile.ci -t "$IMAGE" .
+            cid=$(podman create "$IMAGE")
+            podman cp "$cid:/home/builder/.gradle/." "$HOME/.gradle/"
+            podman rm "$cid"
             digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
             echo "The built QA image: $IMAGE@$digest"
             echo "image=$IMAGE" >> "$GITHUB_OUTPUT"

@@ -122,6 +122,9 @@ class CiContractTest {
                   image) echo "sha256:fake"; exit 0 ;;
                   run) echo "${'$'}{FAKE_PODMAN_REV:-24.0}"; exit 0 ;;
                   build) [ "${'$'}{FAKE_PODMAN_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0 ;;
+                  create) echo "fake-container"; exit 0 ;;
+                  cp) exit 0 ;;
+                  rm) exit 0 ;;
                   *) exit 1 ;;
                 esac
                 """.trimIndent() + "\n",
@@ -159,6 +162,7 @@ class CiContractTest {
             assertTrue(log.readLines().any { it.startsWith("build ") }, log.readText())
             assertTrue(log.readText().contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"), log.readText())
             assertTrue(log.readText().contains("/cache/gradle:ro"), log.readText())
+            assertTrue(log.readLines().any { it.startsWith("cp ") }, log.readText())
             assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci"))
             assertFalse(output.readText().contains("@sha256:fake"))
 

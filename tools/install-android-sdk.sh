@@ -45,10 +45,9 @@ tmp=""
 staging=""
 upgrade_backup=""
 new_packages=""
-package_backups=""
 keep_work=0
 cleanup() {
-    local status=$? path backup
+    local status=$? path
     if [ "$status" -ne 0 ] && [ -n "$upgrade_backup" ] &&
         { [ -d "$upgrade_backup" ] || [ -L "$upgrade_backup" ]; }; then
         if rm -rf "$SDK_ROOT/cmdline-tools/latest" && mv "$upgrade_backup" "$SDK_ROOT/cmdline-tools/latest"; then
@@ -62,17 +61,6 @@ cleanup() {
         while IFS= read -r path; do
             [ -n "$path" ] && rm -rf "$SDK_ROOT/$path"
         done <<< "$new_packages"
-    fi
-    if [ "$status" -ne 0 ] && [ -n "$package_backups" ]; then
-        while IFS='|' read -r path backup; do
-            if [ -n "$path" ] && [ -n "$backup" ] && [ -e "$backup" -o -L "$backup" ]; then
-                rm -rf "$SDK_ROOT/$path"
-                if ! mv "$backup" "$SDK_ROOT/$path"; then
-                    keep_work=1
-                    echo "WARNING: could not restore package $path; backup kept at $backup" >&2
-                fi
-            fi
-        done <<< "$package_backups"
     fi
     [ -n "$staging" ] && rm -rf "$staging"
     [ -n "$work" ] && [ "$keep_work" -eq 0 ] && rm -rf "$work"
@@ -331,21 +319,13 @@ else
     # packages before the swap, so a rollback can restore the previous SDK exactly. Paths created
     # during a failed run are removed by cleanup.
     missing_packages=()
-    backup_index=0
     for pkg in "${PACKAGES[@]}"; do
         pkg_path="${pkg//;/\/}"
         if package_ok "$SDK_ROOT" "$pkg_path"; then
             continue
         fi
         missing_packages+=("$pkg")
-        if [ -e "$SDK_ROOT/$pkg_path" ] || [ -L "$SDK_ROOT/$pkg_path" ]; then
-            # A pre-existing incomplete package is repaired, not deleted on failure: move it aside
-            # and restore it from cleanup if the license or package step fails.
-            backup="$work/package-backup-$backup_index"
-            backup_index=$((backup_index + 1))
-            mv "$SDK_ROOT/$pkg_path" "$backup"
-            package_backups="${package_backups}${pkg_path}|${backup}"$'\n'
-        else
+        if [ ! -e "$SDK_ROOT/$pkg_path" ] && [ ! -L "$SDK_ROOT/$pkg_path" ]; then
             new_packages="${new_packages}${pkg_path}"$'\n'
         fi
     done

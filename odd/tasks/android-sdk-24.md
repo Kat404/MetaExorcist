@@ -165,6 +165,20 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
   a un backup en `$work` y `cleanup` lo restaura si falla la licencia o la instalación. Probado con
   un fallo de licencia: `existing-file` y `latest` 22.0 quedan restaurados, sin workdirs.
 
+## Cuarta revisión de CodeRabbit (PR #86, `8ceb965`)
+
+- **Caché del warm exportada**: tras `podman build` el workflow crea un contenedor de la imagen,
+  copia `/home/builder/.gradle/.` a `$HOME/.gradle/` y lo elimina, para que el `actions/cache` guarde
+  las dependencias descargadas durante el warm sin montar la caché de escritura.
+- **Paquetes incompletos preservados en sitio**: ya no se mueven a backups numerados (que una
+  interrupción dura podía dejar huérfanos); solo las rutas ausentes se registran para limpieza en
+  fallo, y un directorio preexistente sin `source.properties` se deja en su sitio para que
+  `sdkmanager` lo repare o lo conserve si falla la licencia.
+- **Riesgo arquitectónico aceptado**: el fallback que construye la imagen desde el checkout cuando el
+  pin difiere es necesario para validar cambios de toolchain en el PR; un PR que cambia
+  `Containerfile.ci` controla el entorno de la puerta, riesgo inherente que se documenta y no se
+  resuelve moviendo el build a un workflow separado en esta unidad.
+
 ## Log
 
 - **L2** — 2026-12-15, migración a 24.0 implementada y verificada (stub, instalación limpia aislada,
