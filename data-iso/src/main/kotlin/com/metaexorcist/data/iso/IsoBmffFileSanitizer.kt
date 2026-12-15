@@ -50,6 +50,9 @@ object IsoBmffFileSanitizer {
     /** The one box rewritten; every other box is copied through. */
     private const val TYPE_MOOV = "moov"
 
+    /** A top-level `moof` marks a fragmented file this pass does not clean. */
+    private const val TYPE_MOOF = "moof"
+
     /** The window every verbatim copy runs through. */
     private const val COPY_CHUNK_BYTES = 64 * 1024
 
@@ -90,8 +93,26 @@ object IsoBmffFileSanitizer {
         source: BufferedSource,
         sink: BufferedSink,
     ) {
+        sanitizeReporting(source, sink)
+    }
+
+    /**
+     * The same pass as [sanitize], and says whether the output is really a cleaned file: a top-level
+     * `moov` was sanitized **and** no top-level `moof` was seen.
+     *
+     * A file with no `moov`, or a fragmented one whose metadata lives in `moof`, is still copied
+     * byte for byte by this walk — that is the engine's documented behavior — but it is **not**
+     * cleaned, and the facade uses `false` to refuse to report it as clean.
+     */
+    fun sanitizeReporting(
+        source: BufferedSource,
+        sink: BufferedSink,
+    ): Boolean {
+        var sanitizedMoov = false
+        var fragmented = false
         while (!source.exhausted()) {
             val box = peekShape(source)
+            if (box.type == TYPE_MOOF) fragmented = true
             when {
                 // A `moov` is rewritten, never copied. Copying it verbatim would leave the metadata
                 // exactly where it was and still report the file as sanitized, which is the one
@@ -109,18 +130,22 @@ object IsoBmffFileSanitizer {
                             "the file is refused",
                     )
 
-                box.type == TYPE_MOOV -> IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
+                box.type == TYPE_MOOV -> {
+                    IsoBmffBox.write(sanitizedMoov(IsoBmffBox.read(source)), sink)
+                    sanitizedMoov = true
+                }
 
                 // A `size == 0` box at the top level runs to the end of the file, so it consumes the
                 // rest of the stream and there is nothing left to walk.
                 box.declaredSize == IsoBmffHeader.SIZE_TO_END -> {
                     copyPayload(source, sink, UNBOUNDED)
-                    return
+                    return sanitizedMoov && !fragmented
                 }
 
                 else -> copyPayload(source, sink, box.declaredSize)
             }
         }
+        return sanitizedMoov && !fragmented
     }
 
     /**
@@ -162,6 +187,18 @@ object IsoBmffFileSanitizer {
         input: IsoBmffSeekableInput,
         sink: BufferedSink,
     ) {
+        sanitizeSeekableReporting(input, sink)
+    }
+
+    /**
+     * The same pass as [sanitizeSeekable], returning whether the file is really clean: a top-level
+     * `moov` was sanitized and there was no top-level `moof`. The facade refuses the others instead
+     * of reporting an unchanged copy as cleaned.
+     */
+    fun sanitizeSeekableReporting(
+        input: IsoBmffSeekableInput,
+        sink: BufferedSink,
+    ): Boolean {
         val boxes = locateTopLevel(input)
         // Every `moov` is read and sanitized **before** anything is copied, which is the difference
         // this route exists for. A file with no `moov` has nothing to sanitize, and it is copied as
@@ -189,6 +226,7 @@ object IsoBmffFileSanitizer {
                 IsoBmffBox.write(moov, sink)
             }
         }
+        return boxes.any { it.type == TYPE_MOOV } && boxes.none { it.type == TYPE_MOOF }
     }
 
     /**

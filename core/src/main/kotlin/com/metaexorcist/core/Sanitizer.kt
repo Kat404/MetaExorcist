@@ -128,7 +128,8 @@ object Sanitizer {
         if (detected == FileFormat.ISO_BMFF) {
             // The same translation as the streaming route: a malformed file is a malformed file, and
             // the route that found it must not change what the user is told.
-            withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekable(seekable, sink) }
+            val cleaned = withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekableReporting(seekable, sink) }
+            requireCleanIsoBmff(cleaned)
         } else {
             input.source().buffer().use { source -> sanitize(source, sink) }
         }
@@ -167,11 +168,23 @@ object Sanitizer {
         format: FileFormat,
         source: BufferedSource,
         output: Sink,
-    ): FileFormat =
-        withEngineErrors {
-            output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitize(source, sink) }
-            format
-        }
+    ): FileFormat {
+        val cleaned =
+            withEngineErrors {
+                output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitizeReporting(source, sink) }
+            }
+        requireCleanIsoBmff(cleaned)
+        return format
+    }
+
+    /**
+     * A file with no `moov` or with a top-level `moof` was only copied, never cleaned; reporting it
+     * as clean would be the exact failure this tool exists to prevent. It is refused with the named
+     * not-yet-supported failure (fragmented MP4 is `ISO-1.6`, discarded for now).
+     */
+    private fun requireCleanIsoBmff(cleaned: Boolean) {
+        if (!cleaned) throw SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF)
+    }
 
     /**
      * Runs the JPEG engine, which rewrites the header and copies the picture through untouched.

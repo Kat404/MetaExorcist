@@ -3,9 +3,6 @@ package com.metaexorcist.app
 import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
-import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -13,70 +10,88 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import com.metaexorcist.core.SanitizationException
-import okio.sink
-import okio.source
-import java.io.File
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import androidx.activity.viewModels
 
 /**
- * The minimal screen of issue #20, now with the batch consent of A3 + A5.
+ * The minimal screen of issue #20 with batch consent and the replacement mode of A4 + A6.
  *
  * The user picks one or more files with `OpenMultipleDocuments`, confirms **once** in a modal that
  * says what will happen and how many files (unless the copy-mode omission is saved and the mode is
- * copy), and then chooses a destination folder with `OpenDocumentTree`. Each output is a new
- * document named `<nombre>-cleaned.<ext>`, numbered if the folder already has that name. Originals
- * are only ever opened for reading.
+ * copy), and then either chooses a destination folder (`OpenDocumentTree`) for copies or replaces
+ * the chosen documents in place. Originals are only ever opened for writing by replacement.
  *
  * Cancelling the modal is an absolute no-op: the batch is forgotten, no folder is requested, no
- * stream is opened and the engine is never reached. All decisions of the flow live in pure Kotlin
- * ([BatchFlow], [OutputName], [BatchSummary]); the Activity only carries out SAF plumbing, which is
- * verified on a device (issue #21).
+ * stream is opened and the engine is never reached. The flow, the worker and its outcomes live in
+ * [MainViewModel], so rotation keeps the batch and re-shows the modal instead of starting a second
+ * worker or losing the report. The back button is blocked while a batch is running because S8 says
+ * a batch cannot be cancelled halfway; the report area scrolls so a long failure list never hides
+ * the controls.
  */
 class MainActivity : ComponentActivity() {
-    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
-    private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
-    private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
+    private val model: MainViewModel by viewModels()
 
     private lateinit var settings: ConsentSettings
-    private lateinit var flow: BatchFlow
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
     private lateinit var skipConfirmation: CheckBox
     private lateinit var copyMode: RadioButton
     private lateinit var replaceMode: RadioButton
+    private var chosenMode: SaveMode = SaveMode.COPY
+    private var dialog: AlertDialog? = null
+    private var dialogMessage: String? = null
 
-    // shortcut: the batch and the dialog state live in the Activity and are not restored after
-    // rotation or process death; move the flow into a saved-state holder when that becomes a unit.
-    private var pendingUris: Map<String, Uri> = emptyMap()
-    private var batchMode: SaveMode = SaveMode.COPY
-    private var working: Boolean = false
+    private val backBlocker =
+        object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                // S8: a batch cannot be cancelled halfway, so back does nothing while it is running.
+            }
+        }
 
     private val openInputs =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            onFilesPicked(uris)
+            if (model.filesPicked(uris, chosenMode, settings)) chooseFolder.launch(null)
         }
 
     private val chooseFolder =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-            onDestinationChosen(tree)
+            model.destinationChosen(tree)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        settings = PreferenceConsentSettings(this)
-        flow = BatchFlow(settings, batchMode)
+        chosenMode =
+            savedInstanceState?.getString(KEY_MODE)?.let { stored ->
+                runCatching { SaveMode.valueOf(stored) }.getOrDefault(SaveMode.COPY)
+            } ?: SaveMode.COPY
+        settings = PreferenceConsentSettings(applicationContext)
+        onBackPressedDispatcher.addCallback(this, backBlocker)
         setContentView(buildScreen())
-        render(PROMPT)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onState = { render(it) }
+        render(model.state)
+    }
+
+    override fun onStop() {
+        model.onState = null
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_MODE, chosenMode.name)
     }
 
     override fun onDestroy() {
-        worker.shutdownNow()
+        dismissDialog()
         super.onDestroy()
     }
 
@@ -89,7 +104,18 @@ class MainActivity : ComponentActivity() {
             }
         layout.addView(TextView(this).apply { text = "MetaExorcist"; textSize = 24f })
         status = TextView(this).apply { textSize = 16f }
-        layout.addView(status)
+        // The report gets the space that is left and scrolls; the controls below stay reachable
+        // even when a batch reports hundreds of failures.
+        val reportArea = ScrollView(this)
+        reportArea.addView(status)
+        layout.addView(
+            reportArea,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ),
+        )
         progress = ProgressBar(this).apply { visibility = View.GONE }
         layout.addView(progress)
         val modes =
@@ -108,15 +134,15 @@ class MainActivity : ComponentActivity() {
             }
         modes.addView(copyMode)
         modes.addView(replaceMode)
-        modes.check(copyMode.id)
+        modes.check(if (chosenMode == SaveMode.REPLACEMENT) replaceMode.id else copyMode.id)
+        modes.setOnCheckedChangeListener { _, checkedId ->
+            chosenMode = if (checkedId == replaceMode.id) SaveMode.REPLACEMENT else SaveMode.COPY
+        }
         layout.addView(modes)
         choose =
             Button(this).apply {
                 text = "Elegir archivos"
-                setOnClickListener {
-                    batchMode = selectedMode()
-                    openInputs.launch(arrayOf("*/*"))
-                }
+                setOnClickListener { openInputs.launch(arrayOf("*/*")) }
             }
         layout.addView(choose)
         skipConfirmation =
@@ -129,239 +155,76 @@ class MainActivity : ComponentActivity() {
         return layout
     }
 
-    private fun selectedMode(): SaveMode = if (replaceMode.isChecked) SaveMode.REPLACEMENT else SaveMode.COPY
-
-    private fun onFilesPicked(uris: List<Uri>) {
-        flow = BatchFlow(settings, batchMode)
-        pendingUris = uris.associateBy { it.toString() }
-        when (val step = flow.picked(uris.map { it.toString() })) {
-            is BatchStep.AskConfirmation -> showConfirmation(step.message)
-            is BatchStep.ChooseDestination -> startDestination()
-            BatchStep.Idle -> {
-                pendingUris = emptyMap()
-                render(PROMPT)
-            }
-        }
+    private fun showDialog(message: String) {
+        if (dialog?.isShowing == true && dialogMessage == message) return
+        dismissDialog()
+        dialogMessage = message
+        dialog =
+            AlertDialog.Builder(this)
+                .setTitle("¿Limpiar metadatos?")
+                .setMessage(message)
+                .setPositiveButton("Limpiar") { _, _ -> onAccepted() }
+                .setNegativeButton("Cancelar") { _, _ -> onCancelled() }
+                .setOnCancelListener { onCancelled() }
+                .show()
     }
 
-    /** Copy asks for a destination folder; replacement acts only on the files already chosen (S10). */
-    private fun startDestination() {
-        if (batchMode.asksForFolder) {
-            chooseFolder.launch(null)
-            return
-        }
-        val ids = flow.destinationChosen()
-        val uris = ids.mapNotNull { pendingUris[it] }
-        pendingUris = emptyMap()
-        if (uris.isEmpty()) {
-            render(PROMPT)
-        } else {
-            replaceBatch(uris)
-        }
-    }
-
-    /** One modal for the whole batch (S8). Cancel is a real no-op (S8/A5). */
-    private fun showConfirmation(message: String) {
-        AlertDialog.Builder(this)
-            .setTitle("¿Limpiar metadatos?")
-            .setMessage(message)
-            .setPositiveButton("Limpiar") { _, _ -> onAccepted() }
-            .setNegativeButton("Cancelar") { _, _ -> onCancelled() }
-            .setOnCancelListener { onCancelled() }
-            .show()
+    private fun dismissDialog() {
+        dialog?.dismiss()
+        dialog = null
+        dialogMessage = null
     }
 
     private fun onAccepted() {
-        when (flow.accepted()) {
-            is BatchStep.ChooseDestination -> startDestination()
-            BatchStep.Idle -> {
-                pendingUris = emptyMap()
-                render(PROMPT)
-            }
-            is BatchStep.AskConfirmation -> Unit
-        }
+        if (model.accept()) chooseFolder.launch(null)
     }
 
     private fun onCancelled() {
-        flow.cancelled()
-        pendingUris = emptyMap()
-        render(PROMPT)
+        model.cancel()
     }
 
-    private fun onDestinationChosen(tree: Uri?) {
-        if (tree == null) {
-            flow.cancelled()
-            pendingUris = emptyMap()
-            render("No se ha elegido ninguna carpeta, así que no se ha cambiado nada.")
-            return
-        }
-        val ids = flow.destinationChosen()
-        val uris = ids.mapNotNull { pendingUris[it] }
-        pendingUris = emptyMap()
-        if (uris.isEmpty()) {
-            render(PROMPT)
-            return
-        }
-        cleanBatch(tree, uris)
-    }
-
-    private fun cleanBatch(
-        treeUri: Uri,
-        inputUris: List<Uri>,
-    ) {
-        working = true
-        render(CLEANING, busy = true)
-        val resolver = contentResolver
-        worker.execute {
-            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
-            val existing = existingNames(treeUri, rootId)
-            val items = mutableListOf<BatchItem>()
-            for (inputUri in inputUris) {
-                val inputName = displayName(inputUri)
-                val outputName = OutputName.available(inputName, existing)
-                val result = cleanInto(parent, inputUri, outputName, existing)
-                items += BatchItem(inputName, result)
+    private fun render(state: MainState) {
+        when (state) {
+            MainState.Idle -> {
+                dismissDialog()
+                show(PROMPT, busy = false)
             }
-            val report = BatchSummary.of(items)
-            runOnUiThread {
-                working = false
-                if (!isFinishing && !isDestroyed) render(report)
+            is MainState.Confirming -> {
+                status.text = PROMPT
+                progress.visibility = View.GONE
+                setControls(enabled = false)
+                showDialog(state.message)
+            }
+            is MainState.Cleaning -> {
+                dismissDialog()
+                show(state.text, busy = true)
+            }
+            is MainState.Done -> {
+                dismissDialog()
+                show(state.report, busy = false)
             }
         }
+        backBlocker.isEnabled = state is MainState.Cleaning
     }
 
-    private fun cleanInto(
-        parent: Uri,
-        inputUri: Uri,
-        outputName: String,
-        existing: MutableSet<String>,
-    ): CleanResult {
-        val resolver = contentResolver
-        val outputUri =
-            try {
-                val mime = resolver.getType(inputUri) ?: FALLBACK_MIME
-                DocumentsContract.createDocument(resolver, parent, mime, outputName)
-            } catch (failure: Throwable) {
-                val translated = asDomain(failure)
-                return CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated))
-            } ?: return CleanResult.Failed(
-                UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $outputName"))),
-                domain = true,
-            )
-        // The document exists even if cleaning fails later; the next file must not reuse its name.
-        existing += outputName
-        return cleaner.run(
-            openInput = {
-                resolver.openInputStream(inputUri)?.source()
-                    ?: throw SanitizationException.ReadFailed(
-                        IllegalStateException("Could not open input: $inputUri"),
-                    )
-            },
-            openOutput = {
-                resolver.openOutputStream(outputUri)?.sink()
-                    ?: throw SanitizationException.ReadFailed(
-                        IllegalStateException("Could not open output: $outputUri"),
-                    )
-            },
-        )
-    }
-
-    /** Replaces each chosen document in place; no folder is listed or swept (S10). */
-    private fun replaceBatch(inputUris: List<Uri>) {
-        working = true
-        render(CLEANING, busy = true)
-        val resolver = contentResolver
-        val cache = cacheDir
-        worker.execute {
-            val items = mutableListOf<BatchItem>()
-            for (inputUri in inputUris) {
-                val inputName = displayName(inputUri)
-                val result =
-                    replacer.run(
-                        newTempFile = { File.createTempFile("metaexorcist-", ".tmp", cache) },
-                        openInput = {
-                            resolver.openInputStream(inputUri)?.source()
-                                ?: throw SanitizationException.ReadFailed(
-                                    IllegalStateException("Could not open input: $inputUri"),
-                                )
-                        },
-                        openOutput = { resolver.openOutputStream(inputUri, "wt")?.sink() },
-                    )
-                items += BatchItem(inputName, result)
-            }
-            val report = BatchSummary.of(items)
-            runOnUiThread {
-                working = false
-                if (!isFinishing && !isDestroyed) render(report)
-            }
-        }
-    }
-
-    private fun asDomain(failure: Throwable): Throwable =
-        if (failure is SanitizationException) failure else SanitizationException.ReadFailed(failure)
-
-    private fun existingNames(
-        treeUri: Uri,
-        rootId: String,
-    ): MutableSet<String> {
-        val names = mutableSetOf<String>()
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
-        runCatching {
-            contentResolver
-                .query(
-                    children,
-                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    val column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    if (column >= 0) {
-                        while (cursor.moveToNext()) cursor.getString(column)?.let(names::add)
-                    }
-                }
-        }
-        return names
-    }
-
-    private fun displayName(uri: Uri): String {
-        // A misbehaving provider can throw from query(); that must not crash the screen with a raw
-        // exception. When it cannot say the name, the URI's last segment is a safe fallback.
-        val fromProvider =
-            runCatching {
-                contentResolver
-                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (column >= 0) cursor.getString(column) else null
-                        } else {
-                            null
-                        }
-                    }
-            }.getOrNull()
-        return fromProvider?.takeIf { it.isNotBlank() }
-            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: "archivo"
-    }
-
-    private fun render(
+    private fun show(
         text: String,
-        busy: Boolean = false,
+        busy: Boolean,
     ) {
         status.text = text
         progress.visibility = if (busy) View.VISIBLE else View.GONE
-        choose.isEnabled = !busy
-        skipConfirmation.isEnabled = !busy
-        copyMode.isEnabled = !busy
-        replaceMode.isEnabled = !busy
+        setControls(enabled = !busy)
+    }
+
+    private fun setControls(enabled: Boolean) {
+        choose.isEnabled = enabled
+        skipConfirmation.isEnabled = enabled
+        copyMode.isEnabled = enabled
+        replaceMode.isEnabled = enabled
     }
 
     private companion object {
-        const val TAG = "MetaExorcist"
-        const val FALLBACK_MIME = "application/octet-stream"
+        const val KEY_MODE = "chosen-mode"
         const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
-        const val CLEANING = "Limpiando…"
     }
 }

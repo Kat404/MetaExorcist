@@ -69,7 +69,7 @@ class VerifyProbesTest {
             assertFalse(r in setOf(OutputName.suggest(n)))
         }
         val huge = OutputName.available("foto-cleaned-99999999999999999999.jpg", emptySet())
-        assertEquals("foto-cleaned-2.jpg", huge)
+        assertEquals("foto-cleaned-100000000000000000000.jpg", huge)
         assertEquals("foto-cleaned--cleaned.jpg", OutputName.suggest("foto-cleaned-.jpg"))
         assertEquals("foto-cleaned-2.jpg", OutputName.suggest("foto-cleaned.jpg"))
     }

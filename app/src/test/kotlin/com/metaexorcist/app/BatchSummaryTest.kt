@@ -71,6 +71,38 @@ class BatchSummaryTest {
     }
 
     @Test
+    fun `duplicate display names are distinguished by ordinal and output name`() {
+        val failed =
+            CleanResult.Failed(
+                UserMessage.of(SanitizationException.MalformedFile(IllegalStateException("x"))),
+                domain = true,
+            )
+        val malformedAgain =
+            CleanResult.Failed(
+                UserMessage.of(SanitizationException.MalformedFile(IllegalStateException("y"))),
+                domain = true,
+            )
+
+        val message =
+            BatchSummary.of(
+                listOf(
+                    BatchItem("foto.jpg", CleanResult.Cleaned("ok"), "foto-cleaned.jpg"),
+                    BatchItem("foto.jpg", failed, "foto-cleaned-2.jpg"),
+                    BatchItem("foto.jpg", malformedAgain, "foto-cleaned-3.jpg"),
+                ),
+            )
+
+        assertTrue(
+            message.contains("2. foto.jpg -> foto-cleaned-2.jpg"),
+            "el fallo se identifica por posición y salida: $message",
+        )
+        assertTrue(
+            message.contains("3. foto.jpg -> foto-cleaned-3.jpg"),
+            "el segundo fallo también: $message",
+        )
+    }
+
+    @Test
     fun `no files is not a lie about cleaning`() {
         assertEquals("No se ha seleccionado ningún archivo.", BatchSummary.of(emptyList()))
     }
