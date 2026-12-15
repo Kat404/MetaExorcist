@@ -166,7 +166,11 @@ en frío (fuera de alcance).
   puede borrar el mensaje nombra el archivo que queda.
 - **Overflow**: `OutputName.available` también usa `BigInteger`; `VerifyProbesTest` actualizado al
   comportamiento nuevo.
-- **Medido**: `:app:testDebugUnitTest` 46 pruebas (incluye `CleanViewModel` eliminado y
+- **Recuperación tras muerte de proceso**: el `MainViewModel` de la tanda hereda `RecoveryTracker`
+  del PR #80; en copia marca cada salida antes de crearla, la limpia al terminar o al borrarla, y si
+  el proceso muere deja un aviso único al siguiente arranque nombrando el archivo posiblemente
+  incompleto (`RecoveryTest`).
+- **Medido**: `:app:testDebugUnitTest` pruebas en verde (incluye `CleanViewModel` eliminado y
   `MainViewModel` en su lugar); `just qa` completo en verde; `just qa-manifest` ✓ sobre fuente y
   manifest fusionado.
 

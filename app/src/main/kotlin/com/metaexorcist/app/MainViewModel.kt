@@ -49,6 +49,7 @@ class MainViewModel(
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
+    private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
 
     private var flow: BatchFlow? = null
     private var pendingUris: Map<String, Uri> = emptyMap()
@@ -62,6 +63,10 @@ class MainViewModel(
 
     /** Listener installed by the current Activity between onStart and onStop. */
     var onState: ((MainState) -> Unit)? = null
+
+    init {
+        recovery.initialNotice()?.let { state = MainState.Done(it) }
+    }
 
     /**
      * Records the picked files. Returns true when the Activity has to launch the destination folder
@@ -158,17 +163,22 @@ class MainViewModel(
         outputName: String,
         existing: MutableSet<String>,
     ): CleanResult {
+        recovery.markPending(outputName)
         val outputUri =
             try {
                 val mime = resolver.getType(inputUri) ?: FALLBACK_MIME
                 DocumentsContract.createDocument(resolver, parent, mime, outputName)
             } catch (failure: Throwable) {
+                recovery.clear(outputName)
                 val translated = asDomain(failure)
                 return CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated))
-            } ?: return CleanResult.Failed(
-                UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $outputName"))),
-                domain = true,
-            )
+            } ?: run {
+                recovery.clear(outputName)
+                return CleanResult.Failed(
+                    UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $outputName"))),
+                    domain = true,
+                )
+            }
         // The document exists even if cleaning fails later; the next file must not reuse its name.
         existing += outputName
         val result =
@@ -186,13 +196,18 @@ class MainViewModel(
                         )
                 },
             )
-        if (result !is CleanResult.Failed) return result
+        if (result !is CleanResult.Failed) {
+            recovery.clear(outputName)
+            return result
+        }
         // A failed run must not leave an empty or partial "-cleaned" document behind.
         val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
         if (deleted) {
+            recovery.clear(outputName)
             existing -= outputName
             return result
         }
+        // The leftover stays in the recovery record so the next start can name it.
         return CleanResult.Failed(
             "${result.message}\nNo se ha podido borrar el archivo de salida sin resultado: $outputName.",
             result.domain,
