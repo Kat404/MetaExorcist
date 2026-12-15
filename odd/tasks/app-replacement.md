@@ -86,7 +86,7 @@ app/src/test/kotlin/com/metaexorcist/app/**
 | `T1` | `CleanResult.Skipped`, `UserMessage.notWritable()` y `ReplaceFile` (temporal privado → sobrescritura del Uri; no escribible = `Skipped`) con pruebas JVM (RED antes que GREEN) | S2, S5, S6 | inline | ✅ **Hecho 2026-12-14** — `ReplaceFileTest` 7 |
 | `T2` | `BatchFlow`/`SaveMode`: redacción de la modal por modo, `SaveMode.asksForFolder`, y `BatchSummary` informa los saltados con su motivo; pruebas JVM | S3, S4, S5 | inline | ✅ **Hecho 2026-12-14** — `BatchFlowTest` 9, `BatchSummaryTest` 6, `UserMessageTest` 7 |
 | `T3` | `MainActivity`: selector de modo (copia/replacement), replacement sólo sobre los Uri elegidos (sin carpeta ni barrido), resumen con saltados | S1, S2, S4, S5 | inline | ✅ **Hecho 2026-12-14** — radios copia/replacement + `replaceBatch` |
-| `T4` | Checks: `just test`, `just build`, `just qa-manifest`, `just qa`; verificación independiente por riesgo alto | S1, S4 | inline | ✅ **Hecho 2026-12-14** — `just qa` verde; 62 pruebas de app; verificador sin bloqueadores |
+| `T4` | Checks: `just test`, `just build`, `just qa-manifest`, `just qa`; verificación independiente por riesgo alto | S1, S4 | inline | ✅ **Hecho 2026-12-14** — `just qa` verde; pruebas de app en verde; verificador sin bloqueadores |
 
 **Declaración de ruta**: inline. Un solo flujo. Verificación independiente por la línea `Risk:`.
 
@@ -131,8 +131,10 @@ escritura, ese fichero queda `Skipped` con su motivo y el lote sigue (S11/A6); n
   `ReadFailed`; un fallo inesperado se registra y recibe el mensaje genérico.
 - `BatchSummary` cuenta los limpiados y lista fallidos y saltados con su motivo; los saltados no se
   cuentan como limpiados.
-- Lo que toca SAF real/permisos de proveedor/rotación queda para #21; `pendingUris`/diálogo siguen en
-  `shortcut:`.
+- Lo que toca SAF real/permisos de proveedor/rotación queda para #21. Tras la fusión de las
+  correcciones del PR #81, la tanda, el selector de modo, el worker y los resultados viven en
+  `MainViewModel` y sobreviven a la rotación; muerte de proceso, permisos de proveedor y SAF real
+  siguen en #21.
 
 **Verificación independiente (2026-12-14, `gentle-ai-verify`)**: **sin bloqueadores**; S1–S6
 cumplidos (8/8 probes propios, añadidos como `ReplacementVerifyProbesTest`). Avisos/riesgo residual
@@ -141,6 +143,12 @@ en `Failed` genérico en lugar de `Skipped` (revisar en #21); un fallo de escrit
 tras abrir el Uri puede dejar el original truncado aunque el mensaje diga «no se ha cambiado nada»
 —inherente a la sobrescritura SAF sin reemplazo atómico— (nota para #21); permisos reales de
 proveedor y rotación sin verificar en dispositivo (#21). Sin `just ci` en frío (fuera de alcance).
+
+**Integración de las correcciones del PR #81 (2026-12-15)**: esta rama fusiona las correcciones de
+`#80` y `#81` (ViewModel retenido, informe desplazable, resumen numerado con `entrada -> salida`,
+borrado de salida fallida, rechazo de ISO-BMFF sin `moov`/`moof`, puerta de permisos sobre manifest
+fusionado y `ci-gate`). El modo replacement se adapta a `MainViewModel` y conserva su
+`ReplacementVerifyProbesTest`; los 66 tests de app quedan en verde.
 
 ## Log
 
