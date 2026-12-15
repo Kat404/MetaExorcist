@@ -10,4 +10,33 @@
   `just qa-manifest` ejecuta esta promesa en vez de confiar en ella: lee este fichero y falla si
   aparece un permiso.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      `androidx.core` declares and uses its own signature permission for non-exported receivers on
+      API < 33. That is AndroidX internal plumbing, not a permission the app asks the OS for, but
+      `aapt dump permissions` counts it and the issue's criterion says the APK shows NONE. The app
+      never calls ContextCompat.registerReceiver, so it is removed from the merged manifest; if a
+      future unit registers a receiver with RECEIVER_NOT_EXPORTED, this removal has to be revisited.
+    -->
+    <permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+
+    <application
+        android:label="MetaExorcist"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -20,6 +20,10 @@ MANIFEST = Path("app/src/main/AndroidManifest.xml")
 # The Android namespace, which every element of the manifest carries.
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
+# Manifest-merger's namespace. `tools:node="remove"` deletes an entry inherited from a library
+# instead of declaring it, so a removal is not a permission the app asks for.
+TOOLS = "{http://schemas.android.com/tools}"
+
 # Every tag that asks the system for something. The `sdk-23` variant is the same ask with a lower
 # API floor, and it counts the same.
 PERMISSION_TAGS = ("uses-permission", "uses-permission-sdk-23")
@@ -30,6 +34,8 @@ def declared_permissions(manifest: Path) -> list[str]:
     names = []
     for element in ET.parse(manifest).iter():
         if element.tag.replace(ANDROID, "") not in PERMISSION_TAGS:
+            continue
+        if element.get(f"{TOOLS}node") == "remove":
             continue
         name = element.get(f"{ANDROID}name")
         if name:
