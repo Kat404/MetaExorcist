@@ -31,4 +31,16 @@ class OutputNameTest {
         assertEquals("foto-cleaned-2.jpg", OutputName.suggest("foto-cleaned.jpg"))
         assertEquals("foto-cleaned-3.jpg", OutputName.suggest("foto-cleaned-2.jpg"))
     }
+
+    @Test
+    fun `suffix numbering survives int overflow instead of resetting or going negative`() {
+        assertEquals("foto-cleaned-2147483647.jpg", OutputName.suggest("foto-cleaned-2147483646.jpg"))
+        assertEquals("foto-cleaned-2147483648.jpg", OutputName.suggest("foto-cleaned-2147483647.jpg"))
+        assertEquals("foto-cleaned-2147483649.jpg", OutputName.suggest("foto-cleaned-2147483648.jpg"))
+        assertEquals(
+            "foto-cleaned-2147483649.jpg",
+            OutputName.suggest("foto-cleaned-2147483648.jpg"),
+            "un sufijo mayor que Int.MAX no se parsea como ausente",
+        )
+    }
 }

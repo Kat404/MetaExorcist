@@ -3,7 +3,6 @@ package com.metaexorcist.app
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -11,11 +10,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import com.metaexorcist.core.SanitizationException
-import okio.sink
-import okio.source
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import androidx.activity.viewModels
 
 /**
  * The minimal screen of issue #20: pick a file, clean it, see what happened.
@@ -25,20 +20,19 @@ import java.util.concurrent.Executors
  * the whole permission model.
  *
  * The screen only wires SAF to [CleanFile]; the pass itself, its messages and its stream handling
- * live in pure Kotlin and are tested on the JVM. What is left here is Android plumbing and is
- * verified on a device (issue #21).
+ * live in pure Kotlin and are tested on the JVM. [CleanViewModel] owns the running pass and its
+ * result across rotations, and the pending input is saved in the instance state so a recreated
+ * Activity does not drop the file the picker was asked about. What is left here is Android plumbing
+ * and is verified on a device (issue #21).
  */
 class MainActivity : ComponentActivity() {
-    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    private val model: CleanViewModel by viewModels()
 
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
 
-    // shortcut: pendingInput lives in the Activity and is not restored after process death; move the
-    // flow into a saved-state holder when the batch/modal unit (A3) needs to survive rotation.
     private var pendingInput: Uri? = null
-    private var working: Boolean = false
 
     private val openInput =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -49,18 +43,40 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
             val input = pendingInput
             pendingInput = null
-            if (uri != null && input != null && !working) clean(input, uri)
+            when {
+                uri == null -> Unit
+                input == null ->
+                    render(
+                        ScreenState.Done(
+                            "No se ha podido recuperar el archivo elegido, así que no se ha cambiado nada.",
+                        ),
+                    )
+                model.state !is ScreenState.Cleaning ->
+                    model.start(applicationContext.contentResolver, input, uri, displayName(uri))
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingInput = savedInstanceState?.getString(KEY_PENDING_INPUT)?.let(Uri::parse)
         setContentView(buildScreen())
-        render(PROMPT)
+        render(model.state)
     }
 
-    override fun onDestroy() {
-        worker.shutdownNow()
-        super.onDestroy()
+    override fun onStart() {
+        super.onStart()
+        model.onState = { render(it) }
+        render(model.state)
+    }
+
+    override fun onStop() {
+        model.onState = null
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingInput?.let { outState.putString(KEY_PENDING_INPUT, it.toString()) }
     }
 
     private fun buildScreen(): View {
@@ -111,46 +127,17 @@ class MainActivity : ComponentActivity() {
             ?: "archivo"
     }
 
-    private fun clean(
-        inputUri: Uri,
-        outputUri: Uri,
-    ) {
-        working = true
-        render(CLEANING, busy = true)
-        val resolver = contentResolver
-        worker.execute {
-            val result =
-                CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) }).run(
-                    openInput = {
-                        resolver.openInputStream(inputUri)?.source()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open input: $inputUri"),
-                            )
-                    },
-                    openOutput = {
-                        resolver.openOutputStream(outputUri)?.sink()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open output: $outputUri"),
-                            )
-                    },
-                )
-            runOnUiThread {
-                working = false
-                if (!isFinishing && !isDestroyed) {
-                    val message =
-                        when (result) {
-                            is CleanResult.Cleaned -> result.message
-                            is CleanResult.Failed -> result.message
-                        }
-                    render(message)
-                }
-            }
+    private fun render(state: ScreenState) {
+        when (state) {
+            ScreenState.Idle -> show(PROMPT, busy = false)
+            ScreenState.Cleaning -> show(CLEANING, busy = true)
+            is ScreenState.Done -> show(state.message, busy = false)
         }
     }
 
-    private fun render(
+    private fun show(
         text: String,
-        busy: Boolean = false,
+        busy: Boolean,
     ) {
         status.text = text
         progress.visibility = if (busy) View.VISIBLE else View.GONE
@@ -158,7 +145,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val TAG = "MetaExorcist"
+        const val KEY_PENDING_INPUT = "pending-input"
         const val PROMPT = "Elige un archivo para limpiar sus metadatos."
         const val CLEANING = "Limpiando…"
     }
