@@ -7,20 +7,24 @@
 # `Containerfile.ci` uses, and they are CHECKED rather than assumed: the zip's SHA256 before it is
 # unpacked, the packages after they are installed.
 #
-# It is idempotent: a machine that already has the SDK does nothing and says so. It never asks
-# anything: the licenses are accepted BEFORE installing, because `sdkmanager` asks for them.
+# It is idempotent: a machine that already has the pinned SDK does nothing and says so. It never
+# asks anything: the licenses are accepted BEFORE installing for legacy compatibility, although
+# command-line tools 24.0 made the option a no-op while its Android CLI delegate handles the terms.
 #
-# It writes inside the SDK directory and inside `local.properties` (which is gitignored).
+# It writes inside the SDK directory and inside `local.properties` (which is gitignored). The
+# Android CLI that 24.0's sdkmanager wrapper downloads on first use is pointed at a temporary HOME
+# inside the SDK work directory, so it never lands in ~/.android, and that directory is removed with
+# the work directory on exit.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 # ── The same SDK the CI image installs ──────────────────────────────────────
-BUILD=15859902                                # the cmdline-tools build, which is the 22.0
-CMDLINE_TOOLS_REVISION=22.0                   # the revision that build unpacks to
+BUILD=17093898                                # the cmdline-tools build, which is the 24.0
+CMDLINE_TOOLS_REVISION=24.0                   # the revision that build unpacks to
 ZIP_NAME="commandlinetools-linux-${BUILD}_latest.zip"
 ZIP_URL="https://dl.google.com/android/repository/${ZIP_NAME}"
-ZIP_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
+ZIP_SHA256=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
 PACKAGES=("platform-tools" "platforms;android-36" "build-tools;36.0.0")
 
 say() { printf '  %s\n' "$*"; }
@@ -113,6 +117,18 @@ sdkmanager_of() {
 # left behind is not a package.
 package_ok() { [ -f "$1/$2/source.properties" ]; }
 
+# The pinned revision of the installed command-line tools, read from source.properties rather than
+# from `sdkmanager --version`: in 24.0 that runs the Android CLI delegate (a 184 MB download into
+# HOME on first use) and reports the delegate's version, not the command-line tools' revision.
+cmdline_tools_revision_of() {
+    local mgr="$1" props rev
+    props="$(dirname "$(dirname "$mgr")")/source.properties"
+    [ -f "$props" ] || return 1
+    rev=$(sed -n 's/^Pkg\.Revision=//p' "$props" 2>/dev/null | head -1 | tr -d '\r')
+    [ -n "$rev" ] || return 1
+    printf '%s\n' "$rev"
+}
+
 SDK_ROOT=""
 SDKMANAGER=""
 while read -r candidate; do
@@ -142,9 +158,13 @@ case "$SDK_ROOT" in
         ;;
 esac
 
-# The SDK is usable when the installer and the three packages are there.
+# The SDK is usable when the pinned command-line tools and the three packages are there. An old
+# command-line-tools revision is not "installed": it has to be upgraded even if every package exists.
 installed() {
-    sdkmanager_of "$SDK_ROOT" >/dev/null 2>&1 &&
+    local mgr rev
+    mgr=$(sdkmanager_of "$SDK_ROOT") || return 1
+    rev=$(cmdline_tools_revision_of "$mgr" || true)
+    [ "$rev" = "$CMDLINE_TOOLS_REVISION" ] &&
     package_ok "$SDK_ROOT" platforms/android-36 &&
     package_ok "$SDK_ROOT" build-tools/36.0.0 &&
     package_ok "$SDK_ROOT" platform-tools
@@ -202,12 +222,12 @@ echo "── Android SDK ──"
 if installed; then
     say "already installed at $(printable "${SDK_ROOT/#$HOME/\~}") — nothing to do"
 else
-    need java "sdkmanager needs a JRE to run"
     need timeout "the install steps are bounded with timeout"
 
     # The work directory lives INSIDE the SDK root on purpose: the same filesystem turns the moves
     # below into renames — atomic, and nothing half-written — and a small TMPDIR (a tmpfs is a common
-    # one) cannot hold a 181 MB archive.
+    # one) cannot hold a 172 MB archive. It also holds the temporary HOME for the Android CLI that
+    # 24.0's sdkmanager downloads on first use, so that download never lands in ~/.android.
     mkdir -p "$SDK_ROOT" 2>/dev/null || {
         echo "✗ cannot create '$SDK_ROOT' — the SDK has to live in a directory you can write to"
         echo "  (point ANDROID_SDK_ROOT at a writable one)"
@@ -219,21 +239,30 @@ else
         exit 2
     fi
     work=$(mktemp -d "$SDK_ROOT/.install-XXXXXX")
+    mkdir -p "$work/home"
 
     if [ -z "$SDKMANAGER" ]; then
         SDKMANAGER=$(sdkmanager_of "$SDK_ROOT" || true)
     fi
 
+    current_rev=""
     if [ -n "$SDKMANAGER" ]; then
-        # The command-line tools are there but something else is missing. Re-downloading 181 MB to
-        # fix a missing package would be absurd, so they are reused.
+        current_rev=$(cmdline_tools_revision_of "$SDKMANAGER" || true)
+    fi
+
+    if [ -n "$SDKMANAGER" ] && [ "$current_rev" = "$CMDLINE_TOOLS_REVISION" ]; then
+        # The pinned command-line tools are there but something else is missing. Re-downloading
+        # 172 MB to fix a missing package would be absurd, so they are reused.
         say "reusing the command-line tools already at $(printable "${SDK_ROOT/#$HOME/\~}")"
     else
+        if [ -n "$SDKMANAGER" ]; then
+            say "upgrading command-line tools from ${current_rev:-unknown} to $CMDLINE_TOOLS_REVISION"
+        fi
         need curl "the command-line tools are downloaded with curl"
         need unzip "the command-line tools are unpacked with unzip"
         need sha256sum "the SHA256 of the archive is checked with sha256sum"
 
-        # The zip lying in the repo root is used when it is there: it is 181 MB and it is already on
+        # The zip lying in the repo root is used when it is there: it is 172 MB and it is already on
         # the disk, so copying it somewhere else would be pure waste. It is NOT a requirement — a
         # clean machine has no repo, so it downloads it.
         if [ -f "./$ZIP_NAME" ]; then
@@ -281,11 +310,13 @@ else
     # license is not accepted — it reads the answer from stdin, and with no answer it installs
     # nothing and still exits zero.
     say "accepting the licenses"
-    # `yes` dies of SIGPIPE the moment `sdkmanager` stops reading, and with `pipefail` that SIGPIPE
-    # would look like a failed license step. Pipefail is off for this one command, so the exit code
-    # that counts — sdkmanager's — is the one that is checked.
+    # 24.0 reports that `--licenses` is no longer needed and exits before its Android CLI delegate,
+    # so this is a no-op kept for compatibility with older pinned tools. `yes` dies of SIGPIPE the
+    # moment `sdkmanager` stops reading, and with `pipefail` that SIGPIPE would look like a failed
+    # license step. Pipefail is off for this one command, so the exit code that counts —
+    # sdkmanager's — is the one that is checked.
     set +o pipefail
-    yes | timeout 300 "$SDKMANAGER" --licenses > /dev/null || lic=$?
+    yes | HOME="$work/home" timeout 300 "$SDKMANAGER" --licenses > /dev/null || lic=$?
     set -o pipefail
     if [ "${lic:-0}" -ne 0 ]; then
         echo "✗ the licenses could not be accepted — the packages will not be installed"
@@ -295,7 +326,9 @@ else
     say "installing: ${PACKAGES[*]}"
     # stdin is /dev/null: the licenses were accepted above, so `sdkmanager` has nothing to ask. If it
     # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
-    if ! timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null; then
+    # HOME is the temporary one created with the work directory, so the Android CLI delegate that
+    # 24.0 downloads on first use stays inside the SDK work directory and is deleted with it.
+    if ! HOME="$work/home" timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null; then
         echo "✗ the packages could not be installed — the SDK may be half-installed"
         echo "  (re-run 'just sdk': the command-line tools are reused and only what is missing goes)"
         exit 1
@@ -312,7 +345,7 @@ done
 
 # The command-line tools that ended up installed have to be the pinned ones, or the host builds a
 # different app than the gate does.
-installed_rev=$(grep -m1 '^Pkg.Revision' "$(dirname "$(dirname "$SDKMANAGER")")/source.properties" 2>/dev/null | cut -d= -f2 || true)
+installed_rev=$(cmdline_tools_revision_of "$SDKMANAGER" || true)
 if [ -n "$installed_rev" ] && [ "$installed_rev" != "$CMDLINE_TOOLS_REVISION" ]; then
     say "WARNING: the command-line tools installed are $installed_rev, and the CI image installs $CMDLINE_TOOLS_REVISION"
 fi

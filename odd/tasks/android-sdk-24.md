@@ -1,0 +1,122 @@
+# Android SDK Command-line Tools 24.0 — migración del pin del host y la imagen
+
+> Objetivo: actualizar el SDK de Android del host y de la imagen CI de cmdline-tools 22.0 (build
+> 15859902) a **24.0** (build **17093898**), conservando la paridad host/CI, el SHA256 verificado y la
+> propiedad del instalador de no escribir fuera del SDK; adaptar el doctor al nuevo `sdkmanager`
+> (que delega en Android CLI) y verificar instalación/upgrade. Rama `feat/android-sdk-24`; entrega
+> en PR aparte del de TELEM; runner `just qa` + `just test-sdk`.
+
+## Specs
+
+- **S1** · Del owner, verbatim:
+
+  > Acabo de descargar la última versión de Android SDK CLI Tools en /home/josel/Descargas/commandlinetools-linux_latest.zip así que si quieres puedes borrar /home/josel/Proyectos/MetaExorcist/commandlinetools-linux-15859902_latest.zip y reemplazarlo con el nuevo, desconozco qué cambios, mejoras, sugerencias o fallos puedan surgir por mejorar el Android SDK Tools pero me gustaría que lo vieras debido ya que la versión que tenemos es de Octubre.
+
+  y, respondida la `question` del 2026-12-15, eligió: **Migrar a 24.0 en unidad aparte**.
+
+- **S2** · Pin verificado del zip: `commandlinetools-linux-17093898_latest.zip`, `Pkg.Revision=24.0`,
+  SHA1 oficial `004febf4fc1c08a429c3a8bb9811ce5b48c69652` (coincide con el descargado),
+  SHA256 `c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3`, publicación
+  2026-12-04 (~172 MB / 165 MiB). El zip local del repo se reemplaza por el nuevo con su nombre
+  canónico (gitignorado).
+
+- **S3** · `tools/install-android-sdk.sh` y `Containerfile.ci` fijan build 17093898, revisión 24.0,
+  URL y SHA256 nuevos. El instalador detecta que las command-line-tools instaladas no son la
+  revisión fijada y las actualiza (aunque los tres paquetes ya existan), conservando los paquetes.
+  Las invocaciones a `sdkmanager` usan un `HOME` temporal dentro del directorio de trabajo del
+  propio SDK para que Android CLI (que 24.0 descarga al primer comando delegado) no escriba en
+  `~/.android`; `cleanup` borra ese temporal.
+
+- **S4** · `just doctor` reporta la revisión de cmdline-tools leyendo `source.properties` en vez de
+  ejecutar `sdkmanager --version` (en 24.0 eso delega en Android CLI, descarga ~184 MB en `$HOME` y
+  responde la versión de Android CLI `1.1...`, no `24.0`).
+
+- **S5** · `tools/test-install-android-sdk.sh` actualiza el stub (build/nombre del zip, revisión
+  24.0 en `source.properties`) y añade caso que prueba que una revisión vieja no se considera
+  "already installed"; `README.md`, `Containerfile.ci`, `CHANGELOG.md` y este registro reflejan
+  24.0.
+
+- **S6** · Verificación: `just test-sdk` (stub, sin red), `just doctor` sin ejecutar Android CLI,
+  `just sdk` sobre SDK temporal con el zip nuevo (instalación/upgrade), `bash tools/gw
+  :app:assembleDebug` y `just qa` siguen verdes.
+
+## Fuera de alcance
+
+| No | Por qué |
+|---|---|
+| Reemplazar `sdkmanager` por invocaciones directas a `android` en todo el repo | El wrapper de 24.0 sigue funcionando; el objetivo es fijar la versión y aislar su descarga |
+| Fijar el binario Android CLI que 24.0 descarga desde la red | No viene en el zip ni tiene hash en el pin; se documenta como riesgo residual |
+| Cambiar platform/build-tools | Se conservan `platforms;android-36`, `build-tools;36.0.0`, `platform-tools` |
+
+## Superficie de edición autorizada
+
+```
+tools/install-android-sdk.sh
+tools/test-install-android-sdk.sh
+justfile
+Containerfile.ci
+README.md
+CHANGELOG.md
+odd/tasks/android-sdk-24.md
+```
+
+## Tasks
+
+| ID | Tarea | Spec | Ruta | Estado |
+|---|---|---|---|---|
+| `T1` | Reemplazar el zip local por el canónico de 17093898 y actualizar constantes/URL/SHA256 de instalador y Containerfile | S2, S3 | inline | ✅ **Hecho 2026-12-15** |
+| `T2` | Añadir upgrade de cmdline-tools por revisión y aislar `HOME` temporal en instalador/Containerfile | S3 | inline | ✅ **Hecho 2026-12-15** |
+| `T3` | Cambiar el doctor a `source.properties` y actualizar el contrato `test-install-android-sdk.sh` + docs | S4, S5 | inline | ✅ **Hecho 2026-12-15** |
+| `T4` | Verificar stub, doctor, instalación/upgrade aislada y build/qa | S6 | inline | ✅ **Hecho 2026-12-15** |
+
+## Risk
+
+Risk: item 5 (entorno/entrega: instalador del SDK, imagen CI, dependencias/red).
+
+## Log
+
+- **L1** — 2026-12-15, el owner trajo `commandlinetools-linux_latest.zip` (24.0/build 17093898) y
+  pidió revisarlo; tras el análisis de cambios (sdkmanager→Android CLI, descarga no fijada en
+  `~/.android`, `--licenses` no-op, versión reportada distinta) eligió migrar en unidad aparte.
+
+## Progreso
+
+### Work unit — Android SDK Command-line Tools 24.0 (2026-12-15)
+
+**Qué**: el pin del host y de la imagen pasa de `cmdline-tools` 22.0 (build `15859902`) a 24.0
+(build `17093898`, SHA256 `c71a5ad0…`). El zip local se reemplazó por
+`commandlinetools-linux-17093898_latest.zip` (canónico, gitignorado). El instalador ahora lee la
+revisión instalada desde `source.properties`, actualiza las command-line-tools aunque los paquetes
+ya existan, y ejecuta `sdkmanager` con `HOME` temporal dentro de `$work` para que el Android CLI que
+24.0 descarga en el primer comando delegado no escriba en `~/.android`; `cleanup` borra el temporal.
+`just doctor` lee `Pkg.Revision` de `source.properties` en vez de invocar `sdkmanager --version`;
+`Containerfile.ci` usa `HOME=/tmp/android-cli-home` durante la instalación y lo borra antes de cerrar
+la capa. `tools/test-install-android-sdk.sh` prueba también la actualización desde una revisión vieja.
+
+**Medido**:
+- Zip nuevo: SHA1 oficial `004febf4…` = descargado; SHA256 `c71a5ad0…`; `Pkg.Revision=24.0`.
+- `just test-sdk`: ✓ contrato completo (incluye `upgrading command-line tools from 22.0 to 24.0` y
+  el doctor leyendo `cmdline-tools 24.0`).
+- Instalación limpia aislada (`ANDROID_SDK_ROOT` temporal, repo temporal): `✓ the Android SDK is ready`;
+  `cmdline-tools/latest` 24.0, `platforms/android-36` rev 2 API 36, `build-tools/36.0.0`,
+  `platform-tools` 37.0.3; `$HOME` temporal sin `~/.android` residual y sin `.install-*`.
+- Upgrade real del host por `just sdk`: `upgrading command-line tools from 22.0 to 24.0`; host queda
+  en 24.0 y `platform-tools` 37.0.1 → 37.0.3; `~/.android` sin binarios nuevos; `local.properties`
+  sin cambios.
+- `just sdk` segunda ejecución: `already installed … nothing to do`.
+- `just doctor`: `✓ sdk cmdline-tools 24.0 at .local/share/android-sdk`.
+- `just qa` completo en verde tras regenerar fixtures desde `main` (nota: al cambiar de rama quedaba
+  la fixture de TELEM de la rama anterior; `just clean-fixtures && just fixtures` la limpió; no es
+  fallo de esta unidad).
+- `bash tools/gw :app:assembleDebug` verde; `ruff`/`ty` verdes.
+
+**Riesgo residual**: el binario/bundle de Android CLI que 24.0 descarga no está incluido en el zip ni
+cubierto por el SHA256 fijado; la primera instalación requiere red y la versión de Android CLI puede
+moverse dentro de la misma 24.0. Se documentó en `Containerfile.ci`/instalador; si se quiere pin
+estricto de Android CLI habría que fijarlo como artefacto aparte.
+
+## Log
+
+- **L2** — 2026-12-15, migración a 24.0 implementada y verificada (stub, instalación limpia aislada,
+  upgrade del host 22.0→24.0, idempotencia, doctor, `:app:assembleDebug` y `just qa`). Cambios locales
+  en la rama `feat/android-sdk-24`; sin push/PR hasta autorización del owner.

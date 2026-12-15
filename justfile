@@ -85,7 +85,9 @@ doctor:
       done; \
     done; \
     if [ -n "$mgr" ]; then \
-      ok sdk "cmdline-tools $("$mgr" --version 2>/dev/null | grep -m1 -E '^[0-9]') at ${sdk#"$HOME"/}"; \
+      tools_root=$(dirname "$(dirname "$mgr")"); \
+      sdk_rev=$(sed -n 's/^Pkg\.Revision=//p' "$tools_root/source.properties" 2>/dev/null | head -1 | tr -d '\r' || true); \
+      ok sdk "cmdline-tools ${sdk_rev:-unknown} at ${sdk#"$HOME"/}"; \
       for pkg in platforms/android-36 build-tools/36.0.0 platform-tools; do \
         label=$(printf '%s' "$pkg" | tr '/' '-'); \
         if [ -f "$sdk/$pkg/source.properties" ]; then ok "$label" "installed"; \

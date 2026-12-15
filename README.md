@@ -122,7 +122,7 @@ reason that has nothing to do with the code.
 | mat2 | 0.15 | the differential oracle: field by field, against MetaExorcist |
 | just | 1.59 | the recipes |
 | podman | 6.x | the QA image |
-| Android SDK | cmdline-tools 22.0, platform 36, build-tools 36.0.0 | build `:app` — and only `:app` |
+| Android SDK | cmdline-tools 24.0, platform 36, build-tools 36.0.0 | build `:app` — and only `:app` |
 
 `exiftool` is not in this machine's `PATH`: it lives at `/usr/bin/vendor_perl/exiftool`. All Gradle
 goes through `tools/gw`, which is the one place where the JDK requirement the analysis accepts
