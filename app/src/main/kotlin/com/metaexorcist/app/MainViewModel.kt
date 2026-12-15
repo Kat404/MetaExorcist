@@ -2,6 +2,7 @@ package com.metaexorcist.app
 
 import android.app.Application
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
@@ -9,8 +10,11 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import com.metaexorcist.core.SanitizationException
+import okio.buffer
 import okio.sink
 import okio.source
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -37,8 +41,10 @@ sealed interface MainState {
  * The Activity only carries out SAF plumbing and renders [state]. Keeping the flow and the worker
  * here means a rotation while the modal, the folder picker or the batch is open neither forgets the
  * picked files nor starts a second worker that could create documents in the same folder with a
- * stale name snapshot. When the Activity is really finished (not rotated) [onCleared] stops the
- * worker and its cancellation flag prevents further documents from being created.
+ * stale name snapshot. The pending batch is saved in the instance state so process recreation while
+ * the folder picker is open can still finish that batch; when the Activity is really finished,
+ * [onCleared] stops the worker and the cancellation flag is checked right before every provider
+ * write so no new document is created after teardown.
  *
  * Only the copy-mode batch lives here; replacement is another unit.
  */
@@ -46,13 +52,16 @@ class MainViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
+    private val cacheDir = application.cacheDir
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
     private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
 
     private var flow: BatchFlow? = null
+    private var batchMode: SaveMode = SaveMode.COPY
     private var pendingUris: Map<String, Uri> = emptyMap()
+    private var awaitingFolder: Boolean = false
 
     @Volatile
     private var cancelled: Boolean = false
@@ -77,7 +86,9 @@ class MainViewModel(
         settings: ConsentSettings,
     ): Boolean {
         cancelled = false
+        awaitingFolder = false
         val batchFlow = BatchFlow(settings, SaveMode.COPY)
+        batchMode = SaveMode.COPY
         flow = batchFlow
         pendingUris = uris.associateBy { it.toString() }
         return when (val step = batchFlow.picked(uris.map { it.toString() })) {
@@ -112,11 +123,13 @@ class MainViewModel(
     fun cancel() {
         flow?.cancelled()
         pendingUris = emptyMap()
+        awaitingFolder = false
         publish(MainState.Idle)
     }
 
     /** Called with the destination folder the user chose, or null if they backed out. */
     fun destinationChosen(tree: Uri?) {
+        awaitingFolder = false
         if (tree == null) {
             flow?.cancelled()
             pendingUris = emptyMap()
@@ -134,7 +147,46 @@ class MainViewModel(
         worker.execute { copyBatch(tree, uris) }
     }
 
+    /** Saves the pending batch so a recreated process can still finish the picker flow. */
+    fun saveState(outState: Bundle) {
+        val ids = pendingUris.keys.toList()
+        if (ids.isEmpty()) return
+        outState.putStringArrayList(KEY_PENDING_IDS, ArrayList(ids))
+        outState.putString(KEY_PENDING_MODE, batchMode.name)
+        outState.putBoolean(KEY_AWAITING_FOLDER, awaitingFolder)
+    }
+
+    /** Restores a pending batch saved before process recreation, before the picker result is handled. */
+    fun restoreState(
+        saved: Bundle?,
+        settings: ConsentSettings,
+    ) {
+        val ids = saved?.getStringArrayList(KEY_PENDING_IDS) ?: return
+        val mode =
+            saved.getString(KEY_PENDING_MODE)?.let { stored ->
+                runCatching { SaveMode.valueOf(stored) }.getOrDefault(SaveMode.COPY)
+            } ?: SaveMode.COPY
+        val uris = ids.map(Uri::parse)
+        val batchFlow = BatchFlow(settings, mode)
+        flow = batchFlow
+        batchMode = mode
+        pendingUris = uris.associateBy { it.toString() }
+        cancelled = false
+        val step = batchFlow.picked(ids)
+        awaitingFolder = saved.getBoolean(KEY_AWAITING_FOLDER, false)
+        state =
+            when {
+                awaitingFolder -> MainState.Idle
+                step is BatchStep.AskConfirmation -> MainState.Confirming(step.message)
+                else -> {
+                    if (step is BatchStep.Idle) pendingUris = emptyMap()
+                    MainState.Idle
+                }
+            }
+    }
+
     private fun startDestination(): Boolean {
+        awaitingFolder = true
         publish(MainState.Idle)
         return true
     }
@@ -143,6 +195,7 @@ class MainViewModel(
         treeUri: Uri,
         inputUris: List<Uri>,
     ) {
+        recovery.beginWork()
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
         val existing = existingNames(treeUri, rootId)
@@ -150,69 +203,158 @@ class MainViewModel(
         for (inputUri in inputUris) {
             if (cancelled) break
             val inputName = displayName(inputUri)
-            val outputName = OutputName.available(inputName, existing)
-            val result = cleanInto(parent, inputUri, outputName, existing)
-            items += BatchItem(inputName, result, outputName)
+            val requestedName = OutputName.available(inputName, existing)
+            val outcome = cleanInto(parent, inputUri, requestedName, existing)
+            items += BatchItem(inputName, outcome.result, outcome.outputName)
         }
-        publish(MainState.Done(BatchSummary.of(items)))
+        if (!cancelled) publish(MainState.Done(BatchSummary.of(items)))
     }
+
+    private data class OutputOutcome(
+        val outputName: String,
+        val result: CleanResult,
+    )
 
     private fun cleanInto(
         parent: Uri,
         inputUri: Uri,
-        outputName: String,
+        requestedName: String,
         existing: MutableSet<String>,
-    ): CleanResult {
-        recovery.markPending(outputName)
+    ): OutputOutcome {
+        if (cancelled) return OutputOutcome(requestedName, cancelledResult())
+        val mime =
+            try {
+                resolver.getType(inputUri) ?: FALLBACK_MIME
+            } catch (failure: Throwable) {
+                val translated = asDomain(failure)
+                return OutputOutcome(requestedName, CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)))
+            }
+        if (cancelled) return OutputOutcome(requestedName, cancelledResult())
+        val creationId = "creating:" + System.nanoTime()
+        if (!recovery.markPending(creationId, requestedName)) {
+            return OutputOutcome(requestedName, recordFailure())
+        }
+        if (cancelled) {
+            recovery.clear(creationId)
+            return OutputOutcome(requestedName, cancelledResult())
+        }
         val outputUri =
             try {
-                val mime = resolver.getType(inputUri) ?: FALLBACK_MIME
-                DocumentsContract.createDocument(resolver, parent, mime, outputName)
+                DocumentsContract.createDocument(resolver, parent, mime, requestedName)
             } catch (failure: Throwable) {
-                recovery.clear(outputName)
+                recovery.clear(creationId)
                 val translated = asDomain(failure)
-                return CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated))
+                return OutputOutcome(requestedName, CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)))
             } ?: run {
-                recovery.clear(outputName)
-                return CleanResult.Failed(
-                    UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $outputName"))),
-                    domain = true,
+                recovery.clear(creationId)
+                return OutputOutcome(
+                    requestedName,
+                    CleanResult.Failed(
+                        UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $requestedName"))),
+                        domain = true,
+                    ),
                 )
             }
-        // The document exists even if cleaning fails later; the next file must not reuse its name.
-        existing += outputName
-        val result =
-            cleaner.run(
-                openInput = {
-                    resolver.openInputStream(inputUri)?.source()
-                        ?: throw SanitizationException.ReadFailed(
-                            IllegalStateException("Could not open input: $inputUri"),
-                        )
-                },
-                openOutput = {
-                    resolver.openOutputStream(outputUri)?.sink()
-                        ?: throw SanitizationException.ReadFailed(
-                            IllegalStateException("Could not open output: $outputUri"),
-                        )
-                },
-            )
-        if (result !is CleanResult.Failed) {
-            recovery.clear(outputName)
-            return result
+        val actualName = displayName(outputUri).takeIf { it.isNotBlank() } ?: requestedName
+        val recoveryId = outputUri.toString()
+        val recorded = recovery.markPending(recoveryId, actualName)
+        recovery.clear(creationId)
+        if (!recorded) {
+            runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }
+            return OutputOutcome(actualName, recordFailure())
         }
-        // A failed run must not leave an empty or partial "-cleaned" document behind.
+        existing += actualName
+        val temporary =
+            try {
+                File.createTempFile("metaexorcist-", ".tmp", cacheDir)
+            } catch (failure: Throwable) {
+                val translated = asDomain(failure)
+                return finishFailure(
+                    outputUri,
+                    actualName,
+                    recoveryId,
+                    existing,
+                    CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)),
+                )
+            }
+        try {
+            val cleaned =
+                cleaner.run(
+                    openInput = {
+                        resolver.openInputStream(inputUri)?.source()
+                            ?: throw SanitizationException.ReadFailed(
+                                IllegalStateException("Could not open input: $inputUri"),
+                            )
+                    },
+                    openOutput = { temporary.sink().buffer() },
+                )
+            if (cleaned is CleanResult.Failed) {
+                return finishFailure(outputUri, actualName, recoveryId, existing, cleaned)
+            }
+            if (!copyToDocument(outputUri, temporary)) {
+                val message = UserMessage.of(SanitizationException.ReadFailed(IOException("Could not write output")))
+                return finishFailure(
+                    outputUri,
+                    actualName,
+                    recoveryId,
+                    existing,
+                    CleanResult.Failed(message, domain = true),
+                )
+            }
+            recovery.clear(recoveryId)
+            return OutputOutcome(actualName, cleaned)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun finishFailure(
+        outputUri: Uri,
+        actualName: String,
+        recoveryId: String,
+        existing: MutableSet<String>,
+        failure: CleanResult.Failed,
+    ): OutputOutcome {
         val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
         if (deleted) {
-            recovery.clear(outputName)
-            existing -= outputName
-            return result
+            recovery.clear(recoveryId)
+            existing -= actualName
+            return OutputOutcome(actualName, failure)
         }
-        // The leftover stays in the recovery record so the next start can name it.
-        return CleanResult.Failed(
-            "${result.message}\nNo se ha podido borrar el archivo de salida sin resultado: $outputName.",
-            result.domain,
+        return OutputOutcome(
+            actualName,
+            CleanResult.Failed(
+                "${failure.message}\nNo se ha podido borrar el archivo de salida sin resultado: $actualName.",
+                failure.domain,
+            ),
         )
     }
+
+    private fun copyToDocument(
+        outputUri: Uri,
+        temporary: File,
+    ): Boolean =
+        try {
+            val sink = resolver.openOutputStream(outputUri)?.sink() ?: return false
+            temporary.source().use { source ->
+                sink.buffer().use { output -> output.writeAll(source) }
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun cancelledResult(): CleanResult.Failed =
+        CleanResult.Failed(
+            UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Cancelled"))),
+            domain = true,
+        )
+
+    private fun recordFailure(): CleanResult.Failed =
+        CleanResult.Failed(
+            "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.",
+            domain = true,
+        )
 
     private fun asDomain(failure: Throwable): Throwable =
         if (failure is SanitizationException) failure else SanitizationException.ReadFailed(failure)
@@ -284,5 +426,8 @@ class MainViewModel(
         const val TAG = "MetaExorcist"
         const val FALLBACK_MIME = "application/octet-stream"
         const val CLEANING = "Limpiando…"
+        const val KEY_PENDING_IDS = "pending-ids"
+        const val KEY_PENDING_MODE = "pending-mode"
+        const val KEY_AWAITING_FOLDER = "awaiting-folder"
     }
 }

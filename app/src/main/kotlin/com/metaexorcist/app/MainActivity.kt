@@ -64,6 +64,12 @@ class MainActivity : ComponentActivity() {
         settings = PreferenceConsentSettings(applicationContext)
         onBackPressedDispatcher.addCallback(this, backBlocker)
         setContentView(buildScreen())
+        model.restoreState(savedInstanceState, settings)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        model.saveState(outState)
     }
 
     override fun onStart() {
