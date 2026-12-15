@@ -68,36 +68,7 @@ jobs:
       # with a green gate that never ran the new SDK.
       - name: The QA image, from the registry
         id: image
-        run: |
-          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
-          image="$IMAGE"
-          expected_rev=$(sed -n 's/^CMDLINE_TOOLS_REVISION=\([^[:space:]]*\).*/\1/p' tools/install-android-sdk.sh | head -1)
-          build=0
-          if podman pull "$image"; then
-            digest=$(podman image inspect --format '{{.Digest}}' "$image")
-            published_rev=$(podman run --rm "$image" sed -n 's/^Pkg\.Revision=//p' \
-              /opt/android-sdk/cmdline-tools/latest/source.properties 2>/dev/null | tr -d '\r' | head -1 || true)
-            if [ -n "$expected_rev" ] && [ "$published_rev" = "$expected_rev" ]; then
-              echo "The published image, by digest: $image@$digest (SDK $published_rev)"
-              echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
-            else
-              echo "::warning::The published QA image has SDK ${published_rev:-unknown}, checkout pins ${expected_rev:-unknown}; building it."
-              build=1
-            fi
-          else
-            echo "::warning::No published QA image yet: building it, as the gate always did."
-            build=1
-          fi
-          if [ "$build" -eq 1 ]; then
-            mkdir -p "$HOME/.gradle"
-            podman build \
-              --build-arg GRADLE_CACHE=/cache/gradle \
-              -v "$HOME/.gradle":/cache/gradle \
-              -f Containerfile.ci -t "$IMAGE" .
-            digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
-            echo "The built QA image: $IMAGE@$digest"
-            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash tools/ci-image.sh
 
       # The gate, from a clean clone, with the cache the image already carries inside.
       #

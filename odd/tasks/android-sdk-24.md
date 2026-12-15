@@ -53,8 +53,11 @@
 ```
 tools/install-android-sdk.sh
 tools/test-install-android-sdk.sh
+tools/ci-image.sh
 justfile
 Containerfile.ci
+.github/workflows/ci.yml
+core/src/test/kotlin/com/metaexorcist/core/CiContractTest.kt
 README.md
 CHANGELOG.md
 odd/tasks/android-sdk-24.md
@@ -132,6 +135,22 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
   swap (local.properties ilegible) restaura `latest` 22.0; éxito deja `latest` 24.0 sin residuos;
   `just qa` completo sigue verde.
 
+## Segunda revisión de CodeRabbit (PR #86, `292e30b`)
+
+- **Rollback de paquetes**: el instalador calcula `missing_packages` y solo instala los que faltan;
+  una actualización de tools con los tres paquetes presentes ya no invoca el gestor de paquetes ni
+  modifica paquetes existentes. Los directorios creados por una instalación fallida se registran en
+  `new_packages` y `cleanup` los borra; el rollback restaura exactamente el estado previo.
+- **Backup que es symlink**: `cleanup` y el swap reconocen `-L` además de `-d`; un `latest -> 22.0`
+  relativo movido al workdir se restaura tras un fallo posterior (`readlink latest` = 22.0 en la
+  prueba con zip falso; paquetes OLD intactos y sin workdirs).
+- **Aislamiento de Android CLI**: ambas llamadas a `sdkmanager` (licencias y paquetes) y las de
+  `Containerfile.ci` exportan `ANDROID_USER_HOME` apuntando al `.android` temporal junto con `HOME`.
+- **Selección de imagen testeada**: la lógica del paso de CI se extrajo a `tools/ci-image.sh`; el
+  workflow lo invoca y `CiContractTest` prueba con un `podman` simulado que revisión coincidente reutiliza
+  la imagen por digest, revisión distinta dispara `podman build` y un build fallido falla el paso.
+- **Evidencia**: `just test-sdk` ✓, `CiContractTest` ✓, `just qa` ✓.
+
 ## Log
 
 - **L2** — 2026-12-15, migración a 24.0 implementada y verificada (stub, instalación limpia aislada,
@@ -140,3 +159,6 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
 - **L3** — 2026-12-15, PR #86 abierto; CI/CodeQL/Dependency review y CodeRabbit revisan `bf48ba7`.
   Se atienden los hallazgos menores: test del doctor sin invocación de `sdkmanager`, staging/rollback
   del upgrade y comprobación de la revisión SDK de la imagen publicada en `ci.yml`.
+- **L4** — 2026-12-15, segunda revisión de CodeRabbit sobre `292e30b`: se instala solo lo que falta para
+  no mutar paquetes en un rollback, se reconocen backups symlink, se fija `ANDROID_USER_HOME` temporal
+  y se prueba la selección de imagen con podman simulado en `CiContractTest`.

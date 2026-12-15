@@ -44,16 +44,23 @@ work=""
 tmp=""
 staging=""
 upgrade_backup=""
+new_packages=""
 keep_work=0
 cleanup() {
-    local status=$?
-    if [ "$status" -ne 0 ] && [ -n "$upgrade_backup" ] && [ -d "$upgrade_backup" ]; then
+    local status=$? path
+    if [ "$status" -ne 0 ] && [ -n "$upgrade_backup" ] &&
+        { [ -d "$upgrade_backup" ] || [ -L "$upgrade_backup" ]; }; then
         if rm -rf "$SDK_ROOT/cmdline-tools/latest" && mv "$upgrade_backup" "$SDK_ROOT/cmdline-tools/latest"; then
             upgrade_backup=""
         else
             keep_work=1
             echo "WARNING: could not restore the previous command-line tools; backup kept at $upgrade_backup" >&2
         fi
+    fi
+    if [ "$status" -ne 0 ] && [ -n "$new_packages" ]; then
+        while IFS= read -r path; do
+            [ -n "$path" ] && rm -rf "$SDK_ROOT/$path"
+        done <<< "$new_packages"
     fi
     [ -n "$staging" ] && rm -rf "$staging"
     [ -n "$work" ] && [ "$keep_work" -eq 0 ] && rm -rf "$work"
@@ -251,7 +258,7 @@ else
         exit 2
     fi
     work=$(mktemp -d "$SDK_ROOT/.install-XXXXXX")
-    mkdir -p "$work/home"
+    mkdir -p "$work/home/.android"
 
     if [ -z "$SDKMANAGER" ]; then
         SDKMANAGER=$(sdkmanager_of "$SDK_ROOT" || true)
@@ -308,35 +315,56 @@ else
     # already be there with a package missing, and `sdkmanager` refuses to install a package whose
     # license is not accepted — it reads the answer from stdin, and with no answer it installs
     # nothing and still exits zero.
+    # Only install packages that are missing: an upgrade of complete tools must not mutate existing
+    # packages before the swap, so a rollback can restore the previous SDK exactly. Paths created
+    # during a failed run are removed by cleanup.
+    missing_packages=()
+    for pkg in "${PACKAGES[@]}"; do
+        pkg_path="${pkg//;/\/}"
+        if package_ok "$SDK_ROOT" "$pkg_path"; then
+            continue
+        fi
+        missing_packages+=("$pkg")
+        new_packages="${new_packages}${pkg_path}"$'\n'
+    done
+
     say "accepting the licenses"
     # 24.0 reports that `--licenses` is no longer needed and exits before its Android CLI delegate,
     # so this is a no-op kept for compatibility with older pinned tools. `yes` dies of SIGPIPE the
     # moment `sdkmanager` stops reading, and with `pipefail` that SIGPIPE would look like a failed
     # license step. Pipefail is off for this one command, so the exit code that counts —
     # sdkmanager's — is the one that is checked.
+    # ANDROID_USER_HOME keeps the 24.0 bootstrap inside the work directory even if the caller
+    # exported that variable pointing elsewhere; HOME alone is not enough.
     set +o pipefail
-    yes | HOME="$work/home" timeout 300 "$SDKMANAGER" --licenses --sdk_root="$SDK_ROOT" > /dev/null || lic=$?
+    yes | HOME="$work/home" ANDROID_USER_HOME="$work/home/.android" timeout 300 "$SDKMANAGER" \
+        --licenses --sdk_root="$SDK_ROOT" > /dev/null || lic=$?
     set -o pipefail
     if [ "${lic:-0}" -ne 0 ]; then
         echo "✗ the licenses could not be accepted — the packages will not be installed"
         exit 1
     fi
 
-    say "installing: ${PACKAGES[*]}"
-    # stdin is /dev/null: the licenses were accepted above, so `sdkmanager` has nothing to ask. If it
-    # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
-    # HOME is the temporary one created with the work directory, so the Android CLI delegate that
-    # 24.0 downloads on first use stays inside the SDK work directory and is deleted with it.
-    if ! HOME="$work/home" timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" --sdk_root="$SDK_ROOT" < /dev/null; then
-        echo "✗ the packages could not be installed — the previous SDK tools were left in place"
-        echo "  (re-run 'just sdk' to retry the upgrade; the previous tools remain usable until it succeeds)"
-        exit 1
+    if [ "${#missing_packages[@]}" -gt 0 ]; then
+        say "installing: ${missing_packages[*]}"
+        # stdin is /dev/null: the licenses were accepted above, so `sdkmanager` has nothing to ask. If it
+        # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
+        # HOME and ANDROID_USER_HOME are temporary ones created with the work directory, so the
+        # Android CLI delegate that 24.0 downloads on first use stays inside the SDK work directory.
+        if ! HOME="$work/home" ANDROID_USER_HOME="$work/home/.android" timeout 3600 "$SDKMANAGER" \
+            "${missing_packages[@]}" --sdk_root="$SDK_ROOT" < /dev/null; then
+            echo "✗ the packages could not be installed — the previous SDK tools were left in place"
+            echo "  (re-run 'just sdk' to retry the upgrade; the previous tools remain usable until it succeeds)"
+            exit 1
+        fi
+    else
+        say "packages already present — keeping them"
     fi
 
     if [ -n "$staging" ]; then
         # Package setup succeeded: now replace the old tools, keeping the previous ones in the work
         # directory until the whole script succeeds so cleanup can restore them on a later failure.
-        if [ -d "$SDK_ROOT/cmdline-tools/latest" ]; then
+        if [ -d "$SDK_ROOT/cmdline-tools/latest" ] || [ -L "$SDK_ROOT/cmdline-tools/latest" ]; then
             mv "$SDK_ROOT/cmdline-tools/latest" "$work/old-latest"
             upgrade_backup="$work/old-latest"
         fi
