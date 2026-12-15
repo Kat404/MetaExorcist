@@ -170,6 +170,11 @@ en `shortcut:`). Queda sin ejecutar teléfono/emulador y un `just ci` en frío (
   que queda.
 - `OutputName`: el sufijo se parsea con `BigInteger`; `2147483647` pasa a `2147483648` en vez de
   desbordar a negativo o reiniciar a 2 (prueba en `OutputNameTest`).
+- **Recuperación tras muerte de proceso** (hallazgo architecture de la re-revisión del 01:15):
+  `RecoveryTracker` guarda en SharedPreferences privadas el nombre del archivo en curso antes de
+  limpiar y lo borra al confirmar o al borrar la salida fallida; si el proceso muere a mitad, el
+  siguiente arranque muestra un aviso único nombrando el archivo que puede estar incompleto o sin
+  limpiar (`RecoveryTest`).
 - `tools/qa-manifest.py`: sólo ignora `tools:node="remove"` sin `tools:selector` (un remove con
   selector no prueba ausencia porque otra librería puede re-añadir el permiso; sondeado: remove sin
   selector → `[]`, remove con selector → falla, declaración real → falla). Además comprueba el
@@ -181,8 +186,8 @@ en `shortcut:`). Queda sin ejecutar teléfono/emulador y un `just ci` en frío (
   las dos firmas nuevas (`just api`).
 
 **Medido**: `:core:test` 96 pruebas (3 nuevas; 99 con los probes del verificador), `:app:testDebugUnitTest`
-25 (una nueva), `just qa` completo en verde, `just qa-manifest` ✓ sobre fuente y manifest fusionado,
-y `just ci-gate` también ejecuta `qa-manifest` tras `build`.
+28 (una nueva + 3 de recuperación), `just qa` completo en verde, `just qa-manifest` ✓ sobre fuente y
+manifest fusionado, y `just ci-gate` también ejecuta `qa-manifest` tras `build`.
 
 ## Log
 
