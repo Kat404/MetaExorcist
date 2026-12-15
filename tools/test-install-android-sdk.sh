@@ -64,7 +64,10 @@ stub_sdk "$sdk" latest
 printf 'sdk.dir=%s\n' "$sdk" > "$repo/local.properties"
 out=$(cd "$repo" && bash tools/install-android-sdk.sh 2>&1); rc=$?
 is "el resultado es 0" "$rc" "0"
-is "las licencias se aceptan primero" "$(sed -n 1p "$sdk/sdkmanager.log")" "--licenses"
+case "$(sed -n 1p "$sdk/sdkmanager.log")" in
+    --licenses*) ok "las licencias se aceptan primero" ;;
+    *) bad "las licencias se aceptan primero" ;;
+esac
 case "$(sed -n 2p "$sdk/sdkmanager.log")" in
     *platforms*) ok "después instala los paquetes" ;;
     *) bad "después instala los paquetes" ;;
@@ -146,6 +149,11 @@ if command -v just >/dev/null 2>&1; then
     cp "$REPO/justfile" "$repo/justfile"
     out=$(cd "$repo" && just doctor 2>&1 || true)
     case "$out" in *"✓ sdk"*"cmdline-tools 24.0"*) ok "el doctor ve el mismo SDK y la revisión 24.0" ;; *) bad "el doctor ve el mismo SDK y la revisión 24.0" ;; esac
+    if [ ! -f "$sdk/sdkmanager.log" ]; then
+        ok "el doctor no invoca sdkmanager"
+    else
+        bad "el doctor no invoca sdkmanager"
+    fi
 fi
 
 # 7. An installed old cmdline-tools revision is not "already installed": it has to be replaced,

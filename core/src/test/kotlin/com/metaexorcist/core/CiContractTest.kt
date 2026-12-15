@@ -71,6 +71,18 @@ class CiContractTest {
     }
 
     @Test
+    fun `the gate refuses a published image whose SDK differs from the checkout pin`() {
+        assertTrue(
+            workflow.contains("/opt/android-sdk/cmdline-tools/latest/source.properties"),
+            "the workflow does not read the SDK revision from the published image",
+        )
+        assertTrue(
+            workflow.contains("CMDLINE_TOOLS_REVISION"),
+            "the workflow does not compare the image SDK with the checkout pin",
+        )
+    }
+
+    @Test
     fun `the image carries both modules and the lint configuration`() {
         assertTrue(
             containerfile.contains("COPY --chown=builder:builder core/ /repo/core/"),

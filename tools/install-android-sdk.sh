@@ -42,8 +42,20 @@ need() {
 
 work=""
 tmp=""
+staging=""
+upgrade_backup=""
 keep_work=0
 cleanup() {
+    local status=$?
+    if [ "$status" -ne 0 ] && [ -n "$upgrade_backup" ] && [ -d "$upgrade_backup" ]; then
+        if rm -rf "$SDK_ROOT/cmdline-tools/latest" && mv "$upgrade_backup" "$SDK_ROOT/cmdline-tools/latest"; then
+            upgrade_backup=""
+        else
+            keep_work=1
+            echo "WARNING: could not restore the previous command-line tools; backup kept at $upgrade_backup" >&2
+        fi
+    fi
+    [ -n "$staging" ] && rm -rf "$staging"
     [ -n "$work" ] && [ "$keep_work" -eq 0 ] && rm -rf "$work"
     [ -n "$tmp" ] && rm -f "$tmp"
     return 0
@@ -285,24 +297,11 @@ else
         say "unpacking the command-line tools"
         mkdir -p "$SDK_ROOT/cmdline-tools"
         unzip -q "$zip" -d "$work/unpacked"
-        # The old command-line tools are MOVED ASIDE, not deleted: if the new ones cannot be put in
-        # place, the old ones go back where they were.
-        if [ -d "$SDK_ROOT/cmdline-tools/latest" ]; then
-            mv "$SDK_ROOT/cmdline-tools/latest" "$work/old-latest"
-        fi
-        if ! mv "$work/unpacked/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"; then
-            if [ -d "$work/old-latest" ] && ! mv "$work/old-latest" "$SDK_ROOT/cmdline-tools/latest"; then
-                # The old tools could not go back either: the work directory is KEPT, because it is
-                # the only copy left.
-                keep_work=1
-                echo "✗ the command-line tools could not be installed, and the previous ones could not"
-                echo "  be put back. They are in: $work/old-latest"
-                exit 1
-            fi
-            echo "✗ the command-line tools could not be installed"
-            exit 1
-        fi
-        SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+        # Run package setup from the staged 24.0 tools while the old `latest` stays in place: a
+        # failed upgrade must leave the prior SDK usable and retryable. The swap happens only after
+        # the package command succeeds.
+        staging="$work/unpacked/cmdline-tools"
+        SDKMANAGER="$staging/bin/sdkmanager"
     fi
 
     # The licenses are accepted BEFORE installing, and in BOTH paths. The command-line tools can
@@ -316,7 +315,7 @@ else
     # license step. Pipefail is off for this one command, so the exit code that counts —
     # sdkmanager's — is the one that is checked.
     set +o pipefail
-    yes | HOME="$work/home" timeout 300 "$SDKMANAGER" --licenses > /dev/null || lic=$?
+    yes | HOME="$work/home" timeout 300 "$SDKMANAGER" --licenses --sdk_root="$SDK_ROOT" > /dev/null || lic=$?
     set -o pipefail
     if [ "${lic:-0}" -ne 0 ]; then
         echo "✗ the licenses could not be accepted — the packages will not be installed"
@@ -328,10 +327,25 @@ else
     # asks anyway, it reads EOF and fails loudly instead of hanging the recipe on a question.
     # HOME is the temporary one created with the work directory, so the Android CLI delegate that
     # 24.0 downloads on first use stays inside the SDK work directory and is deleted with it.
-    if ! HOME="$work/home" timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" < /dev/null; then
-        echo "✗ the packages could not be installed — the SDK may be half-installed"
-        echo "  (re-run 'just sdk': the command-line tools are reused and only what is missing goes)"
+    if ! HOME="$work/home" timeout 3600 "$SDKMANAGER" "${PACKAGES[@]}" --sdk_root="$SDK_ROOT" < /dev/null; then
+        echo "✗ the packages could not be installed — the previous SDK tools were left in place"
+        echo "  (re-run 'just sdk' to retry the upgrade; the previous tools remain usable until it succeeds)"
         exit 1
+    fi
+
+    if [ -n "$staging" ]; then
+        # Package setup succeeded: now replace the old tools, keeping the previous ones in the work
+        # directory until the whole script succeeds so cleanup can restore them on a later failure.
+        if [ -d "$SDK_ROOT/cmdline-tools/latest" ]; then
+            mv "$SDK_ROOT/cmdline-tools/latest" "$work/old-latest"
+            upgrade_backup="$work/old-latest"
+        fi
+        if ! mv "$staging" "$SDK_ROOT/cmdline-tools/latest"; then
+            echo "✗ the command-line tools could not be installed"
+            exit 1
+        fi
+        staging=""
+        SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
     fi
 fi
 

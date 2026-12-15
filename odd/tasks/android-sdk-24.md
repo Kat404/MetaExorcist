@@ -115,8 +115,28 @@ cubierto por el SHA256 fijado; la primera instalación requiere red y la versió
 moverse dentro de la misma 24.0. Se documentó en `Containerfile.ci`/instalador; si se quiere pin
 estricto de Android CLI habría que fijarlo como artefacto aparte.
 
+## Revisión de CodeRabbit (PR #86, 2026-12-15)
+
+- **Doctor sin invocar sdkmanager**: `tools/test-install-android-sdk.sh` comprueba además que el SDK
+  temporal no tiene `sdkmanager.log`, de modo que una regresión a `sdkmanager --version` falla.
+- **Upgrade recuperable**: las tools 24.0 se ejecutan desde el staging (`$work/unpacked/cmdline-tools`)
+  con `--sdk_root="$SDK_ROOT"` mientras el `latest` anterior sigue activo; el swap de `latest` solo
+  ocurre tras el éxito de los paquetes, y un fallo posterior restaura el `latest` anterior desde el
+  backup del workdir antes de limpiar. Un fallo de paquetes deja la revisión 22.0 activa y reintentable.
+- **Gate de CI coherente con el pin**: `.github/workflows/ci.yml` lee `Pkg.Revision` del SDK de la
+  imagen publicada y lo compara con `CMDLINE_TOOLS_REVISION` del checkout; si no coinciden (por
+  ejemplo, imagen publicada 22.0 frente a pin 24.0) construye la imagen desde el checkout en vez de
+  usarla. `CiContractTest` pinea la comprobación.
+- **Pruebas**: `just test-sdk` verde (incluye doctor sin log y upgrade viejo rechazado/aceptado);
+  simulación con zip falso: fallo de paquetes deja `latest` 22.0 y sin work dirs; fallo posterior al
+  swap (local.properties ilegible) restaura `latest` 22.0; éxito deja `latest` 24.0 sin residuos;
+  `just qa` completo sigue verde.
+
 ## Log
 
 - **L2** — 2026-12-15, migración a 24.0 implementada y verificada (stub, instalación limpia aislada,
   upgrade del host 22.0→24.0, idempotencia, doctor, `:app:assembleDebug` y `just qa`). Cambios locales
   en la rama `feat/android-sdk-24`; sin push/PR hasta autorización del owner.
+- **L3** — 2026-12-15, PR #86 abierto; CI/CodeQL/Dependency review y CodeRabbit revisan `bf48ba7`.
+  Se atienden los hallazgos menores: test del doctor sin invocación de `sdkmanager`, staging/rollback
+  del upgrade y comprobación de la revisión SDK de la imagen publicada en `ci.yml`.
