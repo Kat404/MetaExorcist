@@ -1,12 +1,13 @@
 package com.metaexorcist.app
 
+import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import com.metaexorcist.core.SanitizationException
 import okio.sink
 import okio.source
@@ -36,10 +37,13 @@ sealed interface ScreenState {
  * document is deleted. When the provider refuses the delete, the message names the document so the
  * user knows it remains and can remove it.
  */
-class CleanViewModel : ViewModel() {
+class CleanViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
+    private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
 
     /** The current screen state; read on the main thread. */
     var state: ScreenState = ScreenState.Idle
@@ -47,6 +51,10 @@ class CleanViewModel : ViewModel() {
 
     /** Listener installed by the current Activity between onStart and onStop. */
     var onState: ((ScreenState) -> Unit)? = null
+
+    init {
+        recovery.initialNotice()?.let { state = ScreenState.Done(it) }
+    }
 
     /** Starts one pass from the chosen input to the chosen output document. */
     fun start(
@@ -56,6 +64,7 @@ class CleanViewModel : ViewModel() {
         outputName: String,
     ) {
         if (state is ScreenState.Cleaning) return
+        recovery.markPending(outputName)
         publish(ScreenState.Cleaning)
         worker.execute {
             val result =
@@ -75,7 +84,10 @@ class CleanViewModel : ViewModel() {
                 )
             publish(
                 when (result) {
-                    is CleanResult.Cleaned -> ScreenState.Done(result.message)
+                    is CleanResult.Cleaned -> {
+                        recovery.clear(outputName)
+                        ScreenState.Done(result.message)
+                    }
                     is CleanResult.Failed -> ScreenState.Done(discardFailedOutput(resolver, outputUri, outputName, result.message))
                 },
             )
@@ -89,11 +101,11 @@ class CleanViewModel : ViewModel() {
         failureMessage: String,
     ): String {
         val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
-        return if (deleted) {
-            failureMessage
-        } else {
-            "$failureMessage\nNo se ha podido borrar el archivo de salida sin resultado: $outputName."
+        if (deleted) {
+            recovery.clear(outputName)
+            return failureMessage
         }
+        return "$failureMessage\nNo se ha podido borrar el archivo de salida sin resultado: $outputName."
     }
 
     private fun publish(next: ScreenState) {
