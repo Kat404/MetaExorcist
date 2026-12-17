@@ -49,16 +49,33 @@ jobs:
             exit 1
           fi
 
+      # The checkout is mounted READ-ONLY and copied inside the container, exactly like ci-fresh:
+      # the runner UID is not the image's `builder` UID, so a bind-mounted checkout cannot be
+      # written by the container. The container's /work is writable; only the small result files
+      # are copied back to the runner's temporary directory.
       - name: Run just qa-large
         run: |
           set -euo pipefail
+          out="$RUNNER_TEMP/qa-large-result"
+          rm -rf "$out"
+          mkdir -p "$out"
+          chmod 777 "$out"
           podman run --rm \
             --userns=keep-id \
-            -v "$(pwd)":/repo \
-            -w /repo \
+            -v "$(pwd)":/src:ro \
+            -v "$out":/out:rw \
+            -w / \
             -e HOME=/tmp \
             "${{ steps.image.outputs.image }}" \
-            just qa-large 2>&1 | tee qa-large.log
+            bash -c '
+              set -euo pipefail
+              rm -rf /work/repo
+              cp -a /src /work/repo
+              cd /work/repo
+              just qa-large
+              cp build/qa-large/result.txt build/qa-large/framemd5-original.txt build/qa-large/framemd5-clean.txt /out/
+              chmod -R a+rX /out
+            ' 2>&1 | tee qa-large.log
 
       - name: Upload the qa-large result
         if: always()
@@ -67,14 +84,10 @@ jobs:
           name: qa-large-result
           path: |
             qa-large.log
-            build/qa-large/result.txt
-            build/qa-large/framemd5-original.txt
-            build/qa-large/framemd5-clean.txt
+            ${{ runner.temp }}/qa-large-result/result.txt
+            ${{ runner.temp }}/qa-large-result/framemd5-original.txt
+            ${{ runner.temp }}/qa-large-result/framemd5-clean.txt
           if-no-files-found: warn
-
-      - name: Remove the gigabyte media files
-        if: always()
-        run: rm -f build/qa-large/source.mp4 build/qa-large/clean.mp4
 
       - name: Publish the result in the run summary
         if: always()
@@ -86,6 +99,6 @@ jobs:
             cat qa-large.log 2>/dev/null || echo "(no qa-large.log)"
             echo '```'
             echo ""
-            echo "Disk after the run:"
+            echo "Disk after the run (the container and its gigabyte media are already gone):"
             df -h /
           } >> "$GITHUB_STEP_SUMMARY"
