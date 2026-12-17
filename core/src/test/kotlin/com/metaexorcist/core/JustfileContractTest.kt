@@ -44,6 +44,37 @@ class JustfileContractTest {
         )
     }
 
+    @Test
+    fun `the fresh suite gate runs the app unit tests too`() {
+        val block = recipeBlock("test-fresh")
+
+        assertTrue(
+            block.contains(":app:testDebugUnitTest"),
+            "the fresh suite skips the app's tests, so CI can stay green with the app broken",
+        )
+    }
+
+    @Test
+    fun `the container gate runs the SDK installer contract too`() {
+        val block = recipeBlock("ci-gate")
+
+        assertTrue(block.contains("test-sdk"), "the container gate skips the SDK installer contract")
+    }
+
+    @Test
+    fun `test-one finds classes declared by the app module`() {
+        val raw = File("../justfile").readText()
+
+        assertTrue(raw.contains("app/src/test"), "just test-one cannot run an app test class")
+    }
+
+    @Test
+    fun `clean removes the app build directory too`() {
+        val block = recipeBlock("clean")
+
+        assertTrue(block.contains("app/build"), "just clean leaves stale Android build artifacts")
+    }
+
     /** The lines of the recipe called [name], its dependencies and its body. */
     private fun recipeBlock(name: String): String {
         val lines = justfile.toMutableList()

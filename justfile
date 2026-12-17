@@ -194,7 +194,7 @@ api:
 [group('check')]
 [doc('Delete build artifacts. Leaves the fixtures alone.')]
 clean:
-    @rm -rf build .gradle core/build data-iso/build
+    @rm -rf build .gradle core/build data-iso/build app/build
     @echo "✓ build artifacts gone · fixtures untouched"
 
 # Remove the generated fixtures — the suite goes red until `just fixtures`
@@ -229,7 +229,7 @@ test: fixtures-check
 [group('test')]
 [doc('Re-run the JVM suites with --rerun-tasks, so no cached result can be reported as evidence.')]
 test-fresh: fixtures-check
-    @bash tools/gw :core:test :data-iso:test --rerun-tasks --console=plain
+    @bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest --rerun-tasks --console=plain
 
 # One test class, fresh
 [group('test')]
@@ -239,6 +239,8 @@ test-one class: fixtures-check
       bash tools/gw :core:test --rerun-tasks --console=plain --tests "*{{class}}"; \
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
       bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+    elif rg -q "{{class}}" app/src/test 2>/dev/null; then \
+      bash tools/gw :app:testDebugUnitTest --rerun-tasks --console=plain --tests "*{{class}}"; \
     else echo "no module declares the class {{class}}"; exit 1; fi
 
 # The installer's own contract, executed
@@ -661,6 +663,7 @@ ci: ci-build
 ci-gate:
     @just doctor
     @just qa-tools
+    @just test-sdk
     @if [ -z "$(ls "$FIXTURES"/*.mp4 2>/dev/null)" ]; then \
       echo "· no fixtures: they are generated inside the container"; \
       just fixtures; \
