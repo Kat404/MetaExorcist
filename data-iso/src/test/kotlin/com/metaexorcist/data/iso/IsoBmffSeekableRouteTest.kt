@@ -212,6 +212,22 @@ class IsoBmffSeekableRouteTest {
     }
 
     @Test
+    fun `truncated top-level metadata is refused by both routes`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                Buffer()
+                    .writeInt(100)
+                    .write("meta".toByteArray(Charsets.US_ASCII))
+                    .write(ByteArray(5))
+                    .readByteArray(),
+            )
+
+        assertThrows<IsoBmffParseException> { sanitizeStreaming(file) }
+        assertThrows<IsoBmffParseException> { sanitizeSeekable(file) }
+    }
+
+    @Test
     fun `the two routes produce the same bytes with the moov first`() {
         val file = fileWithMoovFirst()
 

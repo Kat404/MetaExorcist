@@ -162,58 +162,61 @@ class IsoHeifCorrectionTest {
         assertFalse(output.containsBytes("Application/RDF+XML".toByteArray()))
     }
 
-    @Test
-    fun `XMP mime content type with parameters is still metadata`() {
-        for (contentType in listOf("application/rdf+xml; charset=utf-8", " Application/XMP+XML ")) {
-            val xmp = "XMP-PARAM-SECRET".toByteArray()
-            val payload = HeicTestData.concat(HeifTestSupport.imageBytes, xmp)
-            val input =
-                HeifTestSupport.metaThenMdat(mdatPayload = payload) { offset ->
-                    listOf(
-                        HeicTestData.hdlr(),
-                        HeicTestData.iloc(
-                            version = 0,
-                            entries =
-                                listOf(
-                                    TestIlocItem(
-                                        1,
-                                        0,
-                                        extents =
-                                            listOf(
-                                                TestExtent(
-                                                    offset = offset,
-                                                    length = HeifTestSupport.imageBytes.size.toLong(),
-                                                ),
-                                            ),
+    private fun heifWithXmp(
+        contentType: String,
+        xmp: ByteArray,
+    ): ByteArray =
+        HeifTestSupport.metaThenMdat(mdatPayload = HeicTestData.concat(HeifTestSupport.imageBytes, xmp)) { offset ->
+            listOf(
+                HeicTestData.hdlr(),
+                HeicTestData.iloc(
+                    version = 0,
+                    entries =
+                        listOf(
+                            TestIlocItem(
+                                1,
+                                0,
+                                extents =
+                                    listOf(
+                                        TestExtent(
+                                            offset = offset,
+                                            length = HeifTestSupport.imageBytes.size.toLong(),
+                                        ),
                                     ),
-                                    TestIlocItem(
-                                        2,
-                                        0,
-                                        extents =
-                                            listOf(
-                                                TestExtent(
-                                                    offset = offset + HeifTestSupport.imageBytes.size,
-                                                    length = xmp.size.toLong(),
-                                                ),
-                                            ),
+                            ),
+                            TestIlocItem(
+                                2,
+                                0,
+                                extents =
+                                    listOf(
+                                        TestExtent(
+                                            offset = offset + HeifTestSupport.imageBytes.size,
+                                            length = xmp.size.toLong(),
+                                        ),
                                     ),
-                                ),
-                        ),
-                        HeicTestData.iinf(
-                            listOf(
-                                HeicTestData.infe(1, "hvc1", hidden = true),
-                                HeicTestData.infe(
-                                    2,
-                                    "mime",
-                                    hidden = true,
-                                    mime = TestMime(contentType, "gzip"),
-                                ),
                             ),
                         ),
-                    )
-                }
+                ),
+                HeicTestData.iinf(
+                    listOf(
+                        HeicTestData.infe(1, "hvc1", hidden = true),
+                        HeicTestData.infe(2, "mime", hidden = true, mime = TestMime(contentType, "gzip")),
+                    ),
+                ),
+            )
+        }
 
-            val output = HeifTestSupport.sanitizeBothRoutes(input)
+    @Test
+    fun `XMP mime content type with parameters is still metadata`() {
+        val contentTypes =
+            listOf(
+                "application/rdf+xml; charset=utf-8",
+                " Application/XMP+XML ",
+                "APPLICATION/RDF+XML ; CHARSET=UTF-8",
+            )
+        for (contentType in contentTypes) {
+            val xmp = "XMP-PARAM-SECRET".toByteArray()
+            val output = HeifTestSupport.sanitizeBothRoutes(heifWithXmp(contentType, xmp))
             val outMdat = rawBoxes(output).single { it.type == "mdat" }.payload(output)
             assertTrue(
                 outMdat.copyOfRange(HeifTestSupport.imageBytes.size, outMdat.size).all { it == 0.toByte() },
@@ -276,6 +279,28 @@ class IsoHeifCorrectionTest {
             }
 
         HeifTestSupport.assertRejectedBothRoutes(input, "mime")
+    }
+
+    @Test
+    fun `top-level udta and uuid boxes in a HEIC are zeroed in both routes`() {
+        val udtaSecret = "HEIC-TOP-UDTA-SECRET".toByteArray()
+        val uuidSecret = "HEIC-TOP-UUID-SECRET".toByteArray()
+        val input =
+            HeicTestData.concat(
+                HeifTestSupport.validHeic(),
+                HeicTestData.box("udta", udtaSecret),
+                HeicTestData.box("uuid", ByteArray(16) { 0x5A } + uuidSecret),
+            )
+
+        val output = HeifTestSupport.sanitizeBothRoutes(input)
+
+        assertEquals(input.size, output.size, "top-level metadata replacement must keep the length")
+        assertFalse(output.containsBytes(udtaSecret), "top-level udta survived")
+        assertFalse(output.containsBytes(uuidSecret), "top-level uuid survived")
+        assertFalse(
+            rawBoxes(output).any { it.type == "udta" || it.type == "uuid" },
+            "top-level metadata types survived: ${rawBoxes(output).map { it.type }}",
+        )
     }
 
     @Test

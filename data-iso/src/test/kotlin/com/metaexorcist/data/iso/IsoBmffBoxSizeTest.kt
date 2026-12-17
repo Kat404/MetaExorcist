@@ -77,6 +77,23 @@ class IsoBmffBoxSizeTest {
     }
 
     @Test
+    fun `rejects an unbounded box larger than the in-memory limit`() {
+        val bytes =
+            Buffer()
+                .writeInt(0)
+                .write("free".toByteArray(Charsets.ISO_8859_1))
+                .write(ByteArray((MAX_IN_MEMORY_BOX_BYTES + 1).toInt()))
+                .readByteArray()
+
+        val failure = assertThrows(IsoBmffParseException::class.java) { IsoBmffBox.read(Buffer().write(bytes)) }
+
+        assertTrue(
+            failure.message!!.contains("more than any reader holds"),
+            "expected the unbounded cap refusal, got: ${failure.message}",
+        )
+    }
+
+    @Test
     fun `never lets an okio exception escape for a declared size it cannot honour`() {
         // The requirement is not one particular message. A size just past 2^31 still fits once the
         // header is subtracted, so that one is honestly a truncation; the ones past that are honestly

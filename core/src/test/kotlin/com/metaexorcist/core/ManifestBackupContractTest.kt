@@ -34,11 +34,46 @@ class ManifestBackupContractTest {
         val legacyRules = application.getAttributeNS(androidNs, "fullBackupContent")
         assertEquals("@xml/data_extraction_rules", extractionRules)
         assertEquals("@xml/backup_rules", legacyRules)
+        val domains =
+            listOf(
+                "root",
+                "file",
+                "database",
+                "sharedpref",
+                "external",
+                "device_root",
+                "device_file",
+                "device_database",
+                "device_sharedpref",
+            )
         for (name in listOf("data_extraction_rules.xml", "backup_rules.xml")) {
             val file = File(appDir, "res/xml/$name")
             assertTrue(file.isFile, "missing backup rules file: ${file.path}")
-            val text = file.readText()
-            assertTrue(text.contains("<exclude"), "$name must exclude app data")
+            val root =
+                DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+                    .parse(file)
+                    .documentElement
+            val sections =
+                if (root.tagName == "data-extraction-rules") {
+                    listOf(
+                        root.getElementsByTagName("cloud-backup").item(0) as org.w3c.dom.Element,
+                        root.getElementsByTagName("device-transfer").item(0) as org.w3c.dom.Element,
+                    )
+                } else {
+                    listOf(root)
+                }
+            for (section in sections) {
+                val excluded =
+                    (0 until section.getElementsByTagName("exclude").length)
+                        .map { section.getElementsByTagName("exclude").item(it) as org.w3c.dom.Element }
+                        .filter { it.getAttribute("path") == "." }
+                        .map { it.getAttribute("domain") }
+                        .toSet()
+                assertTrue(
+                    excluded.containsAll(domains),
+                    "$name section excludes $excluded, expected every domain $domains",
+                )
+            }
         }
     }
 }

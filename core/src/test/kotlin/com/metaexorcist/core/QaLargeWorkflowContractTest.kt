@@ -86,6 +86,14 @@ class QaLargeWorkflowContractTest {
             acceptance.contains("--include-large"),
             "acceptance.py has no opt-in way to run criterion 8",
         )
+        assertTrue(
+            acceptance.contains("include_large = \"--include-large\" in sys.argv[1:]"),
+            "acceptance.py does not parse the opt-in argument",
+        )
+        assertTrue(
+            acceptance.contains("number == \"8\" and not include_large"),
+            "acceptance.py does not gate criterion 8 on the opt-in",
+        )
         assertTrue(reason, "acceptance.py has no deferred reason for criterion 8")
     }
 
