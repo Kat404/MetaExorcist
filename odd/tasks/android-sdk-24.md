@@ -196,3 +196,14 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
 - **L5** — 2026-12-15, tercera revisión sobre `7a7895d`: selector de imagen inline en el workflow
   (sin script del checkout), caché de Gradle montada de solo lectura y copiada dentro de la imagen, y
   backup/restauración de paquetes incompletos preexistentes en `cleanup`.
+
+## Estado al pausar (2026-12-17)
+
+- **PR #86** (`feat/android-sdk-24`, HEAD `936a0bb`): CI/CodeQL/Dependency review en verde,
+  CodeRabbit SKIPPED en el último commit y `mergeState CLEAN`. La revisión 6346383037 (namespace
+  `gradle-gate-` separado de CodeQL) quedó corregida en `936a0bb`; `CiContractTest` la prueba.
+- **Pendiente de mergear** cuando se reanude la sesión. No hay builds pendientes.
+- Host: SDK 24.0 instalado (`platform-tools` 37.0.3), imagen Podman antigua eliminada y ramas
+  locales/remotas podadas a `main`, `feat/telem`, `feat/android-sdk-24`.
+- Nota: los fixtures generados actuales son los de `feat/telem` (incluyen `telemetry-gpmd.mp4`);
+  antes de correr `just qa` en esta rama basada en `main`, regenerar con `just clean-fixtures && just fixtures`.
