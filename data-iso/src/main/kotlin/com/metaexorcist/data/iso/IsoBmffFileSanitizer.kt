@@ -134,20 +134,8 @@ object IsoBmffFileSanitizer {
         boxes.forEachIndexed { index, box ->
             val moov = rewritten[index]
             when {
-                box.type in TOP_LEVEL_METADATA_TYPES -> {
-                    val available = input.size - box.offset
-                    if (!box.extendsToEnd && box.totalSize > available) {
-                        throw IsoBmffParseException(
-                            "Truncated box '${box.type}' at offset ${box.offset}: " +
-                                "declares ${box.totalSize} bytes, $available available",
-                        )
-                    }
-                    if (box.extendsToEnd) {
-                        writeZeroedFreeToEnd(box.totalSize, sink)
-                    } else {
-                        writeZeroedFree(box.totalSize, sink)
-                    }
-                }
+                box.type in TOP_LEVEL_METADATA_TYPES ->
+                    writeReplacedMetadataBox(box, input.size - box.offset, sink)
                 moov == null -> {
                     copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
                 }
@@ -255,12 +243,19 @@ private class StreamingFilePass(
         val active = spool
         val out = active?.sink ?: sink
         val written =
-            if (header.extendsToEnd) {
-                copyUnboundedMetadataAsZeroedFree(source, out, header)
-            } else {
-                discardSource(source, header.declaredSize, header.type)
-                writeZeroedFree(header.declaredSize, out)
-                header.declaredSize
+            try {
+                if (header.extendsToEnd) {
+                    copyUnboundedMetadataAsZeroedFree(source, out, header)
+                } else {
+                    discardSource(source, header.declaredSize, header.type)
+                    writeZeroedFree(header.declaredSize, out)
+                    header.declaredSize
+                }
+            } catch (failure: IOException) {
+                throw IsoBmffParseException(
+                    "Top-level metadata replacement failed: " +
+                        (failure.message ?: failure::class.java.simpleName),
+                )
             }
         if (active != null) active.writtenBytes += written
         sourceOffset += written

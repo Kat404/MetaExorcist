@@ -105,3 +105,16 @@
   Cierre observado en `eae0ef0`: `just check` ✅, `just qa` ✅, `ruff`/`format`/`ty` ✅; `just
   qa-acceptance` (sin args) `6 PASS · 0 FAIL · 2 NO PROBADO`; `just --dry-run qa-acceptance
   --include-large` muestra `python3 tools/acceptance.py --include-large`.
+
+- **L6** — 2026-12-17, revisión de CodeRabbit en PR #93 (run `12fa024e-0db1-43fa-ba9d-24d865e2e1e7`,
+  commit `833e9de`): 8 inline + 1 architecture finding, todos verificados y corregidos:
+  (1) `JpegSanitizer.readHeader` lee como máximo el presupuesto restante y revisa el SOS antes de
+  rechazar; (2) conserva 3 bytes de cola para SOS partido en frontera (test >8 MiB); (3)
+  `Sanitizer.readHead` traduce fallos de sniff a `ReadFailed`; (4) `ManifestBackupContractTest`:
+  manifiesto y reglas declarados como inputs de `:core:test`; (5) `replaceTopLevelMetadata` de
+  ISO-BMFF y HEIF traduce `IOException` a `IsoBmffParseException` (tests en ambos); (6)
+  `containsBytes` compartido en tests en vez de helper duplicado; (7) aserción de metadata
+  unbounded compara bytes (no chars); (8) `test-one` usa `*.{{class}}` con frontera de clase;
+  (9) sellado seekable re-checka longitud disponible/tail cambiado antes de publicar
+  (tests de encogimiento en MP4 y HEIC). Observado: `just check`, `just qa`, `ruff`/`format`/`ty`
+  verdes; `just coverage` → `:core` 89 %/79 %, `:data-iso` 90 %/81 %.

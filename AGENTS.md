@@ -200,7 +200,7 @@ Each layer answers a different question. A green one says nothing about the othe
 
    | Module | Instructions | Branches |
    |---|---|---|
-   | `:core` | 89 % | 80 % |
+   | `:core` | 89 % | 79 % |
    | `:data-iso` | 90 % | 81 % |
 
    This used to only open the `:data-iso` report, so the figure that was quoted was **the engine's,

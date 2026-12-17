@@ -253,9 +253,13 @@ object Sanitizer {
     private fun readHead(source: BufferedSource): ByteArray {
         val peek = source.peek()
         val head = Buffer()
-        while (head.size < SNIFF_BYTES) {
-            val read = peek.read(head, SNIFF_BYTES - head.size)
-            if (read < 0) break
+        try {
+            while (head.size < SNIFF_BYTES) {
+                val read = peek.read(head, SNIFF_BYTES - head.size)
+                if (read < 0) break
+            }
+        } catch (failure: Throwable) {
+            throw SanitizationException.ReadFailed(failure)
         }
         return head.readByteArray()
     }

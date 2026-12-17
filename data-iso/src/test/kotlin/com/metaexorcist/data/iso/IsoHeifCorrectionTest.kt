@@ -1,6 +1,8 @@
 package com.metaexorcist.data.iso
 
 import okio.Buffer
+import okio.Source
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,6 +12,51 @@ import org.junit.jupiter.api.assertThrows
 
 /** Regression tests for the CodeRabbit correction batch on ISO-1.7. */
 class IsoHeifCorrectionTest {
+    @Test
+    fun `an IO failure while replacing top-level HEIC metadata stays in the parse vocabulary`() {
+        val valid = HeifTestSupport.validHeic()
+        val input = HeicTestData.concat(valid, HeicTestData.box("udta", ByteArray(200) { 0x41 }))
+        val failing = FailingSource(Buffer().write(input), valid.size + 8L + 32L).buffer()
+
+        val failure =
+            assertThrows<IsoBmffParseException> {
+                IsoHeifFileSanitizer.sanitizeReporting(failing, Buffer())
+            }
+
+        assertTrue(failure.message!!.contains("metadata"), failure.message)
+    }
+
+    @Test
+    fun `a seekable HEIC that shrinks its trailing metadata is refused`() {
+        val valid = HeifTestSupport.validHeic()
+        val metaAt = rawBoxes(valid).first { it.type == "meta" }.offset
+        val file =
+            HeicTestData.concat(
+                valid,
+                byteArrayOf(0, 0, 0, 0),
+                "udta".toByteArray(Charsets.US_ASCII),
+                "SHRUNK-UDTA-SECRET".toByteArray(Charsets.US_ASCII),
+            )
+        val inner = HeicBytesInput(file)
+        val shrinking =
+            object : IsoBmffSeekableInput {
+                var shrunk = false
+
+                override val size: Long
+                    get() = if (shrunk) inner.size - 1 else inner.size
+
+                override fun openAt(offset: Long, length: Long): Source {
+                    if (offset == metaAt.toLong() && length > 32) shrunk = true
+                    return inner.openAt(offset, length)
+                }
+            }
+
+        assertThrows<IsoBmffParseException> {
+            IsoHeifFileSanitizer.sanitizeSeekableReporting(shrinking, Buffer())
+        }
+        assertTrue(shrinking.shrunk, "the input shrink must have been triggered")
+    }
+
     @Test
     fun `iref version 1 keeps a 16-bit reference_count with 32-bit item IDs`() {
         val input =

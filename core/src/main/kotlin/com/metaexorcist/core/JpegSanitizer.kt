@@ -164,17 +164,20 @@ object JpegSanitizer {
         var tail = ByteArray(0)
         var spent = false
         while (!spent) {
-            val read = source.read(chunk, 0, chunk.size)
+            val budget = MAX_HEADER_BYTES - header.size
+            if (budget <= 0) {
+                throw SanitizationException.MalformedFile(
+                    IllegalStateException(
+                        "JPEG header exceeds the ${MAX_HEADER_BYTES}-byte limit without a scan marker",
+                    ),
+                )
+            }
+            // Never read past the budget: a chunk that starts with SOS but also crosses the limit
+            // must be inspected for the marker before the file is refused.
+            val read = source.read(chunk, 0, minOf(chunk.size.toLong(), budget).toInt())
             if (read == -1) {
                 spent = true
             } else {
-                if (header.size + read > MAX_HEADER_BYTES) {
-                    throw SanitizationException.MalformedFile(
-                        IllegalStateException(
-                            "JPEG header exceeds the ${MAX_HEADER_BYTES}-byte limit without a scan marker",
-                        ),
-                    )
-                }
                 val fresh = chunk.copyOf(read)
                 header.write(fresh)
                 val window = tail + fresh
@@ -183,15 +186,18 @@ object JpegSanitizer {
                 // marker.
                 spent = holdsScanMarker(window) && findsScan(header)
                 tail =
-                    if (window.size <= MARKER_BYTES) {
+                    if (window.size <= TAIL_BYTES) {
                         window
                     } else {
-                        window.copyOfRange(window.size - MARKER_BYTES, window.size)
+                        window.copyOfRange(window.size - TAIL_BYTES, window.size)
                     }
             }
         }
         return header
     }
+
+    /** Keeps the leading `FF` when a chunk ends in `FF DA <len-hi>` and the marker is still incomplete. */
+    private const val TAIL_BYTES: Int = MARKER_BYTES + 1
 
     /** Whether [bytes] hold the two bytes that start the scan. */
     private fun holdsScanMarker(bytes: ByteArray): Boolean {

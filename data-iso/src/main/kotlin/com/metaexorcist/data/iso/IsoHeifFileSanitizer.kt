@@ -75,30 +75,12 @@ object IsoHeifFileSanitizer {
             when {
                 box.type == TYPE_META -> IsoBmffBox.write(sanitized.meta, sink)
                 box.type in TOP_LEVEL_METADATA_TYPES ->
-                    writeTopLevelMetadataBox(box, input.size - box.offset, sink)
+                    writeReplacedMetadataBox(box, input.size - box.offset, sink)
                 else -> copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
             }
         }
         verifyMetaSnapshot(input, snapshot)
         return true
-    }
-
-    private fun writeTopLevelMetadataBox(
-        box: LocatedBox,
-        available: Long,
-        sink: BufferedSink,
-    ) {
-        if (!box.extendsToEnd && box.totalSize > available) {
-            heifParseFail(
-                "Truncated box '${box.type}' at offset ${box.offset}: " +
-                    "declares ${box.totalSize} bytes, $available available",
-            )
-        }
-        if (box.extendsToEnd) {
-            writeZeroedFreeToEnd(box.totalSize, sink)
-        } else {
-            writeZeroedFree(box.totalSize, sink)
-        }
     }
 
     private fun verifyMetaSnapshot(
@@ -197,12 +179,19 @@ object IsoHeifFileSanitizer {
             val active = spool
             val out = active?.sink ?: sink
             val written =
-                if (header.extendsToEnd) {
-                    copyUnboundedMetadataAsZeroedFree(source, out, header)
-                } else {
-                    discardSource(source, header.declaredSize, header.type)
-                    writeZeroedFree(header.declaredSize, out)
-                    header.declaredSize
+                try {
+                    if (header.extendsToEnd) {
+                        copyUnboundedMetadataAsZeroedFree(source, out, header)
+                    } else {
+                        discardSource(source, header.declaredSize, header.type)
+                        writeZeroedFree(header.declaredSize, out)
+                        header.declaredSize
+                    }
+                } catch (failure: IOException) {
+                    throw IsoBmffParseException(
+                        "Top-level metadata replacement failed: " +
+                            (failure.message ?: failure::class.java.simpleName),
+                    )
                 }
             if (active != null) active.writtenBytes += written
             sourceOffset += written

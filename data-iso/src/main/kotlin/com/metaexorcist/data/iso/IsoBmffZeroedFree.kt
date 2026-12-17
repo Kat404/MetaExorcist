@@ -46,6 +46,34 @@ internal fun writeZeroedFreeToEnd(
     writeZeros(sink, total - IsoBmffBox.HEADER_SIZE)
 }
 
+/**
+ * Replaces a top-level metadata box located by the seekable route with a same-length zeroed `free`,
+ * refusing a tail that shrank or changed length after the walk located it.
+ */
+internal fun writeReplacedMetadataBox(
+    box: LocatedBox,
+    available: Long,
+    sink: BufferedSink,
+) {
+    if (box.totalSize > available) {
+        throw IsoBmffParseException(
+            "Truncated box '${box.type}' at offset ${box.offset}: " +
+                "declares ${box.totalSize} bytes, $available available",
+        )
+    }
+    if (box.extendsToEnd && box.totalSize != available) {
+        throw IsoBmffParseException(
+            "Box '${box.type}' at offset ${box.offset} changed length while sanitizing; " +
+                "refusing a stale trailing span",
+        )
+    }
+    if (box.extendsToEnd) {
+        writeZeroedFreeToEnd(box.totalSize, sink)
+    } else {
+        writeZeroedFree(box.totalSize, sink)
+    }
+}
+
 internal fun writeZeros(
     sink: BufferedSink,
     count: Long,

@@ -57,6 +57,10 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   passed, matching the nightly/manual workflow contract.
 - The fixture generator fails when a derived fixture (or `python3`) is missing instead of warning
   and exiting 0.
+- CodeRabbit review fixes: JPEG header reads stay within the byte budget and retain three trailing
+  bytes across chunk boundaries, sniff and replacement I/O failures map to domain errors, seekable
+  metadata replacement refuses a stale trailing span, backup-policy files are `:core:test` inputs,
+  and `just test-one` matches the class name boundary.
 
 ### Decided
 - `minSdk = 29` — a single write path, zero runtime permissions.

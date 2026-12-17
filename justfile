@@ -233,11 +233,11 @@ test-fresh: fixtures-check
 [doc('One test class in whichever module declares it, re-run. Usage: just test-one FormatDetectorTest')]
 test-one class: fixtures-check
     @if rg -q "{{class}}" core/src/test 2>/dev/null; then \
-      bash tools/gw :core:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+      bash tools/gw :core:test --rerun-tasks --console=plain --tests "*.{{class}}"; \
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
-      bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+      bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*.{{class}}"; \
     elif rg -q "{{class}}" app/src/test 2>/dev/null; then \
-      bash tools/gw :app:testDebugUnitTest --rerun-tasks --console=plain --tests "*{{class}}"; \
+      bash tools/gw :app:testDebugUnitTest --rerun-tasks --console=plain --tests "*.{{class}}"; \
     else echo "no module declares the class {{class}}"; exit 1; fi
 
 # The installer's own contract, executed

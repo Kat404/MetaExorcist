@@ -1,6 +1,7 @@
 package com.metaexorcist.data.iso
 
 import okio.Buffer
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -117,7 +118,7 @@ class IsoBmffFileSanitizerTest {
                 "metadata boxes survived at the top level: ${topLevelTypes(output)}",
             )
             val marker = "XMP-SECRET-TOP-LEVEL".toByteArray(Charsets.US_ASCII)
-            assertFalse(output.containsSubsequence(marker), "top-level metadata bytes survived")
+            assertFalse(output.containsBytes(marker), "top-level metadata bytes survived")
             for (box in topLevelBoxes(output)) {
                 if (box.third == "free") {
                     val payloadStart = box.first + IsoBmffBox.HEADER_SIZE
@@ -138,10 +139,25 @@ class IsoBmffFileSanitizerTest {
 
             assertEquals(input.size, output.size)
             assertFalse(
-                output.containsSubsequence("TOP-LEVEL-XMP-GPS-SECRET".toByteArray()),
+                output.containsBytes("TOP-LEVEL-XMP-GPS-SECRET".toByteArray()),
                 "top-level metadata survived in the real fixture",
             )
             assertFalse(topLevelTypes(output).any { it in setOf("meta", "udta", "uuid") })
+        }
+
+        @Test
+        fun `an IO failure while replacing top-level metadata stays in the parse vocabulary`() {
+            val ftyp = wireOf("ftyp", ByteArray(8) { 0x42 })
+            val meta = wireOf("meta", ByteArray(200) { 0x41 })
+            val input = concat(ftyp, meta)
+            val failing = FailingSource(Buffer().write(input), ftyp.size + 8L + 32L).buffer()
+
+            val failure =
+                assertThrows<IsoBmffParseException> {
+                    IsoBmffFileSanitizer.sanitizeReporting(failing, Buffer())
+                }
+
+            assertTrue(failure.message!!.contains("metadata"), failure.message)
         }
 
         @Test
@@ -154,16 +170,11 @@ class IsoBmffFileSanitizerTest {
 
             assertEquals(input.size, output.size, "dropping metadata inside moov must not move anything")
             val marker = "XMP-SECRET-INSIDE-MOOV".toByteArray(Charsets.US_ASCII)
-            assertFalse(output.containsSubsequence(marker), "uuid metadata survived inside moov")
+            assertFalse(output.containsBytes(marker), "uuid metadata survived inside moov")
             val sanitizedMoov = moovOf(output)
             assertFalse(containsType(sanitizedMoov, "uuid"), "moov still carries a uuid box")
         }
     }
-
-    private fun ByteArray.containsSubsequence(needle: ByteArray): Boolean =
-        indices.any { start ->
-            start + needle.size <= size && needle.indices.all { this[start + it] == needle[it] }
-        }
 
     @Nested
     inner class Geometry {

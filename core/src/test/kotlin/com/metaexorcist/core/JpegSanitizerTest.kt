@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
+import java.io.IOException
 
 /**
  * Tests for the JPEG half: [JpegSegments], [ExifTiff] and [JpegSanitizer].
@@ -416,6 +417,64 @@ class JpegSanitizerTest {
             failure.message.orEmpty().contains("header", ignoreCase = true),
             "the refusal must name the oversized header, got: ${failure.message}",
         )
+    }
+
+    @Test
+    fun `J3 a valid JPEG above 8 MiB with SOS split across a read boundary still sanitizes`() {
+        val appPayload = ByteArray(65_527) { 0x21 }
+        val scan = ByteArray(9 * 1024 * 1024) { 0x11 }
+        val jpeg =
+            Buffer().apply {
+                write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+                write(segment(0xE0, appPayload))
+                // The first 64 KiB read ends with FF DA 00; the low length byte comes in the next read.
+                write(byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x0C))
+                write(ByteArray(10))
+                write(scan)
+            }.readByteArray()
+        val output = Buffer()
+
+        JpegSanitizer.sanitize(Buffer().write(jpeg), output)
+
+        assertEquals(jpeg.size.toLong(), output.size)
+    }
+
+    @Test
+    fun `J3 sniff I-O failures are translated to ReadFailed`() {
+        val prefixes =
+            listOf(
+                byteArrayOf(),
+                byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4),
+            )
+        for (prefix in prefixes) {
+            val failure =
+                assertThrows(SanitizationException.ReadFailed::class.java) {
+                    Sanitizer.sanitize(FailingAfterSource(prefix).buffer(), Buffer())
+                }
+            assertTrue(failure.message.orEmpty().isNotBlank())
+        }
+    }
+
+    /** Emits [prefix] on the first read, then fails with an I/O error on the next. */
+    private class FailingAfterSource(
+        private val prefix: ByteArray,
+    ) : Source {
+        private var sent = false
+
+        override fun read(
+            sink: Buffer,
+            byteCount: Long,
+        ): Long {
+            if (sent) throw IOException("simulated sniff read failure")
+            sent = true
+            if (prefix.isEmpty()) throw IOException("simulated sniff read failure")
+            sink.write(prefix)
+            return prefix.size.toLong()
+        }
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun close() = Unit
     }
 
     /** A source that hands out exactly one byte per read, like a provider pipe can. */

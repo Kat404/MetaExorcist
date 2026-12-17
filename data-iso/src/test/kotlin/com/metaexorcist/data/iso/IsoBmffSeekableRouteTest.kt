@@ -157,9 +157,8 @@ class IsoBmffSeekableRouteTest {
 
         assertArrayEquals(streamed, sought, "the two routes must agree on top-level metadata")
         for (secret in listOf("TOP-META-SECRET", "TOP-UDTA-SECRET", "TOP-UUID-SECRET")) {
-            val marker = secret.toByteArray(Charsets.US_ASCII).toList()
             assertFalse(
-                streamed.toList().windowed(marker.size).any { it == marker },
+                streamed.containsBytes(secret.toByteArray(Charsets.US_ASCII)),
                 "$secret survived in the sanitized output",
             )
         }
@@ -182,9 +181,8 @@ class IsoBmffSeekableRouteTest {
 
         assertArrayEquals(streamed, sought, "the spooled metadata must match on both routes")
         for (secret in listOf("SPOOLED-META-SECRET", "SPOOLED-UDTA-SECRET", "SPOOLED-UUID-SECRET")) {
-            val marker = secret.toByteArray(Charsets.US_ASCII).toList()
             assertFalse(
-                streamed.toList().windowed(marker.size).any { it == marker },
+                streamed.containsBytes(secret.toByteArray(Charsets.US_ASCII)),
                 "$secret survived while spooling",
             )
         }
@@ -206,7 +204,7 @@ class IsoBmffSeekableRouteTest {
 
         assertArrayEquals(streamed, sought, "the unbounded metadata must match on both routes")
         assertFalse(
-            streamed.toList().windowed(9).any { it == "UNBOUNDED".toCharArray().toList() },
+            streamed.containsBytes("UNBOUNDED-META-SECRET".toByteArray(Charsets.US_ASCII)),
             "unbounded metadata survived",
         )
     }
@@ -225,6 +223,38 @@ class IsoBmffSeekableRouteTest {
 
         assertThrows<IsoBmffParseException> { sanitizeStreaming(file) }
         assertThrows<IsoBmffParseException> { sanitizeSeekable(file) }
+    }
+
+    @Test
+    fun `a seekable input that shrinks its trailing metadata is refused`() {
+        val ftyp = wireOf("ftyp", ByteArray(8) { 0x42 })
+        val file =
+            concat(
+                ftyp,
+                moovWithUdta(),
+                byteArrayOf(0, 0, 0, 0),
+                "meta".toByteArray(Charsets.US_ASCII),
+                "SHRUNK-META-SECRET".toByteArray(Charsets.US_ASCII),
+            )
+        val inner = BytesInput(file)
+        val moovAt = ftyp.size.toLong()
+        val shrinking =
+            object : IsoBmffSeekableInput {
+                var shrunk = false
+
+                override val size: Long
+                    get() = if (shrunk) inner.size - 1 else inner.size
+
+                override fun openAt(offset: Long, length: Long): Source {
+                    if (offset == moovAt && length > MAX_HEADER_BYTES) shrunk = true
+                    return inner.openAt(offset, length)
+                }
+            }
+
+        assertThrows<IsoBmffParseException> {
+            IsoBmffFileSanitizer.sanitizeSeekableReporting(shrinking, Buffer())
+        }
+        assertTrue(shrinking.shrunk, "the input shrink must have been triggered")
     }
 
     @Test
