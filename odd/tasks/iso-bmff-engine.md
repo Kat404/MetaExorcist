@@ -87,7 +87,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 
 | ID | Verificación | Si falla |
 |---|---|---|
-| **`V1`** | **IFD1**: JPEG sintético con GPS en IFD0 → stripper → `grep -c "GPS"` sobre el **archivo de salida** en crudo | 🟡 Fixture construido y **B9 CONFIRMADO**. Falta la mitad con `ExifInterface`, que necesita el SDK |
+| **`V1`** | **IFD1**: JPEG sintético con GPS en IFD0 → stripper → `grep -c "GPS"` sobre el **archivo de salida** en crudo | ✅ **Hecho 2026-12-09** — parser propio de Exif (`J1`–`J3`), fixture IFD1 y `qa-image` con `exiftool`; `ExifInterface` se descartó por decisión (`core-and-app.md`) |
 | **`V2`** | **SEI**: MP4 con NAL SEI inyectado y `stsz` coherente → eliminarlo → reproducir con `ffprobe` **y** con el decoder de Android | El supuesto A.2 se rompe → **cae la Fase 3** |
 | **`V3`** | **Round-trip**: escribir una caja → releerla → igualdad byte a byte | Sin esto no hay TDD en `data/iso` (E4 queda sin fundamento) |
 
@@ -149,10 +149,9 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | Pronóstico | ~1.200 líneas authored (parser ~700 + tests ~500) |
 | Heurística de slice | ~400 líneas → **el pronóstico la excede 3×** |
 | Ejecutado real | **2 782 líneas authored acumuladas** en `cf5e6d5..2b6e12c` (2 735 altas + 47 bajas, 27 archivos). Ya se superó el pronóstico. |
-| Estrategia | **`ask-on-risk` — BLOQUEADA, no pendiente de preferencia** |
-| Por qué está bloqueada | **No hay remoto.** `git remote -v` está vacío, así que no hay dónde empujar ni dónde abrir PR. Una cadena de PRs apilados exige un repositorio remoto que hoy no existe. `gh` sí está autenticado como `Kat404`, así que la precondición está a una decisión de distancia: crear el remoto y empujar. Eso es una acción de publicación y requiere autorización explícita del owner; el agente no la toma por su cuenta. |
+| Estrategia | **`ask-on-risk` — desbloqueada**: el remoto `origin` → `github.com/Kat404/MetaExorcist` existe y es público desde el 2026-12; publicar sigue necesitando autorización explícita del owner cada vez |
 | Corte natural | Por **work unit**: (0) cimientos+fixtures, (1.1–1.3) parser en verde, (1.4–1.5) sanitizer+padding, (1.6–1.9) fMP4, HEIC, seekable, SEI. Los tres primeros cortes ya existen como commits. |
-| Riesgo de delivery | Con un solo APK y sin ABI splits, cortar por work unit mantiene cada revisión enfocada. Mientras no haya remoto, esto es theory: nada sale de esta máquina. |
+| Riesgo de delivery | Con un solo APK y sin ABI splits, cortar por work unit mantiene cada revisión enfocada; el PR #93 ya llevó la auditoría y el P1 a `main`. |
 
 ## Decisiones aplicadas en este feature
 
@@ -495,10 +494,11 @@ El plan está en [`core-and-app.md`](./core-and-app.md) y manda sobre el orden d
    fichero fragmentado real: no existen `stsz`, `stco`, `co64` ni `stsc`. Los offsets viven en
    `tfhd`/`trun` dentro de cada `traf`, repartidos por varios `moof`, y no hay `moov` que rellenar
    para preservar la geometría. **No es el mismo motor sobre más cajas: es otro problema.**
-5. Lo siguiente, en orden: **módulo `:app` con SAF y cero permisos** → `TELEM` (telemetría, el único
-   sitio donde somos superiores) → `ISO-1.7` (HEIC). La fachada de formato y la escritura atómica
-   están hechas desde el 2026-10-14 (`N1`–`N3`, `V1`), y la mitad JPEG con parser propio desde el
-   2026-12-09 (`J1`–`J3`).
+5. Lo siguiente, en orden: **módulo `:app` con SAF y cero permisos**, `TELEM` y `ISO-1.7` (HEIC)
+   ya están hechos (2026-12-14 a 2026-12-17); la fachada y la escritura atómica están hechas desde
+   el 2026-10-14 (`N1`–`N3`, `V1`) y el parser JPEG propio desde el 2026-12-09 (`J1`–`J3`). Lo que
+   queda abierto es #21 (dispositivo), #28/#30 (release/F-Droid) y los P2/P3 de
+   [`pre-release-audit.md`](./pre-release-audit.md).
 
 ## Justificación de cambios aceptados
 

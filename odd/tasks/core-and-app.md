@@ -3,9 +3,10 @@
 > Rama `feat/iso-bmff-engine`. Documento **hermano** de `iso-bmff-engine.md` (motor ISO-BMFF) e
 > `iso-1-9-sei.md` (cirugía SEI). Este documento manda sobre lo que viene ahora.
 >
-> **Verificado por última vez el 2026-12-09.** Las filas marcadas «Hecho» están comprobadas contra
-> una corrida; las que siguen marcadas como pendientes siguen pendientes. Desde entonces, `:core`
-> entró bajo detekt y el gate pasó a correr también en GitHub Actions.
+> **Verificado por última vez el 2026-12-17.** Las filas marcadas «Hecho» están comprobadas contra
+> una corrida; las que siguen marcadas como pendientes siguen pendientes. Desde entonces `:core`
+> entró bajo detekt, el gate corre en GitHub Actions y el endurecimiento P1 quedó mergeado en PR #93
+> (`odd/tasks/pre-release-hardening.md`).
 >
 > **Origen de la especificación:** medición sobre los fixtures reales y gate completo en verde, más dos
 > respuestas del owner el 2026-10-14. Ninguna afirmación técnica sin cifra o sin comando que la sostenga.
@@ -162,21 +163,22 @@ V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 ## Próximo paso
 
-El motor ISO-BMFF está terminado, el motor de JPEG también, el módulo `:app` está en el árbol y
-compila, y la vertical de `:app` (`A1`–`A6`) y TELEM (`T1`) han quedado mergeadas en `main` (PRs
-#76, #80, #81, #83 y #85). La fila `A2` está cubierta por `A2a` + `A3`/`A5` + `A4`/`A6`; los
-criterios de #20 verificables sin teléfono están medidos y los que exigen teléfono/emulador siguen en
-#21.
+El motor ISO-BMFF está terminado, el motor de JPEG también, el módulo `:app` está en el árbol con
+su pantalla SAF y compila, y la vertical de `:app` (`A1`–`A6`), TELEM (`T1`), `ISO-1.7` (HEIC) y el
+endurecimiento P1 del PR #93 han quedado mergeados en `main` (PRs #76, #80, #81, #83, #85 y #93).
+La fila `A2` está cubierta por `A2a` + `A3`/`A5` + `A4`/`A6`; los criterios de #20 verificables sin
+teléfono están medidos y los que exigen teléfono/emulador siguen en #21.
 
 Sigue abierto, sin nueva unidad elegida todavía:
 
 1. **#21** — verificación en dispositivo (JPEG/V1, SAF real, errores en logcat); requiere
    teléfono/emulador.
-2. **#29** — llevar el criterio 8 (1 GiB con heap de 64 MB) a CI nocturno o `workflow_dispatch`.
-3. **#28** — preparar la release 0.1.0 (versionado, workflow, APK+SHA256, notas) y **#30** —
-   metadatos de F-Droid al llegar a 1.0.
-4. **#48** — revisar qué deuda de tooling queda viva. **`ISO-1.7`** (HEIC, vertical 3) quedó
-   implementado el 2026-12-17 en [`heic-iso-1-7.md`](./heic-iso-1-7.md).
+2. **#28** — preparar la release 0.1.0 (firma, workflow, APK+SHA256, notas) y **#30** — metadatos
+   de F-Droid al llegar a 1.0. **#29** (criterio 8 en CI) y **#48** (tooling F5) están cerrados
+   desde el 2026-12-16/17 (`qa-large-ci.md`, `f5-verification-tooling.md`).
+3. **`ISO-1.7`** (HEIC, vertical 3) quedó implementado el 2026-12-17 en
+   [`heic-iso-1-7.md`](./heic-iso-1-7.md); los P2/P3 restantes viven en
+   [`pre-release-audit.md`](./pre-release-audit.md).
 
 **Lo que ya no está pendiente, para que no se vuelva a proponer:** `V1` (hecha el 2026-10-14), `N4`
 —el criterio 8, medido con 1.06 GiB y heap de 64 MB el 2026-10-16—, `J1`–`J3` (2026-10-16 y

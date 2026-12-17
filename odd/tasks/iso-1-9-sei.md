@@ -331,7 +331,8 @@ ponen **`mdat` antes que `moov`**, medido. El plan asumía en S11 que al llegar 
 tabla, lo cual es falso: una única pasada hacia delante no puede tener las dos cosas. Y `mdat` no se
 puede materializar (S11, criterio 8). Por tanto hacen falta **dos pasadas sobre una fuente reabrible**:
 la primera extrae `moov` sin tocar `mdat`, la segunda reescribe. Eso cambia la firma pública de
-`IsoBmffFileSanitizer`, y encaja con `ISO-1.8` (lectura seekable), que sigue sin construir.
+`IsoBmffFileSanitizer`, y encaja con `ISO-1.8` (lectura seekable), que está **hecho desde el
+2026-12-11** (`odd/tasks/iso-1-8-seekable.md`); la decisión de no cablear el SEI sigue en pie.
 ---
 
 ## Work unit 4 — la decisión (2026-12-09)
@@ -361,7 +362,7 @@ No es «un sanitizador más». Cerrarlo exige, en este orden:
 3. **`IsoBmffFileSanitizer` en dos pasadas**, porque los cinco fixtures de este repo ponen `mdat`
    **antes** que `moov` —medido— y una pasada hacia delante no puede tener las dos cosas. Eso cambia
    la **firma pública** del saneador de fichero y depende de **ISO-1.8** (lectura seekable), que
-   **sigue sin construir**.
+   **está hecho desde el 2026-12-11**; la decisión de no cablear sigue vigente.
 
 Y el riesgo residual **no se puede cerrar**: los decodificadores de hardware de Android 15/16 no se
 verifican sin un dispositivo (§4). Una unidad que no puede cerrar su propio riesgo no es una puerta.
