@@ -1,0 +1,91 @@
+# Criterion 8 (`just qa-large`): one GiB with a 64 MB heap and identical framemd5.
+#
+# This is the expensive proof that the engine never materializes `mdat`. It generates a 1.06 GiB
+# file, sanitizes it on a 64 MB heap and compares framemd5; it is intentionally NOT part of the
+# per-PR gate. It runs nightly and on demand, with a disk check, a time budget, the result in the
+# run summary and the log/framemd5 files attached as an artifact.
+name: Large-file criterion 8
+
+on:
+  schedule:
+    # Nightly at 03:41 UTC, off the top of the hour to avoid the scheduler rush.
+    - cron: "41 3 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  qa-large:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The QA image, by digest
+        id: image
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):ci"
+          podman pull "$IMAGE"
+          digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
+          echo "Using $IMAGE@$digest"
+          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Check free disk and time budget
+        run: |
+          set -euo pipefail
+          available_kib=$(df --output=avail -k / | tail -1 | tr -d ' ')
+          available_gib=$((available_kib / 1024 / 1024))
+          echo "Free disk before qa-large: ${available_gib} GiB"
+          echo "Job timeout budget: 45 minutes"
+          if [ "$available_kib" -lt $((6 * 1024 * 1024)) ]; then
+            echo "::error::Need at least 6 GiB free after pulling the QA image for the 1 GiB source, clean copy and Gradle build; got ${available_gib} GiB"
+            exit 1
+          fi
+
+      - name: Run just qa-large
+        run: |
+          set -euo pipefail
+          podman run --rm \
+            --userns=keep-id \
+            -v "$(pwd)":/repo \
+            -w /repo \
+            -e HOME=/tmp \
+            "${{ steps.image.outputs.image }}" \
+            just qa-large 2>&1 | tee qa-large.log
+
+      - name: Upload the qa-large result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-large-result
+          path: |
+            qa-large.log
+            build/qa-large/result.txt
+            build/qa-large/framemd5-original.txt
+            build/qa-large/framemd5-clean.txt
+          if-no-files-found: warn
+
+      - name: Remove the gigabyte media files
+        if: always()
+        run: rm -f build/qa-large/source.mp4 build/qa-large/clean.mp4
+
+      - name: Publish the result in the run summary
+        if: always()
+        run: |
+          {
+            echo "## Criterion 8 — qa-large"
+            echo ""
+            echo '```'
+            cat qa-large.log 2>/dev/null || echo "(no qa-large.log)"
+            echo '```'
+            echo ""
+            echo "Disk after the run:"
+            df -h /
+          } >> "$GITHUB_STEP_SUMMARY"

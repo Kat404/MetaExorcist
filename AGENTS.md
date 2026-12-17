@@ -403,7 +403,9 @@ And one more, which came out of taking it seriously:
 
 The gate **also** runs on GitHub Actions, in `.github/workflows/ci.yml`: `ubuntu-24.04` with the label
 pinned, `permissions: contents: read` and no secret at all. The repository is already public, so
-GitHub's runners do not consume quota.
+GitHub's runners do not consume quota. Criterion 8 (`just qa-large`, 1 GiB with a 64 MB heap) does
+not run on every PR: `.github/workflows/qa-large.yml` runs it nightly at 03:41 UTC and by
+`workflow_dispatch`, checks free disk, and attaches the summary, log and framemd5 files to the run.
 
 **CodeRabbit is a second pair of eyes, never a judge.** It reads the diff, it proposes, and it never
 approves: `request_changes_workflow` and `fail_commit_status` are off, so the gate decides what is
@@ -412,6 +414,17 @@ pull request whose files are all filtered out is skipped and the check still pas
 in `.coderabbit.yaml` are therefore **exclusions**, every one of them — a pattern without `!` is an
 include, and one include turns the list into an allowlist that reviews nothing at all (measured
 2026-12-12: 4 pull requests, 4 "Review skipped", 0 reviews).
+
+**CodeRabbit on this OSS repository (fewer than 10 stars):** the free OSS tier is active because the
+repository is public, but repositories with fewer than 10 stars require a **manual review trigger** —
+automatic reviews are skipped with "manual review required for this OSS repository". After a push,
+comment `@coderabbitai review` (incremental) or `@coderabbitai full review` (entire PR), or press
+"Trigger review" in its status comment. The OSS allowance is 1–10 reviews per developer per hour
+depending on project popularity; ask `@coderabbitai reviews remaining?` when a request gets no reply.
+`reviews.auto_review.auto_pause_after_reviewed_commits: 0` in `.coderabbit.yaml` stops the separate
+five-push auto-pause, but it does **not** remove the manual trigger under 10 stars. Skipping or
+rate-limiting still leaves the `CodeRabbit` check green, so the gate and the human/verifier checks
+are what decide.
 
 `just ci-verify` prints the tool versions inside the image. Running it is the cheap way to check that
 the gate's oracles are the ones the gate believes in.

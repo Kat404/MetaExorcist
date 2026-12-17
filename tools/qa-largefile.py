@@ -30,16 +30,22 @@ seconds and turns "it did not crash" into "it did not crash **and the picture is
 the only version of this criterion worth having on a file this size.
 """
 
+import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "build" / "qa-large"
 SOURCE = WORK / "source.mp4"
 CLEAN = WORK / "clean.mp4"
+RESULT = WORK / "result.txt"
+FRAMEMD5_SOURCE = WORK / "framemd5-original.txt"
+FRAMEMD5_CLEAN = WORK / "framemd5-clean.txt"
+GENERATED = ROOT / "data-iso/src/test/resources/generated"
 PROBE = ROOT / "core/src/test/kotlin/com/metaexorcist/core/QaLargeProbe.kt"
 
 # 1920x1080 yuv420p is 3 110 400 bytes a frame, and lossless noise keeps nearly all of it. At 350
@@ -113,6 +119,9 @@ def framemd5(path: Path) -> list[str]:
 
 def run_probe() -> tuple[bool, str]:
     """Runs the probe inside a JVM whose heap is capped, and reports what it said."""
+    # `:core:test` declares the generated fixtures directory as a Gradle input even though this
+    # probe reads none of them; on a fresh checkout (nightly CI) that directory does not exist yet.
+    GENERATED.mkdir(parents=True, exist_ok=True)
     shutil.copy("tools/qa-large-probe.kt", PROBE)
     environment = dict(os.environ, LARGE_INPUT=str(SOURCE), LARGE_OUTPUT=str(CLEAN))
     try:
@@ -153,6 +162,10 @@ def run_probe() -> tuple[bool, str]:
 
 
 def main() -> int:
+    started = time.monotonic()
+    # A reused checkout must never keep an older status=ok beside a failed or partial run.
+    for stale in (RESULT, FRAMEMD5_SOURCE, FRAMEMD5_CLEAN):
+        stale.unlink(missing_ok=True)
     failure = build()
     if failure:
         print(f"✗ {failure}")
@@ -182,10 +195,23 @@ def main() -> int:
         )
         return 1
 
+    original_md5 = "\n".join(before) + "\n"
+    clean_md5 = "\n".join(after) + "\n"
+    digest = hashlib.sha256(original_md5.encode("utf-8")).hexdigest()
+    elapsed = time.monotonic() - started
+    FRAMEMD5_SOURCE.write_text(original_md5, encoding="utf-8")
+    FRAMEMD5_CLEAN.write_text(clean_md5, encoding="utf-8")
+    RESULT.write_text(
+        f"status=ok\nelapsed_seconds={elapsed:.1f}\nheap={HEAP}\n"
+        f"frames={len(before)}\nframemd5_sha256={digest}\n",
+        encoding="utf-8",
+    )
     print(f"  ✓ {note}")
     print(
         f"  ✓ {len(before)} frames con digests idénticos tras {size / ONE_GIB:.2f} GiB"
     )
+    print(f"  · framemd5: {len(before)} frames, sha256 {digest}")
+    print(f"  · tiempo total: {elapsed:.1f} s")
     return 0
 
 
