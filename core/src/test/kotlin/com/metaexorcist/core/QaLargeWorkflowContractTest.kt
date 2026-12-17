@@ -79,6 +79,17 @@ class QaLargeWorkflowContractTest {
     }
 
     @Test
+    fun `the acceptance matrix defers criterion 8 unless explicitly asked`() {
+        val acceptance = File("../tools/acceptance.py").readText()
+        val reason = Regex(""""8"\s*:""").containsMatchIn(acceptance)
+        assertTrue(
+            acceptance.contains("--include-large"),
+            "acceptance.py has no opt-in way to run criterion 8",
+        )
+        assertTrue(reason, "acceptance.py has no deferred reason for criterion 8")
+    }
+
+    @Test
     fun `CodeRabbit disables automatic pause and AGENTS explains the OSS manual trigger`() {
         assertTrue(
             codeRabbit.contains("auto_pause_after_reviewed_commits: 0"),
