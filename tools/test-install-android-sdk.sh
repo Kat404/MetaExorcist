@@ -27,15 +27,16 @@ new_repo() {
 }
 
 # A stub sdkmanager: it records what it was asked and pretends to install.
-stub_sdk() {  # $1 = sdk root, $2 = layout directory name
+stub_sdk() {  # $1 = sdk root, $2 = layout directory name, $3 = cmdline-tools revision (default 24.0)
     mkdir -p "$1/cmdline-tools/$2/bin"
+    printf 'Pkg.Revision=%s\n' "${3:-24.0}" > "$1/cmdline-tools/$2/source.properties"
     cat > "$1/cmdline-tools/$2/bin/sdkmanager" <<'EOS'
 #!/usr/bin/env bash
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 echo "$*" >> "$root/sdkmanager.log"
 case "${1:-}" in
     --licenses) mkdir -p "$root/licenses"; touch "$root/licenses/android-sdk-license" ;;
-    --version) echo "22.0" ;;
+    --version) echo "24.0" ;;
     *) [ -n "${STUB_INSTALLS_NOTHING:-}" ] && exit 0
        for p in platforms/android-36 build-tools/36.0.0 platform-tools; do
            mkdir -p "$root/$p"
@@ -63,7 +64,10 @@ stub_sdk "$sdk" latest
 printf 'sdk.dir=%s\n' "$sdk" > "$repo/local.properties"
 out=$(cd "$repo" && bash tools/install-android-sdk.sh 2>&1); rc=$?
 is "el resultado es 0" "$rc" "0"
-is "las licencias se aceptan primero" "$(sed -n 1p "$sdk/sdkmanager.log")" "--licenses"
+case "$(sed -n 1p "$sdk/sdkmanager.log")" in
+    --licenses*) ok "las licencias se aceptan primero" ;;
+    *) bad "las licencias se aceptan primero" ;;
+esac
 case "$(sed -n 2p "$sdk/sdkmanager.log")" in
     *platforms*) ok "después instala los paquetes" ;;
     *) bad "después instala los paquetes" ;;
@@ -128,14 +132,15 @@ case "$out" in *"is missing after the install"*) ok "dice que falta el paquete" 
 
 # 5. The checksum gate: a zip that is not the pinned one is refused, and nothing is unpacked.
 repo=$(new_repo checksum)
-printf 'this is not the archive' > "$repo/commandlinetools-linux-15859902_latest.zip"
+printf 'this is not the archive' > "$repo/commandlinetools-linux-17093898_latest.zip"
 home="$WORK/home-checksum"; mkdir -p "$home"
 out=$(cd "$repo" && HOME="$home" bash tools/install-android-sdk.sh 2>&1); rc=$?
 is "rechaza el zip" "$rc" "1"
 case "$out" in *"does not match the pinned SHA256"*) ok "lo dice" ;; *) bad "lo dice" ;; esac
 if [ -d "$home/.local/share/android-sdk/cmdline-tools" ]; then bad "no descomprime nada"; else ok "no descomprime nada"; fi
 
-# 6. The doctor and the recipe look at the same SDK.
+# 6. The doctor and the recipe look at the same SDK, and the doctor reads its revision from
+#    source.properties instead of invoking sdkmanager (which in 24.0 would download Android CLI).
 if command -v just >/dev/null 2>&1; then
     repo=$(new_repo doctor); sdk="$repo/sdk"
     stub_sdk "$sdk" latest
@@ -143,8 +148,27 @@ if command -v just >/dev/null 2>&1; then
     printf 'sdk.dir=%s\n' "$sdk" > "$repo/local.properties"
     cp "$REPO/justfile" "$repo/justfile"
     out=$(cd "$repo" && just doctor 2>&1 || true)
-    case "$out" in *"✓ sdk"*) ok "el doctor ve el mismo SDK" ;; *) bad "el doctor ve el mismo SDK" ;; esac
+    case "$out" in *"✓ sdk"*"cmdline-tools 24.0"*) ok "el doctor ve el mismo SDK y la revisión 24.0" ;; *) bad "el doctor ve el mismo SDK y la revisión 24.0" ;; esac
+    if [ ! -f "$sdk/sdkmanager.log" ]; then
+        ok "el doctor no invoca sdkmanager"
+    else
+        bad "el doctor no invoca sdkmanager"
+    fi
 fi
+
+# 7. An installed old cmdline-tools revision is not "already installed": it has to be replaced,
+#    even with every package present. A wrong zip refuses the upgrade instead of claiming success.
+repo=$(new_repo stale-tools); sdk="$repo/sdk"
+stub_sdk "$sdk" latest 22.0
+stub_packages "$sdk"
+printf 'sdk.dir=%s\n' "$sdk" > "$repo/local.properties"
+printf 'not the new archive' > "$repo/commandlinetools-linux-17093898_latest.zip"
+home="$WORK/home-stale-tools"; mkdir -p "$home"
+out=$(cd "$repo" && HOME="$home" bash tools/install-android-sdk.sh 2>&1); rc=$?
+is "rechaza el zip incorrecto al actualizar" "$rc" "1"
+case "$out" in *"upgrading command-line tools from 22.0 to 24.0"*) ok "detecta la revisión vieja y no la da por instalada" ;; *) bad "detecta la revisión vieja y no la da por instalada" ;; esac
+case "$out" in *"does not match the pinned SHA256"*) ok "rechaza el zip incorrecto en la actualización" ;; *) bad "rechaza el zip incorrecto en la actualización" ;; esac
+case "$out" in *"already installed"*) bad "no debería decir already installed" ;; *) ok "no se declara instalada en la actualización" ;; esac
 
 echo
 if [ "$fail" -eq 0 ]; then

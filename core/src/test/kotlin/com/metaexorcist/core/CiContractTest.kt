@@ -1,9 +1,12 @@
 package com.metaexorcist.core
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.nio.file.Files
 
 /**
  * The contracts of the CI wiring, as assertions instead of as a list of wishes.
@@ -34,6 +37,23 @@ class CiContractTest {
 
     private val containerfile: String = withoutComments("../Containerfile.ci")
 
+    private val codeqlWorkflow: String = withoutComments("../.github/workflows/codeql.yml")
+
+    private fun imageSelectionScript(): String {
+        val lines = File("../.github/workflows/ci.yml").readLines()
+        val stepLine = lines.indexOfFirst { it.trim() == "- name: The QA image, from the registry" }
+        check(stepLine >= 0) { "the image selection step is missing from the workflow" }
+        val runLine = (stepLine + 1 until lines.size).first { lines[it].trim() == "run: |" }
+        val baseIndent = lines[runLine].indexOfFirst { !it.isWhitespace() }
+        val body = mutableListOf<String>()
+        for (index in runLine + 1 until lines.size) {
+            val line = lines[index]
+            if (line.isNotBlank() && line.indexOfFirst { !it.isWhitespace() } <= baseIndent) break
+            body.add(if (line.length >= baseIndent + 2) line.substring(baseIndent + 2) else "")
+        }
+        return body.joinToString("\n")
+    }
+
     @Test
     fun `the workflow fires on main and on every pull request`() {
         assertTrue(workflow.contains("push:"), "there is no push trigger")
@@ -61,13 +81,113 @@ class CiContractTest {
         assertTrue(workflow.contains(":/src:ro"), "the repository is not mounted read-only")
         assertTrue(workflow.contains("path: ~/.gradle"), "the Gradle cache is not cached")
         assertTrue(
-            workflow.contains("-v \"\$HOME/.gradle\":/cache/gradle"),
-            "the cached Gradle is not fed to the image build",
+            workflow.contains("key: gradle-gate-") && workflow.contains("restore-keys: gradle-gate-"),
+            "the gate cache is not in its own namespace",
+        )
+        assertFalse(
+            codeqlWorkflow.contains("gradle-gate-"),
+            "CodeQL must not restore the gate cache populated by a checkout-built image",
         )
         assertTrue(
-            workflow.contains("--build-arg GRADLE_CACHE=/cache/gradle"),
-            "the image build does not warm the mounted cache",
+            workflow.contains("-v \"\$HOME/.gradle\":/cache/gradle:ro"),
+            "the cached Gradle is not fed read-only to the image build",
         )
+        assertTrue(
+            workflow.contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"),
+            "the image build does not copy the mounted read-only cache",
+        )
+        assertTrue(
+            containerfile.contains("GRADLE_RO_CACHE"),
+            "the image does not copy the read-only Gradle cache into its own home",
+        )
+    }
+
+    @Test
+    fun `the gate refuses a published image whose SDK differs from the checkout pin`() {
+        assertTrue(
+            workflow.contains("/opt/android-sdk/cmdline-tools/latest/source.properties"),
+            "the image selector does not read the SDK revision from the published image",
+        )
+        assertTrue(
+            workflow.contains("CMDLINE_TOOLS_REVISION"),
+            "the image selector does not compare the image SDK with the checkout pin",
+        )
+    }
+
+    @Test
+    fun `the image selector reuses matching revisions, rebuilds mismatches and fails a failed build`() {
+        val root = File("..").canonicalFile
+        val workspace = Files.createTempDirectory("ci-image-selector-").toFile()
+        try {
+            val bin = File(workspace, "bin").apply { mkdirs() }
+            val log = File(workspace, "podman.log")
+            val output = File(workspace, "github-output")
+            val podman = File(bin, "podman")
+            podman.writeText(
+                """
+                #!/usr/bin/env bash
+                printf '%s\n' "${'$'}*" >> "${'$'}FAKE_PODMAN_LOG"
+                case "${'$'}{1:-}" in
+                  pull) exit "${'$'}{FAKE_PODMAN_PULL:-0}" ;;
+                  image) echo "sha256:fake"; exit 0 ;;
+                  run) echo "${'$'}{FAKE_PODMAN_REV:-24.0}"; exit 0 ;;
+                  build) [ "${'$'}{FAKE_PODMAN_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0 ;;
+                  create) echo "fake-container"; exit 0 ;;
+                  cp) exit 0 ;;
+                  rm) exit 0 ;;
+                  *) exit 1 ;;
+                esac
+                """.trimIndent() + "\n",
+            )
+            podman.setExecutable(true)
+
+            fun run(extra: Map<String, String>): Pair<Int, String> {
+                log.delete()
+                output.writeText("")
+                val script = File(workspace, "image-selection.sh").apply { writeText(imageSelectionScript() + "\n") }
+                val process =
+                    ProcessBuilder("bash", script.absolutePath)
+                        .directory(root)
+                        .redirectErrorStream(true)
+                val environment = process.environment()
+                environment["PATH"] = "${bin.absolutePath}:${System.getenv("PATH")}"
+                environment["GITHUB_REPOSITORY"] = "Kat404/MetaExorcist"
+                environment["GITHUB_OUTPUT"] = output.absolutePath
+                environment["FAKE_PODMAN_LOG"] = log.absolutePath
+                environment.putAll(extra)
+                val started = process.start()
+                val text = started.inputStream.bufferedReader().readText()
+                return started.waitFor() to text
+            }
+
+            val matching = run(mapOf("FAKE_PODMAN_REV" to "24.0"))
+            assertEquals(0, matching.first, matching.second)
+            assertTrue(matching.second.contains("The published image, by digest"), matching.second)
+            assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci@sha256:fake"))
+            assertTrue(log.readLines().none { it.startsWith("build ") }, log.readText())
+
+            val mismatched = run(mapOf("FAKE_PODMAN_REV" to "22.0"))
+            assertEquals(0, mismatched.first, mismatched.second)
+            assertTrue(mismatched.second.contains("building it"), mismatched.second)
+            assertTrue(log.readLines().any { it.startsWith("build ") }, log.readText())
+            assertTrue(log.readText().contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"), log.readText())
+            assertTrue(log.readText().contains("/cache/gradle:ro"), log.readText())
+            assertTrue(log.readLines().any { it.startsWith("cp ") }, log.readText())
+            assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci"))
+            assertFalse(output.readText().contains("@sha256:fake"))
+
+            val failedBuild =
+                run(
+                    mapOf(
+                        "FAKE_PODMAN_REV" to "22.0",
+                        "FAKE_PODMAN_BUILD_FAIL" to "1",
+                    ),
+                )
+            assertNotEquals(0, failedBuild.first, failedBuild.second)
+            assertFalse(output.readText().contains("image="), output.readText())
+        } finally {
+            workspace.deleteRecursively()
+        }
     }
 
     @Test

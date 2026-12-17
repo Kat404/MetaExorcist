@@ -44,13 +44,16 @@ jobs:
       - uses: actions/checkout@v7
 
       # The runner's Gradle cache. The key carries the wrapper and the version catalog: if either of
-      # the two changes, the dependencies do too.
+      # the two changes, the dependencies do too. It is mounted strictly read-only in the image
+      # build; the image copies it before warming its own writable cache. The `gradle-gate-`
+      # namespace is separate from CodeQL's `gradle-` cache: a checkout-built fallback image can
+      # supply the warmed home, and that state must never be restored by CodeQL's runner-side build.
       - name: Gradle cache
         uses: actions/cache@v6
         with:
           path: ~/.gradle
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-gate-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-gate-${{ runner.os }}-
 
       # The image comes from the registry, BY DIGEST: the digest of the published tag is resolved and
       # THAT is pulled, so the run is pinned to the bytes the registry holds.
@@ -62,23 +65,43 @@ jobs:
       # The tag is `:ci` and not `:latest` on purpose: the `:latest` image is the one `just ci` uses,
       # which carries the Gradle cache baked in so the gate can run without network. This one does not
       # —it has it mounted— and they are two different images with the same gate.
+      #
+      # A published image is used only if its SDK revision matches the checkout's pin. Otherwise the
+      # image is built from this checkout: an old published toolchain must not let a pin change pass
+      # with a green gate that never ran the new SDK.
       - name: The QA image, from the registry
         id: image
         run: |
-          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci"
-          image="$IMAGE"
-          if podman pull "$image"; then
-            digest=$(podman image inspect --format '{{.Digest}}' "$image")
-            echo "The published image, by digest: $image@$digest"
-            echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          IMAGE="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):ci"
+          expected_rev=$(sed -n 's/^CMDLINE_TOOLS_REVISION=\([^[:space:]]*\).*/\1/p' tools/install-android-sdk.sh | head -1)
+          build=0
+          if podman pull "$IMAGE"; then
+            digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
+            published_rev=$(podman run --rm "$IMAGE" sed -n 's/^Pkg\.Revision=//p' \
+              /opt/android-sdk/cmdline-tools/latest/source.properties 2>/dev/null | tr -d '\r' | head -1 || true)
+            if [ -n "$expected_rev" ] && [ "$published_rev" = "$expected_rev" ]; then
+              echo "The published image, by digest: $IMAGE@$digest (SDK $published_rev)"
+              echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::The published QA image has SDK ${published_rev:-unknown}, checkout pins ${expected_rev:-unknown}; building it."
+              build=1
+            fi
           else
             echo "::warning::No published QA image yet: building it, as the gate always did."
+            build=1
+          fi
+          if [ "$build" -eq 1 ]; then
             mkdir -p "$HOME/.gradle"
             podman build \
-              --build-arg GRADLE_CACHE=/cache/gradle \
-              -v "$HOME/.gradle":/cache/gradle \
+              --build-arg GRADLE_RO_CACHE=/cache/gradle \
+              -v "$HOME/.gradle":/cache/gradle:ro \
               -f Containerfile.ci -t "$IMAGE" .
+            cid=$(podman create "$IMAGE")
+            podman cp "$cid:/home/builder/.gradle/." "$HOME/.gradle/"
+            podman rm "$cid"
             digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
+            echo "The built QA image: $IMAGE@$digest"
             echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           fi
 

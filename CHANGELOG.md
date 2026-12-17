@@ -30,6 +30,9 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - `SECURITY.md` with the reporting policy and the severities.
 
 ### Changed
+- The Android SDK Command-line Tools pin moved from 22.0 (build 15859902) to 24.0 (build 17093898);
+  the installer upgrades an old command-line-tools revision, isolates the Android CLI download
+  inside the SDK work directory, and the doctor reads the revision from `source.properties`.
 - The coverage floor is enforced by the build (`koverVerify`), not by a script that scrapes an HTML
   report; the measured numbers moved because the tool changed, and the floor did not.
 - The lint runs with type resolution, so rules that need types can fire at all.

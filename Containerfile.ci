@@ -101,8 +101,12 @@ ENV LANG=C.UTF-8
 #
 # La imagen es Arch y Arch **no tiene paquetes del SDK**: el `android-sdk` del AUR no es una fuente
 # reproducible, y una imagen cuyas versiones no se pueden fijar no es una imagen de QA. Así que se baja el
-# MISMO zip que usa el host —cmdline-tools build 15859902, que es la 22.0— y se instalan los MISMOS
+# MISMO zip que usa el host —cmdline-tools build 17093898, que es la 24.0— y se instalan los MISMOS
 # paquetes que el host tiene: `platforms;android-36`, `build-tools;36.0.0` y `platform-tools`.
+#
+# La 24.0 hace que `sdkmanager` delegue en Android CLI, que en el primer comando delegado se descarga
+# en `$HOME/.android` (~184 MB). El `HOME` temporal de este RUN mantiene ese delegado fuera de la
+# imagen y se borra con el resto de temporales: la imagen final solo lleva el SDK, no el CLI.
 #
 # El SHA256 del zip se COMPRUEBA, igual que se comprueba la versión de ffmpeg: un zip distinto con el
 # mismo nombre instalaría un SDK distinto, y la puerta construiría otra cosa que la del host.
@@ -110,7 +114,7 @@ ENV LANG=C.UTF-8
 # Las licencias se aceptan antes de instalar, no después: `sdkmanager` las pide y en una imagen no hay
 # quien conteste. `yes |` las acepta todas, que es lo que hace el instalador en modo no interactivo.
 #
-# Esto engorda la imagen ~350 MB (el zip son 181 MB, y el SDK instalado ocupa más). A cambio, la puerta
+# Esto engorda la imagen ~340 MB (el zip son 172 MB, y el SDK instalado ocupa más). A cambio, la puerta
 # compila `:app` DENTRO de la imagen, que es justo lo que la hacía imposible: sin esto, el módulo
 # Android sólo se construía en la máquina del owner.
 ENV ANDROID_HOME=/opt/android-sdk
@@ -118,16 +122,19 @@ ENV ANDROID_SDK_ROOT=/opt/android-sdk
 RUN set -eux; \
     mkdir -p "$ANDROID_HOME/cmdline-tools"; \
     curl -fsSL -o /tmp/cmdline-tools.zip \
-        "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"; \
-    echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/cmdline-tools.zip" \
+        "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"; \
+    echo "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3  /tmp/cmdline-tools.zip" \
         | sha256sum -c -; \
     unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools; \
     mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"; \
     rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip; \
-    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null; \
-    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+    mkdir -p /tmp/android-cli-home/.android; \
+    yes | HOME=/tmp/android-cli-home ANDROID_USER_HOME=/tmp/android-cli-home/.android \
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null; \
+    HOME=/tmp/android-cli-home ANDROID_USER_HOME=/tmp/android-cli-home/.android \
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
         "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null; \
-    rm -rf "$ANDROID_HOME/.temp"; \
+    rm -rf /tmp/android-cli-home "$ANDROID_HOME/.temp"; \
     chmod -R a+rX "$ANDROID_HOME"; \
     echo "SDK instalado: $(cat "$ANDROID_HOME/cmdline-tools/latest/source.properties" | grep Pkg.Revision)"
 
@@ -178,6 +185,7 @@ RUN test -d /repo/core/src/main && test -d /repo/data-iso/src/main && test -d /r
 # runner: un daemon de Gradle vivo en el host retiene el lock del journal del caché, y el gate se
 # quedaría esperando. Aquí el warm corre con `--no-daemon`, así que no deja ningún daemon detrás.
 ARG GRADLE_CACHE=/home/builder/.gradle
+ARG GRADLE_RO_CACHE=""
 ENV GRADLE_USER_HOME=/home/builder/.gradle
 USER root
 # El `set -eux` de este paso no es decoración. SIN él, un Gradle que falla NO aborta el shell: el `;`
@@ -197,6 +205,8 @@ USER root
 # dejaba rojo. Medido el 2026-12-11, dos veces. Resolver el runtime classpath es lo que los baja, y
 # no necesita fixtures.
 RUN set -eux; \
+    mkdir -p /home/builder/.gradle; \
+    if [ -n "$GRADLE_RO_CACHE" ]; then cp -a "$GRADLE_RO_CACHE/." /home/builder/.gradle/; fi; \
     chmod +x gradlew tools/gw tools/lint.sh tools/ci-fresh.sh 2>/dev/null || true; \
     for attempt in 1 2 3; do \
       if ./gradlew --no-daemon --gradle-user-home "$GRADLE_CACHE" \
