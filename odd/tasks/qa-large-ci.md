@@ -1,0 +1,137 @@
+# Criterio 8 en CI + ajuste CodeRabbit OSS
+
+> Objetivo: llevar `just qa-large` (criterio 8: 1 GiB con heap de 64 MB y `framemd5` idéntico) a
+> un workflow de CI nocturno/`workflow_dispatch` con evidencia adjunta al run, y ajustar la
+> configuración/documentación de CodeRabbit para el tier OSS bajo 10 estrellas. Rama
+> `feat/qa-large-ci`; una entrega en PR; runner `just qa`.
+
+## Specs
+
+- **S1** · Del owner, respuesta a la `question` del 2026-12-17, verbatim:
+
+  > #29 + ajuste CodeRabbit (Recommended)
+
+  Y la descripción con la que se ofreció:
+
+  > Implementar #29: llevar `just qa-large` (1 GiB con heap de 64 MB) a un workflow nocturno/`workflow_dispatch` con reserva de disco/tiempo y evidencia publicada. Incluir en el mismo PR el ajuste menor de `.coderabbit.yaml` (`auto_pause_after_reviewed_commits: 0`) y una nota en AGENTS.md sobre el trigger manual OSS bajo 10 estrellas.
+
+- **S2** · De la issue #29, «Qué hay que hacer», verbatim:
+
+  > 1. Añadir `qa-large` a un job de CI (nocturno o `workflow_dispatch`), no al gate de cada PR.
+  > 2. Reservar disco y tiempo: el fichero se genera con ffmpeg y tarda.
+  > 3. Publicar el resultado (tiempo, heap, `framemd5`) como artefacto o resumen del job.
+
+- **S3** · De la issue #29, «Criterios de aceptación (verificables)», verbatim:
+
+  > - [ ] Existe un workflow que ejecuta `just qa-large` y falla si el motor no termina o si el `framemd5` difiere.
+  > - [ ] El job no agota el disco del runner.
+  > - [ ] El resultado queda adjunto al run (resumen o artefacto).
+
+- **S4** · Ajuste CodeRabbit documentado por la investigación del 2026-12-17: el repo es público
+  pero tiene 0 estrellas; el tier OSS exige trigger manual con menos de 10 estrellas
+  (`@coderabbitai review` / `@coderabbitai full review` o botón «Trigger review»). El pause de
+  reviews automáticas se desactiva con `reviews.auto_review.auto_pause_after_reviewed_commits: 0`;
+  no elimina el trigger manual bajo 10 estrellas. Nota en `AGENTS.md` para no confundirlo con la
+  prueba gratuita.
+
+## Fuera de alcance (explícitamente)
+
+| No | Por qué |
+|---|---|
+| Quitar la ejecución de `qa-large` dentro de `qa-acceptance` | Criterio 8 sigue siendo una prueba real de la matriz de aceptación; este workflow añade evidencia nocturna/on-demand sin degradar la puerta |
+| Publicar el resultado del run en un servicio externo | Solo `GITHUB_STEP_SUMMARY` y artefacto del propio run |
+| Pagar plan CodeRabbit o cambiar la visibilidad del repo | FOSS/public y el tier OSS es gratuito |
+| Tag/release o publicación remota | Fuera de esta unidad; requiere autorización aparte |
+
+## Superficie de edición autorizada
+
+```
+odd/tasks/qa-large-ci.md
+.github/workflows/qa-large.yml
+AGENTS.md
+.coderabbit.yaml
+tools/qa-largefile.py
+core/src/test/kotlin/com/metaexorcist/core/QaLargeWorkflowContractTest.kt
+```
+
+## Tasks
+
+| ID | Tarea | Spec | Ruta | Estado |
+|---|---|---|---|---|
+| `T1` | Workflow `.github/workflows/qa-large.yml`: `schedule` nocturno + `workflow_dispatch`, runner fijado, `contents: read`, imagen QA publicada por digest, comprobación de disco, ejecución de `just qa-large` con log, resumen y artefacto | S1, S2, S3 | inline | ✅ **Hecho 2026-12-17** — `.github/workflows/qa-large.yml` |
+| `T2` | `tools/qa-largefile.py`: reportar tiempo total y huella `framemd5` comparable en la salida (sin romper `qa-acceptance`) | S2, S3 | inline | ✅ **Hecho 2026-12-17** — `result.txt`, `framemd5-*.txt`, tiempo y sha256 |
+| `T3` | Contrato ejecutable del workflow en `QaLargeWorkflowContractTest` (disparadores, permisos, runner, `just qa-large`, disco, resumen/artefacto, digest) | S3 | inline | ✅ **Hecho 2026-12-17** — 5 pruebas |
+| `T4` | `.coderabbit.yaml`: `auto_pause_after_reviewed_commits: 0`; `AGENTS.md`: nota del trigger manual OSS bajo 10 estrellas y del pause | S1, S4 | inline | ✅ **Hecho 2026-12-17** — config y nota en AGENTS.md |
+| `T5` | Checks: `just test`, `:core:test`, `ruff/ty`, `just qa-fast`/`just qa`; verificación independiente por Risk item 5 | S3, S4 | inline | ✅ **Hecho 2026-12-17** — `just qa` y `qa-acceptance` verdes; `gentle-ai-verify`: 1 blocker corregido y recheck sin bloqueadores |
+
+## Risk
+
+Risk: item 5 (entorno de entrega: workflow de CI, coste/tiempo de runner y reserva de disco).
+
+## Checks aplicables
+
+```bash
+just test-one QaLargeWorkflowContractTest
+ruff check tools/ && ruff format --check tools/ && ty check tools/
+just qa-fast
+just qa
+```
+
+## Progreso
+
+### Work unit — criterio 8 en CI + ajuste CodeRabbit OSS (2026-12-17)
+
+**Qué**: `.github/workflows/qa-large.yml` ejecuta `just qa-large` en `ubuntu-24.04` nocturno
+(`03:41 UTC`) y por `workflow_dispatch`, con `permissions: contents: read`, imagen GHCR por digest,
+chequeo de >=6 GiB libres, timeout de 45 min, resumen en `GITHUB_STEP_SUMMARY` y artefacto con log,
+`result.txt` y los dos `framemd5`. `tools/qa-largefile.py` emite tiempo total, `sha256` del listado
+`framemd5` y escribe `result.txt` + `framemd5-original.txt`/`framemd5-clean.txt`. `.coderabbit.yaml`
+pone `auto_pause_after_reviewed_commits: 0` y `AGENTS.md` documenta el trigger manual OSS bajo 10
+estrellas.
+
+**Medido**:
+- **RED**: `just test-one QaLargeWorkflowContractTest` → 5 pruebas fallidas (`qa-large.yml` no
+  existía; script sin tiempo/sha256; config/nota ausentes).
+- **GREEN**: `just test-one QaLargeWorkflowContractTest` → 5 PASS.
+- `just qa-large` → 1.06 GiB, heap 64m, 350 frames idénticos, `framemd5 sha256
+  f5b08c...9890`, tiempo 7.1 s; `build/qa-large/result.txt` y los dos listados creados.
+- `just qa-acceptance` → 7 PASS · 0 FAIL · 1 NO PROBADO; criterio 8 muestra tiempo/sha256 y sigue
+  en PASS.
+- `just qa` verde; `ruff check tools/`, `ruff format --check tools/`, `ty check tools/` verdes;
+  YAML parsea con PyYAML.
+
+**Corrección tras verificación independiente (2026-12-17)**:
+- **Blocker — clon limpio sin `data-iso/src/test/resources/generated`**: `:core:test` declara ese
+  directorio como input aunque `QaLargeProbe` no lea fixtures; `qa-largefile.py` lo crea
+  (`GENERATED.mkdir(parents=True, exist_ok=True)`) antes de lanzar el probe y el contrato lo pinea.
+  Reprobado moviendo el directorio a un temporal: `just qa-large` → 350 frames idénticos, 8.3 s,
+  fixtures restaurados.
+- **Advisory — hash del artefacto**: `framemd5_sha256` ahora hashea los bytes exactos escritos en
+  `framemd5-original.txt` (con newline final); `sha256sum` del archivo coincide con `result.txt`
+  (`8fcec6eb...d777`) y con `framemd5-clean.txt`.
+- **Advisory — orden de disco/limpieza**: el chequeo de >=6 GiB va después de `podman pull` y el
+  job borra `source.mp4`/`clean.mp4` antes de reportar el disco final; el fallback de imagen si no
+  hay GHCR publicada queda fuera (el workflow corre en `main`, donde `publish-image` mantiene `:ci`).
+
+## Log
+
+- **L1** — 2026-12-17, el owner pidió investigar los `skipping` de CodeRabbit y seguir
+  construyendo por `question`; eligió `#29 + ajuste CodeRabbit`. Diagnóstico: repo público con 0
+  estrellas; el tier OSS exige trigger manual por debajo de 10 estrellas, y el pause por commits
+  revisados es un ajuste separado (`auto_pause_after_reviewed_commits`, default 5).
+
+- **L2** — 2026-12-17, implementada la unidad: workflow nocturno/manual de `just qa-large`,
+  resultado con tiempo/heap/framemd5 en resumen y artefacto, contrato ejecutable de 5 pruebas y
+  ajuste CodeRabbit/AGENTS. Evidencia local en §Progreso; verificación independiente pendiente por
+  Risk item 5.
+
+- **L3** — 2026-12-17, verificación independiente (`gentle-ai-verify`): **1 blocker** (clon limpio
+  sin directorio `generated` hacía fallar `:core:test` antes del probe) y 2 advisories (hash no
+  coincidía con el archivo adjunto; guard de disco antes del pull y sin limpiar medios). Corregidos
+  en lote único: `GENERATED.mkdir`, hash de los bytes exactos, guard tras pull + limpieza; recheck
+  limitado al blocker solicitado a la misma sesión del verificador.
+
+- **L4** — 2026-12-17, recheck de `gentle-ai-verify`: **blocker resuelto, sin bloqueadores
+  restantes**; hash coincide con ambos `framemd5` (`8fcec6eb...d777`) y contrato 5 PASS. `just qa`
+  y `just qa-acceptance` (7 PASS · 0 FAIL · 1 NO PROBADO, criterio 8 en 7.3 s) verdes tras la
+  corrección.

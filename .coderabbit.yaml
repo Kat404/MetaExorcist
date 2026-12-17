@@ -97,6 +97,9 @@ reviews:
     auto_incremental_review: true
     drafts: false
     base_branches: []
+    # This public repository is below 10 stars, and the OSS tier requires a manual review trigger
+    # in that state; pausing after reviewed pushes would only add a second skip. Never auto-pause.
+    auto_pause_after_reviewed_commits: 0
 
   # Only the tools this tree can fail. The rest of the catalogue belongs to languages this project
   # does not have. Four keys (`psalm`, `php_codesniffer`, `revive`, `prisma`) were removed: CodeRabbit's
