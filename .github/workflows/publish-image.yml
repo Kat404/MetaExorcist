@@ -11,16 +11,20 @@
 # runs THAT, so the run is pinned to exactly the bytes the registry holds, not to whatever the tag
 # points at when the job starts.
 #
-# The published image does NOT carry the warmed Gradle cache, and that is deliberate: the cache is
-# 4 GB of dependencies, and the gate resolves them through the mirror of Maven Central (see
-# `settings.gradle.kts`) in a couple of minutes. Baking 4 GB into an image that is pushed on every
-# push to `main` costs far more than it saves.
+# The image carries the Gradle warm cache that Containerfile.ci builds in `/home/builder/.gradle`
+# when no external cache is mounted (`GRADLE_CACHE` left at its default). The runner mounts no extra
+# cache: a live Gradle daemon on the runner would hold the journal lock, so the warm copy inside the
+# image is what the gate uses.
 name: Publish the QA image
 
 on:
   push:
     branches: [main]
   workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -32,26 +36,31 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The image's name, in lower case: GHCR does not accept a repository name with capitals, and
       # `github.repository` has them. It goes through the environment because each `run:` is its own
       # shell and a variable does not survive from one step to the next.
       - name: The image's name
+        env:
+          REPO: ${{ github.repository }}
         run: |
-          echo "IMAGE=ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):ci" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]'):ci" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ secrets.GITHUB_TOKEN }}"
+          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
 
-      # No cache is mounted here: `GRADLE_CACHE` left at its default is what keeps the image slim
-      # (the `cp -a` of the cache into the image only happens when it is mounted from somewhere
-      # else).
+      # No cache is mounted here: the default `/home/builder/.gradle` is warmed inside the image by
+      # Containerfile.ci, and that copy is what the gate consumes.
       - name: Build and publish it
+        env:
+          REPO: ${{ github.repository }}
         run: |
           podman build -f Containerfile.ci -t "$IMAGE" .
           podman push "$IMAGE"
           digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
-          echo "Published ghcr.io/${{ github.repository }}@$digest"
+          echo "Published ghcr.io/$REPO@$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"

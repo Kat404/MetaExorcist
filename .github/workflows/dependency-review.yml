@@ -22,7 +22,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The action needs the repository's dependency graph, and it answers `Forbidden` when the graph
       # is empty —which is a property of the repository, not of the pull request. A red pull request
@@ -44,4 +44,4 @@ jobs:
           fi
 
       - if: steps.graph.outputs.available == 'true'
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

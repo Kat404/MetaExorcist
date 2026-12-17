@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: The QA image, by digest
         id: image
@@ -54,6 +54,8 @@ jobs:
       # written by the container. The container's /work is writable; only the small result files
       # are copied back to the runner's temporary directory.
       - name: Run just qa-large
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/qa-large-result"
@@ -66,7 +68,7 @@ jobs:
             -v "$out":/out:rw \
             -w / \
             -e HOME=/tmp \
-            "${{ steps.image.outputs.image }}" \
+            "$IMAGE" \
             bash -c '
               set -euo pipefail
               rm -rf /work/repo
@@ -78,7 +80,7 @@ jobs:
 
       - name: Upload the qa-large result
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: qa-large-result
           path: |
