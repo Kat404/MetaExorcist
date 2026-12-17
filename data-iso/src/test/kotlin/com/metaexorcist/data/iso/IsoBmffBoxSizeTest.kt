@@ -59,6 +59,24 @@ class IsoBmffBoxSizeTest {
     }
 
     @Test
+    fun `rejects a payload larger than the in-memory limit before allocating it`() {
+        val declared = MAX_IN_MEMORY_BOX_BYTES + IsoBmffBox.HEADER_SIZE + 1
+        val bytes =
+            Buffer()
+                .writeInt(declared.toInt())
+                .write("moov".toByteArray(Charsets.ISO_8859_1))
+                .write(ByteArray(8))
+                .readByteArray()
+
+        val failure = assertThrows(IsoBmffParseException::class.java) { IsoBmffBox.read(Buffer().write(bytes)) }
+
+        assertTrue(
+            failure.message!!.contains("more than any reader holds"),
+            "expected the in-memory cap refusal, got: ${failure.message}",
+        )
+    }
+
+    @Test
     fun `never lets an okio exception escape for a declared size it cannot honour`() {
         // The requirement is not one particular message. A size just past 2^31 still fits once the
         // header is subtracted, so that one is honestly a truncation; the ones past that are honestly

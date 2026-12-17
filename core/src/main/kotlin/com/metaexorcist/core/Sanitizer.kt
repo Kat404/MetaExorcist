@@ -253,12 +253,11 @@ object Sanitizer {
     private fun readHead(source: BufferedSource): ByteArray {
         val peek = source.peek()
         val head = Buffer()
-        return try {
-            peek.read(head, SNIFF_BYTES)
-            head.readByteArray()
-        } catch (_: java.io.EOFException) {
-            ByteArray(0)
+        while (head.size < SNIFF_BYTES) {
+            val read = peek.read(head, SNIFF_BYTES - head.size)
+            if (read < 0) break
         }
+        return head.readByteArray()
     }
 
     private fun unsupportedMessage(): String =

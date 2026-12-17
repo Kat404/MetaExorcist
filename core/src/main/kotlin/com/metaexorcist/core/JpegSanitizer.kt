@@ -73,6 +73,14 @@ object JpegSanitizer {
     /** How much is read at a time while looking for the scan. */
     private const val CHUNK = 64 * 1024
 
+    /**
+     * Largest JPEG header the sanitizer will hold in memory.
+     *
+     * A camera header is far smaller; an untrusted file that starts with the JPEG magic and never
+     * shows an `SOS` would otherwise make the app buffer the whole file and die with an OOM.
+     */
+    private const val MAX_HEADER_BYTES = 8 * 1024 * 1024
+
     /** How many bytes a marker takes: the `0xFF` and the marker byte. */
     private const val MARKER_BYTES: Int = 2
 
@@ -120,23 +128,19 @@ object JpegSanitizer {
         out.write(bytes, 0, SOI_LENGTH)
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
-            val payload =
-                if (segment.payloadEnd > segment.payloadStart) {
-                    bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
-                } else {
-                    ByteArray(0)
-                }
+            val isApp1 = segment.marker == APP1_MARKER
+            // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
+            // but is not one — an `APP2`, a comment — is somebody else's data and stays.
             when {
-                // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
-                // but is not one — an `APP2`, a comment — is somebody else's data and stays.
-                segment.marker == APP1_MARKER && payload.startsWith(EXIF_HEADER) -> {
+                isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
                     // back on its own. A block with no orientation leaves nothing behind.
+                    val payload = bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
                     val orientation = orientationOf(payload)
                     if (orientation != null) out.write(exifSegmentWith(orientation))
                 }
-                segment.marker == APP1_MARKER && payload.startsWith(XMP_HEADER) -> Unit
-                segment.marker == APP1_MARKER && payload.startsWith(XMP_EXTENSION_HEADER) -> Unit
+                isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
+                isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
@@ -164,13 +168,26 @@ object JpegSanitizer {
             if (read == -1) {
                 spent = true
             } else {
+                if (header.size + read > MAX_HEADER_BYTES) {
+                    throw SanitizationException.MalformedFile(
+                        IllegalStateException(
+                            "JPEG header exceeds the ${MAX_HEADER_BYTES}-byte limit without a scan marker",
+                        ),
+                    )
+                }
                 val fresh = chunk.copyOf(read)
                 header.write(fresh)
+                val window = tail + fresh
                 // The walk is O(header) and this runs on every chunk, so a big header would cost
                 // its square. The cheap scan first: only walk when this chunk might hold the
                 // marker.
-                spent = holdsScanMarker(tail + fresh) && findsScan(header)
-                tail = fresh.copyOfRange(fresh.size - MARKER_BYTES, fresh.size)
+                spent = holdsScanMarker(window) && findsScan(header)
+                tail =
+                    if (window.size <= MARKER_BYTES) {
+                        window
+                    } else {
+                        window.copyOfRange(window.size - MARKER_BYTES, window.size)
+                    }
             }
         }
         return header
@@ -190,9 +207,15 @@ object JpegSanitizer {
         return JpegSegments.walk(bytes).any { it.marker == JpegSegments.SOS }
     }
 
-    /** Whether [payload] begins with [prefix]. */
-    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
-        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+    /** Whether the payload of [segment] in this byte array begins with [prefix]. */
+    private fun ByteArray.startsWithAt(
+        segment: JpegSegment,
+        prefix: ByteArray,
+    ): Boolean =
+        segment.payloadEnd - segment.payloadStart >= prefix.size &&
+            segment.payloadStart >= 0 &&
+            segment.payloadEnd <= size &&
+            prefix.indices.all { this[segment.payloadStart + it] == prefix[it] }
 
     /**
      * The orientation the Exif block declares, or `null` when it declares none.
