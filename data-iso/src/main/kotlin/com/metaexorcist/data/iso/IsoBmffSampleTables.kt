@@ -2,6 +2,18 @@ package com.metaexorcist.data.iso
 
 import okio.Buffer
 
+/** The sample map of one `stbl`: its byte ranges and the sample descriptions its chunks select. */
+internal data class SampleTableMap(
+    val ranges: List<SampleRange>,
+    val descriptionIndices: Set<Int>,
+)
+
+/** Per-chunk sample count plus the set of sample-description indices the `stsc` entries select. */
+private data class ChunkMap(
+    val samplesPerChunk: IntArray,
+    val descriptionIndices: Set<Int>,
+)
+
 /** Sample sizes of one telemetry track, either constant or listed one per sample. */
 private sealed interface SampleSizes {
     val count: Int
@@ -110,6 +122,7 @@ internal object IsoBmffSampleTables {
     private const val STSC_PAYLOAD_MIN = 8
     private const val STSC_ENTRIES_OFFSET = 8
     private const val STSC_ENTRY_BYTES = 12
+    private const val STSC_DESCRIPTION_OFFSET = 8
     private const val COUNT_OFFSET = 4
     private const val UINT32_BYTES = 4
     private const val UINT64_BYTES = 8
@@ -126,8 +139,8 @@ internal object IsoBmffSampleTables {
     private const val MAX_INT = Int.MAX_VALUE.toLong()
     private const val MIN_CHUNK = 1
 
-    /** Ranges of every sample of [stbl], in sample order; empty when the track has no samples. */
-    fun ranges(stbl: IsoBmffBox): List<SampleRange> {
+    /** Ranges of every sample of [stbl] plus the sample-description indices its chunks use. */
+    fun map(stbl: IsoBmffBox): SampleTableMap {
         val tables =
             uniqueTables(
                 IsoBmffBoxSequence.readAll(Buffer().write(stbl.payload), boundedBy = stbl.payload.size.toLong()),
@@ -160,7 +173,7 @@ internal object IsoBmffSampleTables {
                     )
                 }
             }
-            return emptyList()
+            return SampleTableMap(emptyList(), emptySet())
         }
         val chunkOffsets =
             tables[TYPE_STCO]?.let { chunkOffsets(it, TYPE_STCO) }
@@ -173,7 +186,11 @@ internal object IsoBmffSampleTables {
                 ?: sampleTablesFail(
                     "Telemetry track has ${sampleSizes.count} sample(s) but no '$TYPE_STSC' box",
                 )
-        return walk(sampleSizes, chunkOffsets, samplesPerChunk(stsc, chunkOffsets.size))
+        val chunkMap = samplesPerChunk(stsc, chunkOffsets.size)
+        return SampleTableMap(
+            walk(sampleSizes, chunkOffsets, chunkMap.samplesPerChunk),
+            chunkMap.descriptionIndices,
+        )
     }
 
     private fun sizes(tables: Map<String, IsoBmffBox>): SampleSizes? =
@@ -247,7 +264,7 @@ internal object IsoBmffSampleTables {
     private fun samplesPerChunk(
         box: IsoBmffBox,
         chunkCount: Int,
-    ): IntArray {
+    ): ChunkMap {
         val reader = TableReader(box.payload)
         reader.require(STSC_PAYLOAD_MIN.toLong(), TYPE_STSC)
         val entryCount = reader.count(COUNT_OFFSET, TYPE_STSC)
@@ -255,16 +272,22 @@ internal object IsoBmffSampleTables {
         reader.require(STSC_ENTRIES_OFFSET + entryCount.toLong() * STSC_ENTRY_BYTES, TYPE_STSC)
         if (chunkCount == 0) reader.fail("Telemetry track has samples but its chunk table is empty")
         val entries = mutableListOf<Pair<Int, Int>>()
+        val descriptionIndices = mutableSetOf<Int>()
         var previousFirst = 0
         for (index in 0 until entryCount) {
             val at = STSC_ENTRIES_OFFSET + index * STSC_ENTRY_BYTES
             val firstChunk = reader.count(at, TYPE_STSC)
             val perChunk = reader.count(at + COUNT_OFFSET, TYPE_STSC)
+            val descriptionIndex = reader.count(at + STSC_DESCRIPTION_OFFSET, TYPE_STSC)
+            if (descriptionIndex < MIN_CHUNK) {
+                reader.fail("Box '$TYPE_STSC' entry $index names sample description $descriptionIndex")
+            }
             validateStscEntry(reader, index, firstChunk, chunkCount, previousFirst)
+            descriptionIndices.add(descriptionIndex)
             entries.add(firstChunk to perChunk)
             previousFirst = firstChunk
         }
-        return fillChunks(entries, chunkCount, reader)
+        return ChunkMap(fillChunks(entries, chunkCount, reader), descriptionIndices)
     }
 
     private fun validateStscEntry(

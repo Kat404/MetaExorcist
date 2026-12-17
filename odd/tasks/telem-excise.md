@@ -38,10 +38,14 @@
   > Mecanismo **medido y viable**: delta 0 B y vídeo bit a bit idéntico; mat2 y exiftool no pueden
 
 - **S3** · **Detección (asunción documentada)**: una pista `trak` es de telemetría si su
-  `mdia/hdlr` declara handler `meta` o `subt`, **o** si su `mdia/minf/stbl/stsd` declara un sample
-  entry `gpmd`, `djmd` o `mett`. Los tipos salen de la lista `T1` y de las fuentes de arriba; una
-  pista `subt` se trata como portadora de telemetría aunque contenga subtítulos normales (los drones
-  escriben GPS en subtítulos y la lista del plan la incluye).
+  `mdia/hdlr` declara handler `meta` o `subt`, **o** si las descripciones de muestra que sus chunks
+  seleccionan de verdad vía `stsc` son `gpmd`, `djmd` o `mett`. Una entrada de telemetría declarada
+  en `stsd` pero no seleccionada por ningún chunk no autoriza a borrar una pista de vídeo/audio; una
+  pista con descripciones activas mezcladas (telemetría y no telemetría) se rechaza, y una pista con
+  handler de telemetría cuyas descripciones activas sean audiovisuales también se rechaza. Los tipos
+  salen de la lista `T1` y de las fuentes de arriba; una pista `subt` se trata como portadora de
+  telemetría aunque contenga subtítulos normales (los drones escriben GPS en subtítulos y la lista
+  del plan la incluye).
 
 - **S4** · **Efecto en `moov`**: cada `trak` de telemetría se sustituye por una caja `free` del
   **mismo tamaño total** con el payload a ceros; no se conserva nada de su `tkhd`, `hdlr`, `stsd` ni
@@ -50,10 +54,13 @@
   longitud.
 
 - **S5** · **Muestras de telemetría a ceros**: se leen las tablas `stbl` de la pista de telemetría
-  (`stsz`/`stz2`, `stsc`, `stco`/`co64`) para calcular el rango absoluto de cada muestra; durante la
-  copia de `mdat` esos bytes se sobrescriben con `0x00` y el resto de `mdat` se copia bit a bit
-  idéntico. Un rango fuera de todo `mdat` o una tabla de telemetría inconsistente se rechaza con
-  `IsoBmffParseException` (nunca se declara limpio un fichero con muestras sin tratar).
+  (`stsz`/`stz2`, `stsc`, `stco`/`co64`) para calcular el rango absoluto de cada muestra; antes de
+  autorizar la máscara se verifica que cada descripción activa referencia mediante `dinf/dref` una
+  entrada local self-contained (`url `/`urn ` con flag self-contained), y una referencia externa o
+  inválida se rechaza. Durante la copia de `mdat` esos bytes se sobrescriben con `0x00` y el resto de
+  `mdat` se copia bit a bit idéntico. Un rango fuera de todo `mdat` o una tabla de telemetría
+  inconsistente se rechaza con `IsoBmffParseException` (nunca se declara limpio un fichero con
+  muestras sin tratar).
 
 - **S6** · **Dos rutas, mismos bytes**: `sanitizeSeekableReporting` (fichero/seekable, lee el `moov`
   antes que el medio) y `sanitizeReporting` (stream, puede ver `mdat` antes que `moov`) producen los
@@ -189,6 +196,24 @@ La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nue
   `minf` con dos `stbl`, `stbl` con dos `stsd` y tablas duplicadas/conflictivas en ambas rutas. Antes
   de implementar, las pruebas de largesize y ambigüedad fallaron (21 pruebas, 2 fallos).
 
+## Revisión de CodeRabbit `6383476380` (2026-12-17)
+
+- **Major — descripción activa vs declarada**: `IsoBmffSampleTables.map` devuelve los índices de
+  descripción seleccionados por `stsc`; una pista no-handler solo se excise si **todas** las
+  descripciones activas son de telemetría, las mezcladas se rechazan (`ambiguous`) y una entrada
+  `gpmd` no usada deja intacta una pista de vídeo activa. Una pista con handler de telemetría cuyas
+  descripciones activas sean audiovisuales (`avc1`, `mp4a`, ...) se rechaza con error explícito.
+- **Major — referencia de datos local**: antes de autorizar la máscara, `requireLocalData` exige
+  `dinf/dref` y que cada descripción activa apunte a una entrada self-contained (`url `/`urn ` flags
+  bit 0); una referencia externa o inválida se rechaza para no poner a cero bytes locales ajenos.
+- **Trivial — serializador de cabecera extendida**: `stsdExtended` del soporte de pruebas construye
+  un `IsoBmffBox` con `size = 1` y lo serializa con `IsoBmffBox.write`.
+- **Fixture**: `tools/mp4-fixtures.py` escribe `data_reference_index = 1` en la entrada `gpmd` de la
+  pista sintética (antes 0), coherente con el `dref` local que ya generaba; fixtures regeneradas.
+- **Pruebas nuevas** en `IsoBmffTelemetryStructuresTest` (4): entrada no usada no borra vídeo,
+  descripciones activas mezcladas rechazadas, handler de telemetría con descripción audiovisual
+  rechazado, y referencia de datos externa rechazada; todas en ambas rutas.
+
 ## Log
 
 **Declaración de ruta**: inline. Verificación independiente por la línea `Risk:`.
@@ -238,11 +263,17 @@ just qa-manifest
   `:data-iso:check :core:check` ✓, `just qa` ✓, `just qa-acceptance` ✓ (7 PASS · 0 FAIL · 1 NO
   PROBADO declarado). Pendiente: push, CI y merge del PR #85.
 
+- **L8** — 2026-12-17, corrección de los dos majors y el trivial de la revisión CodeRabbit
+  `6383476380`: descripciones activas vía `stsc` (S3) y verificación de referencia local
+  `dinf/dref` (S5); fixture `gpmd` con `data_reference_index = 1` y regenerada; 4 pruebas nuevas
+  (8 en `IsoBmffTelemetryStructuresTest`). Evidencia local: `:data-iso:check :core:check` ✓, `just
+  qa` ✓, `just qa-acceptance` ✓ (7 PASS · 0 FAIL · 1 NO PROBADO), `ruff`/`format`/`ty` ✓.
+
 ## Pendiente (2026-12-17)
 
-- **PR #85** (`feat/telem`): los dos majors de la revisión CodeRabbit `6346595599` quedan aplicados y
-  verdes en local (`:data-iso:check :core:check`, `just qa`, `just qa-acceptance`); pendiente push,
-  esperar CI y mergear.
+- **PR #85** (`feat/telem`): los majors de las revisiones CodeRabbit `6346595599` y `6383476380`
+  quedan aplicados y verdes en local (`:data-iso:check :core:check`, `just qa`, `just
+  qa-acceptance`, `ruff`/`ty`); pendiente push, nueva revisión/CI y mergear.
 - Hallazgos menores ya atendidos/documentados: `sanitize` público de `moov` deja visible la pista de
   telemetría (solo el pasillo de fichero excise), spool atómico POSIX (rechazo en no-POSIX), caché de
   rangos, cursor/binaria, `verifyMoovSnapshots` traduce IOException y `justfile` es input de

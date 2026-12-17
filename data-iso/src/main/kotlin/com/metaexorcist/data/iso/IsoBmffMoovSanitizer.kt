@@ -131,7 +131,7 @@ object IsoBmffMoovSanitizer {
      * the failure mode of an incomplete list is "we missed cleaning a field", never "we corrupted the
      * file".
      */
-    private val VISUAL_SAMPLE_ENTRY_TYPES =
+    internal val VISUAL_SAMPLE_ENTRY_TYPES =
         setOf(
             // ISO/IEC 14496-15 AVC and its revisions
             "avc1", "avc2", "avc3", "avc4",

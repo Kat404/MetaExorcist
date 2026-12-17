@@ -13,6 +13,8 @@ internal fun be32(value: Long): ByteArray =
         value.toByte(),
     )
 
+internal fun be16(value: Int): ByteArray = byteArrayOf((value ushr 8).toByte(), value.toByte())
+
 internal fun be64(value: Long): ByteArray = ByteArray(8) { (value ushr ((7 - it) * 8)).toByte() }
 
 internal fun box(
@@ -40,32 +42,48 @@ internal fun hdlr(handler: String): ByteArray =
         ),
     )
 
+internal fun sampleEntryPayload(dataReferenceIndex: Int = 1): ByteArray =
+    concat(ByteArray(6), be16(dataReferenceIndex))
+
 internal fun stsd(
     entryType: String,
-    entryPayload: ByteArray = ByteArray(8),
-): ByteArray =
+    entryPayload: ByteArray = sampleEntryPayload(),
+): ByteArray = stsdEntries(box(entryType, entryPayload))
+
+internal fun stsdEntries(vararg entries: ByteArray): ByteArray =
     box(
         "stsd",
-        concat(byteArrayOf(0, 0, 0, 0), be32(1), box(entryType, entryPayload)),
+        concat(byteArrayOf(0, 0, 0, 0), be32(entries.size.toLong()), *entries),
     )
 
 /** An `stsd` whose single sample entry uses the `size == 1` + `largesize` header form. */
 internal fun stsdExtended(
     entryType: String,
-    entryPayload: ByteArray = ByteArray(8),
+    entryPayload: ByteArray = sampleEntryPayload(),
 ): ByteArray {
     val entry =
-        Buffer()
-            .writeInt(1)
-            .write(entryType.toByteArray(Charsets.ISO_8859_1))
-            .writeLong(16L + entryPayload.size)
-            .write(entryPayload)
-            .readByteArray()
+        IsoBmffBox(
+            size = 1,
+            type = entryType,
+            largesize = 16L + entryPayload.size,
+            payload = entryPayload,
+        )
+    val raw = Buffer().apply { IsoBmffBox.write(entry, this) }.readByteArray()
     return box(
         "stsd",
-        concat(byteArrayOf(0, 0, 0, 0), be32(1), entry),
+        concat(byteArrayOf(0, 0, 0, 0), be32(1), raw),
     )
 }
+
+/** A `dinf/dref` with one self-contained `url ` entry: media data lives in this file. */
+internal fun localDref(): ByteArray =
+    box(
+        "dinf",
+        box(
+            "dref",
+            concat(byteArrayOf(0, 0, 0, 0), be32(1), box("url ", be32(1))),
+        ),
+    )
 
 internal fun stsc(entries: List<Triple<Int, Int, Int>>): ByteArray =
     box(
@@ -179,7 +197,7 @@ internal fun trak(
                     hdlr(handler),
                     box(
                         "minf",
-                        concat(box("nmhd", ByteArray(4)), stbl),
+                        concat(box("nmhd", ByteArray(4)), localDref(), stbl),
                     ),
                 ),
             ),

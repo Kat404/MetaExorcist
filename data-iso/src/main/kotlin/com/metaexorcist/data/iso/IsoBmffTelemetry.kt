@@ -8,6 +8,17 @@ internal data class SampleRange(
     val endExclusive: Long,
 )
 
+/** One `stsd` sample entry: its type and the data reference it points at (1-based). */
+private data class SampleEntry(
+    val type: String,
+    val dataReferenceIndex: Int,
+)
+
+/** One `dref` entry: whether its media data lives in this same file. */
+private data class DataReference(
+    val selfContained: Boolean,
+)
+
 /**
  * Recognises telemetry tracks and locates the bytes of their samples in `mdat`.
  *
@@ -16,15 +27,17 @@ internal data class SampleRange(
  * The plan's `T1` names `gpmd`, `djmd`, `mett` and `subt`. The first three are sample entry types
  * (GoPro GPMF, DJI telemetry, Parrot Anafi timed metadata); `subt` is the ISO handler type for
  * subtitles, and drones such as DJI also write GPS into subtitle tracks. A track is therefore
- * telemetry when its `mdia/hdlr` handler is `meta` or `subt`, **or** when any `stsd` sample entry is
- * `gpmd`, `djmd` or `mett`.
+ * telemetry when its `mdia/hdlr` handler is `meta` or `subt`, **or** when the sample descriptions
+ * its chunks actually select (via `stsc`) are `gpmd`, `djmd` or `mett`. An unused telemetry entry
+ * declared in `stsd` does not erase a track whose active description is video or audio.
  *
  * ## Why the sample tables are read
  *
  * Renaming the `trak` only hides the track from players; the telemetry payload would still sit in
  * `mdat` and could be recovered from the raw bytes. The sample tables (`stsz`/`stz2`, `stsc`,
  * `stco`/`co64`) are the map from sample number to absolute file offset, so they are what lets the
- * file sanitizer overwrite exactly those bytes with zeros.
+ * file sanitizer overwrite exactly those bytes with zeros. Before that mask is authorised, the
+ * active descriptions' `dinf/dref` entries must prove the samples are local to this file.
  */
 internal object IsoBmffTelemetry {
     private const val TYPE_TRAK = "trak"
@@ -33,13 +46,33 @@ internal object IsoBmffTelemetry {
     private const val TYPE_MINF = "minf"
     private const val TYPE_STBL = "stbl"
     private const val TYPE_STSD = "stsd"
+    private const val TYPE_DINF = "dinf"
+    private const val TYPE_DREF = "dref"
+    private const val TYPE_URL = "url "
+    private const val TYPE_URN = "urn "
 
     private const val FOURCC_LENGTH = 4
     private const val HANDLER_OFFSET = 8
     private const val STSD_ENTRIES_OFFSET = 8
+    private const val DATA_REFERENCE_INDEX_OFFSET = 6
+    private const val SAMPLE_ENTRY_MIN_PAYLOAD = 8
+    private const val DREF_HEADER_BYTES = 8
+    private const val FULLBOX_LENGTH = 4
+    private const val UINT16_BYTES = 2
+    private const val UINT32_BYTES = 4
+    private const val SELF_CONTAINED_FLAG = 1L
 
     private val TELEMETRY_HANDLER_TYPES = setOf("meta", "subt")
     private val TELEMETRY_SAMPLE_ENTRY_TYPES = setOf("gpmd", "djmd", "mett")
+
+    /** Sample entry types that carry video or audio and must never be erased as telemetry. */
+    private val PRESERVED_MEDIA_SAMPLE_ENTRY_TYPES =
+        IsoBmffMoovSanitizer.VISUAL_SAMPLE_ENTRY_TYPES +
+            setOf(
+                "mp4a", "ac-3", "ec-3", "Opus", "fLaC", "alac", "lpcm", "sowt", "twos",
+                "in24", "in32", "fl32", "fl64", "ulaw", "alaw", "samr", "sawb", "enca",
+                "mha1", "mhm1", "dtsc", "dtsh", "dtsl", "dtse",
+            )
 
     /** Whether [trak] is a telemetry/metadata track that TELEM removes. */
     fun isTelemetryTrack(trak: IsoBmffBox): Boolean =
@@ -48,13 +81,23 @@ internal object IsoBmffTelemetry {
         } else {
             val mdia = singleChild(trak, TYPE_MDIA)
             val handler = mdia?.let { singleChild(it, TYPE_HDLR) }?.let(::handlerType)
-            val stsd =
-                mdia
-                    ?.let { singleChild(it, TYPE_MINF) }
-                    ?.let { singleChild(it, TYPE_STBL) }
-                    ?.let { singleChild(it, TYPE_STSD) }
-            val entryIsTelemetry = stsd?.let(::sampleEntryTypes)?.any { it in TELEMETRY_SAMPLE_ENTRY_TYPES } == true
-            handler in TELEMETRY_HANDLER_TYPES || entryIsTelemetry
+            val handlerIsTelemetry = handler in TELEMETRY_HANDLER_TYPES
+            val minf = mdia?.let { singleChild(it, TYPE_MINF) }
+            val stbl = minf?.let { singleChild(it, TYPE_STBL) }
+            val entries = stbl?.let { singleChild(it, TYPE_STSD) }?.let(::sampleEntries)
+            val declaresTelemetry = entries?.any { it.type in TELEMETRY_SAMPLE_ENTRY_TYPES } == true
+            val active = activeDescriptions(stbl, entries, handlerIsTelemetry || declaresTelemetry)
+            if (handlerIsTelemetry) {
+                if (active.any { it.type in PRESERVED_MEDIA_SAMPLE_ENTRY_TYPES }) {
+                    telemetryFail(
+                        "Telemetry handler track uses an active audiovisual sample description; " +
+                            "refusing to erase video or audio",
+                    )
+                }
+                true
+            } else {
+                classifyByActiveDescriptions(active, declaresTelemetry)
+            }
         }
 
     /**
@@ -62,20 +105,26 @@ internal object IsoBmffTelemetry {
      * samples. A telemetry track without its sample-location table is refused instead of assumed
      * empty, so no sample bytes can survive a reported clean.
      */
-    fun sampleRanges(trak: IsoBmffBox): List<SampleRange> =
-        stblOf(trak)?.let(IsoBmffSampleTables::ranges)
-            ?: throw IsoBmffParseException(
-                "Track has no 'mdia/minf/stbl' box, so its samples cannot be located",
-            )
-
-    private fun stblOf(trak: IsoBmffBox): IsoBmffBox? =
-        if (trak.type != TYPE_TRAK) {
-            null
-        } else {
-            singleChild(trak, TYPE_MDIA)
-                ?.let { singleChild(it, TYPE_MINF) }
-                ?.let { singleChild(it, TYPE_STBL) }
+    fun sampleRanges(trak: IsoBmffBox): List<SampleRange> {
+        val minf =
+            singleChild(trak, TYPE_MDIA)?.let { singleChild(it, TYPE_MINF) }
+                ?: throw IsoBmffParseException(
+                    "Track has no 'mdia/minf/stbl' box, so its samples cannot be located",
+                )
+        val stbl =
+            singleChild(minf, TYPE_STBL)
+                ?: throw IsoBmffParseException(
+                    "Track has no 'mdia/minf/stbl' box, so its samples cannot be located",
+                )
+        val map = IsoBmffSampleTables.map(stbl)
+        if (map.descriptionIndices.isNotEmpty()) {
+            val stsd =
+                singleChild(stbl, TYPE_STSD)
+                    ?: telemetryFail("Telemetry track has samples but no 'stsd' sample description")
+            requireLocalData(minf, sampleEntries(stsd), map.descriptionIndices)
         }
+        return map.ranges
+    }
 
     private fun childrenOf(box: IsoBmffBox): List<IsoBmffBox> =
         IsoBmffBoxSequence.readAll(Buffer().write(box.payload), boundedBy = box.payload.size.toLong())
@@ -106,12 +155,108 @@ internal object IsoBmffTelemetry {
                 .toString(Charsets.ISO_8859_1)
         }
 
+    /** The sample entries selected by the chunks' `stsc` description indices, in index order. */
+    private fun activeDescriptions(
+        stbl: IsoBmffBox?,
+        entries: List<SampleEntry>?,
+        needed: Boolean,
+    ): List<SampleEntry> =
+        if (!needed || stbl == null || entries == null) {
+            emptyList()
+        } else {
+            IsoBmffSampleTables.map(stbl).descriptionIndices.map { index ->
+                entries.getOrNull(index - 1)
+                    ?: telemetryFail("Sample description index $index is outside the ${entries.size} stsd entries")
+            }
+        }
+
+    private fun classifyByActiveDescriptions(
+        active: List<SampleEntry>,
+        declaresTelemetry: Boolean,
+    ): Boolean {
+        val telemetryCount = active.count { it.type in TELEMETRY_SAMPLE_ENTRY_TYPES }
+        return if (!declaresTelemetry || telemetryCount == 0) {
+            false
+        } else if (telemetryCount != active.size) {
+            telemetryFail(
+                "Track mixes telemetry and non-telemetry active sample descriptions; " +
+                    "ambiguous track cannot be erased safely",
+            )
+        } else {
+            true
+        }
+    }
+
     /**
-     * Every sample entry type in [stsd], decoded with [IsoBmffHeader] so an entry that declares
+     * Refuses a track whose active descriptions use external (or unknown) data references: a chunk
+     * offset only names bytes in this file when the selected description is self-contained here.
+     */
+    private fun requireLocalData(
+        minf: IsoBmffBox,
+        entries: List<SampleEntry>,
+        descriptionIndices: Set<Int>,
+    ) {
+        val dref =
+            singleChild(minf, TYPE_DINF)?.let { singleChild(it, TYPE_DREF) }
+                ?: telemetryFail(
+                    "Telemetry track has samples but no 'dinf/dref' data reference; " +
+                        "cannot verify its samples are in this file",
+                )
+        val references = parseDataReferences(dref)
+        for (index in descriptionIndices) {
+            val entry =
+                entries.getOrNull(index - 1)
+                    ?: telemetryFail("Sample description index $index is outside the ${entries.size} stsd entries")
+            val reference = references.getOrNull(entry.dataReferenceIndex - 1)
+            if (entry.dataReferenceIndex <= 0 || reference?.selfContained != true) {
+                telemetryFail(
+                    "Telemetry sample description '${entry.type}' uses external or invalid data " +
+                        "reference ${entry.dataReferenceIndex}; refusing to zero bytes in this file",
+                )
+            }
+        }
+    }
+
+    private fun parseDataReferences(dref: IsoBmffBox): List<DataReference> {
+        val payload = dref.payload
+        if (payload.size < DREF_HEADER_BYTES) {
+            telemetryFail("Box 'dref' carries ${payload.size} payload bytes, too short for its entry count")
+        }
+        val source = Buffer().write(payload)
+        source.skip(FULLBOX_LENGTH.toLong())
+        val declaredCount = source.readByteArray(UINT32_BYTES.toLong()).toBigEndianLong()
+        val references = mutableListOf<DataReference>()
+        while (!source.exhausted()) {
+            if (source.size < IsoBmffBox.HEADER_SIZE) {
+                telemetryFail("Data reference entry inside 'dref' is truncated")
+            }
+            val header = IsoBmffHeader.read(source)
+            val available = source.size
+            if (header.extendsToEnd || header.declaredSize < header.headerSize || header.payloadSize > available) {
+                telemetryFail("Malformed data reference '${header.type}' inside 'dref'")
+            }
+            if (header.payloadSize < FULLBOX_LENGTH) {
+                telemetryFail("Data reference '${header.type}' has no version/flags field")
+            }
+            val entryPayload = source.readByteArray(header.payloadSize)
+            val fullBox = entryPayload.copyOfRange(0, FULLBOX_LENGTH).toBigEndianLong()
+            val supported = header.type == TYPE_URL || header.type == TYPE_URN
+            references.add(
+                DataReference(supported && (fullBox and SELF_CONTAINED_FLAG) != 0L),
+            )
+        }
+        if (declaredCount != references.size.toLong()) {
+            telemetryFail("Box 'dref' declares $declaredCount entries but carries ${references.size}")
+        }
+        return references
+    }
+
+    /**
+     * Every sample entry in [stsd], decoded with [IsoBmffHeader] so an entry that declares
      * `size == 1` plus `largesize` is classified like an ordinary-size one. Malformed entries are
      * refused rather than treated as non-telemetry, which would let a telemetry track survive clean.
      */
-    private fun sampleEntryTypes(stsd: IsoBmffBox): List<String> {
+    private fun sampleEntries(stsd: IsoBmffBox): List<SampleEntry> {
         val payload = stsd.payload
         if (payload.size < STSD_ENTRIES_OFFSET) {
             telemetryFail(
@@ -120,7 +265,7 @@ internal object IsoBmffTelemetry {
         }
         val source = Buffer().write(payload)
         source.skip(STSD_ENTRIES_OFFSET.toLong())
-        val types = mutableListOf<String>()
+        val entries = mutableListOf<SampleEntry>()
         while (!source.exhausted()) {
             if (source.size < IsoBmffBox.HEADER_SIZE) {
                 telemetryFail(
@@ -135,10 +280,23 @@ internal object IsoBmffTelemetry {
                         "bytes with a ${header.headerSize}-byte header and $available payload bytes available",
                 )
             }
-            types.add(header.type)
-            source.skip(header.payloadSize)
+            if (header.payloadSize < SAMPLE_ENTRY_MIN_PAYLOAD) {
+                telemetryFail(
+                    "Sample entry '${header.type}' inside 'stsd' has ${header.payloadSize} payload bytes; " +
+                        "needs at least $SAMPLE_ENTRY_MIN_PAYLOAD for its data reference index",
+                )
+            }
+            val entryPayload = source.readByteArray(header.payloadSize)
+            val dataReferenceIndex =
+                entryPayload
+                    .copyOfRange(
+                        DATA_REFERENCE_INDEX_OFFSET,
+                        DATA_REFERENCE_INDEX_OFFSET + UINT16_BYTES,
+                    ).toBigEndianLong()
+                    .toInt()
+            entries.add(SampleEntry(header.type, dataReferenceIndex))
         }
-        return types
+        return entries
     }
 }
 

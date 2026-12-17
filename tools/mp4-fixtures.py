@@ -224,7 +224,7 @@ def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
     url = mkbox(b"url ", struct.pack(">I", 1))
     dref = mkbox(b"dref", struct.pack(">I", 0) + struct.pack(">I", 1) + url)
     dinf = mkbox(b"dinf", dref)
-    stsd_entry = mkbox(b"gpmd", b"\x00" * 8)
+    stsd_entry = mkbox(b"gpmd", b"\x00" * 6 + struct.pack(">H", 1))
     stsd = mkbox(
         b"stsd",
         struct.pack(">I", 0) + struct.pack(">I", 1) + stsd_entry,
