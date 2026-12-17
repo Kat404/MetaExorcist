@@ -62,6 +62,12 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   metadata replacement refuses a stale trailing span, backup-policy files are `:core:test` inputs,
   and `just test-one` matches the class name boundary.
 
+- Pre-release P2 batch: a `moov` with 64-bit `largesize` is refused as a malformed file, a failed
+  staging cleanup no longer masks the domain error, the dead `UnsupportedMediaException` and the
+  unused `androidx-core-ktx` catalog entry are gone, app failure translation is consolidated, CI
+  actions are pinned by SHA, the Gradle wrapper checksum is set, and the justfile keeps failure
+  diagnostics and quotes paths with spaces.
+
 ### Decided
 - `minSdk = 29` — a single write path, zero runtime permissions.
 - Staged distribution: GitHub Releases + Obtainium during `0.x`, F-Droid at `1.0`.

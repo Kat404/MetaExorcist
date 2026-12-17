@@ -69,3 +69,8 @@
   token/repo/imagen, `concurrency` en publish-image; registros ODD y `investigation.md` al día.
   Observado: `just check` ✅, `just qa` ✅, `just doctor` ✅, `ruff`/`format`/`ty` ✅, YAML válido
   (`yaml.safe_load`), `just --dry-run` de recetas revisadas. Diferidos del lote 2 listados arriba.
+
+- **L3** — 2026-12-17, antes de publicar: `just coverage` re-medido → `:core` 89 % instrucciones /
+  79 % ramas, `:data-iso` 90 % / 81 % (coincide con `AGENTS.md`); `just qa` ✅; `just
+  qa-acceptance` → `6 PASS · 0 FAIL · 2 NO PROBADO`. Rama `fix/pre-release-p2-hardening` publicada
+  como PR y CodeRabbit triggeado con autorización explícita del owner.
