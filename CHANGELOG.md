@@ -8,8 +8,15 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 ## [Unreleased]
 
 ### Added
-- The `:app` Android module — builds, declares **zero** runtime permissions, and is compiled by the
-  CI image.
+- The `:app` Android module — builds, declares **zero** runtime permissions, Auto Backup disabled,
+  and is compiled by the CI image.
+- The Android screen and flow: SAF picker, one confirmation modal per batch, copy mode
+  (`-cleaned`) and replacement mode (skips non-writable files and reports why), persistent
+  recovery notices, and a persistent copy-mode modal-skip preference.
+- HEIC/HEIF (`ISO-1.7`): removes the `Exif` and XMP items from `meta`, zeroes their bytes in
+  `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
+- Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
+  zeroed `free` box and its samples in `mdat` are zeroed.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture
@@ -37,6 +44,20 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   report; the measured numbers moved because the tool changed, and the floor did not.
 - The lint runs with type resolution, so rules that need types can fire at all.
 
+### Fixed
+- Top-level `meta`/`udta`/`uuid` boxes and any `uuid` (XMP) inside `moov` are now replaced by a
+  same-length zeroed `free` box instead of being copied through while the app reported clean.
+- HEIC XMP content types with parameters (for example `application/rdf+xml; charset=utf-8`) are
+  recognized; an unrecognized `mime` item is refused instead of reported clean.
+- `JpegSanitizer` handles 1-byte reads and caps the header at 8 MiB; ISO-BMFF/HEIC containers
+  materialized in memory are capped at 16 MiB and refuse with a domain error.
+- `just test-fresh`/CI now run `:app:testDebugUnitTest`, `ci-gate` runs `test-sdk`, `test-one`
+  finds `:app` tests, and `just clean` removes `app/build`.
+- `just qa-acceptance` defers criterion 8 (1 GiB) to `just qa-large` unless `--include-large` is
+  passed, matching the nightly/manual workflow contract.
+- The fixture generator fails when a derived fixture (or `python3`) is missing instead of warning
+  and exiting 0.
+
 ### Decided
 - `minSdk = 29` — a single write path, zero runtime permissions.
 - Staged distribution: GitHub Releases + Obtainium during `0.x`, F-Droid at `1.0`.
@@ -45,8 +66,6 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 
 ## [0.0.0] — unpublished
 
-No releases yet. The app module compiles, but there is no screen yet: SAF, the per-batch
-confirmation and the two save modes are still open work.
+Initial development snapshot, never released.
 
 [Unreleased]: https://github.com/Kat404/MetaExorcist/compare/v0.0.0...HEAD
-[0.0.0]: https://github.com/Kat404/MetaExorcist/releases/tag/v0.0.0

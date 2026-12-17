@@ -31,8 +31,11 @@ These are decisions on record, not bugs:
   an encrypted track stays encrypted and a file that only played because of its DRM still plays.
 - **RAW (CR2/NEF/ARW) is refused.** The engine recognises JPEG and ISO base media; a RAW file is an
   unknown format, it is rejected by name, and nothing is written.
-- **Non-seekable sources are processed by the streaming route**, which never rewinds and therefore
-  never needs a temporary copy of the media. The file door writes through a temporary file next to the
+- **The streaming route spools only when it must.** It never rewinds; when `mdat` precedes `moov`
+  (or `meta` in HEIC) it writes the unreplayable stretch to a temporary file in the JVM temp
+  directory with owner-only POSIX permissions, deletes it in `finally`/`deleteOnExit`, and an abrupt
+  process death can leave one for the OS temp cleanup (accepted limitation recorded in
+  `odd/tasks/heic-iso-1-7.md`). The file door writes through a temporary file next to the
   destination, and that temporary is removed if the run fails.
 
 ## The gaps that are known, and are not decisions
@@ -41,8 +44,9 @@ These are decisions on record, not bugs:
   that removes the `udta` box — where some protections keep their parameters. A DRM-protected file
   may therefore stop playing after sanitization. **This is a known gap, not a decision**: it is
   tracked as one, and a file that stops playing is a reportable defect.
-- **There is no screen yet.** The Android module exists and declares zero runtime permissions, but
-  the file picker and the save flow do not. Until they do, the app is not the product yet.
+- **Real-device SAF behavior is still being verified.** The Android app has the SAF picker, the
+  per-batch confirmation, the two save modes, recovery notices, zero runtime permissions and Auto
+  Backup disabled; real-provider and device-level edge cases are tracked in issue #21.
 
 ## How to report
 
