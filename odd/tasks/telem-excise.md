@@ -100,7 +100,7 @@ AGENTS.md
 | `T2` | `IsoBmffMoovSanitizer`: reemplazo del `trak` por `free` zeroed del mismo tamaño y recogida de rangos; prueba en `IsoBmffTelemetryTest` | S4 | inline | ✅ **Hecho 2026-12-15** — `sanitizeWithTelemetry`, rango y `free` same-size |
 | `T3` | `IsoBmffFileSanitizer`: puesta a cero de rangos en `mdat` en ambas rutas, spool temporal para `mdat` antes de `moov`, validación y misma salida; pruebas de rutas y fichero | S5, S6 | inline | ✅ **Hecho 2026-12-15** — `SampleRanges`, `StreamingFilePass`, seekable |
 | `T4` | Fixture `telemetry-gpmd.mp4` en `mp4-fixtures.py`/generador con autoverificación y `ffprobe`/decodificación; evidencia | S2, S3 | inline | ✅ **Hecho 2026-12-15** — `ffprobe` ve `data,gpmd`; clean sólo `video,avc1`; `framemd5` idéntico |
-| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | 🟡 **Local y bloqueadores de verificación corregidos 2026-12-15** — esperando CodeRabbit en el PR #85 |
+| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | 🟡 **Dos majors de CodeRabbit corregidos y verdes en local 2026-12-17** — pendiente push, CI y merge del PR #85 |
 
 ## Progreso
 
@@ -172,6 +172,23 @@ La verificación read-only devolvió cinco bloqueadores; todos tienen prueba nue
   comportamiento del base y solo `sanitizeWithTelemetry`/las rutas de fichero completo hacen TELEM.
   Prueba añadida en `IsoBmffTelemetryTest`.
 
+### Última revisión de CodeRabbit (`6346595599`, 2026-12-17)
+
+- **Major — ambigüedad en la jerarquía del `trak`**: `IsoBmffTelemetry` busca ahora cada hijo
+  estructural con `singleChild` (un `mdia` por `trak`, un `hdlr` y un `minf` por `mdia`, un `stbl`
+  por `minf`, un `stsd` por `stbl`); más de uno lanza `IsoBmffParseException` antes de autorizar la
+  excisión. `IsoBmffSampleTables.ranges` rechaza también tablas de muestras duplicadas
+  (`stsz`/`stz2`/`stsc`/`stco`/`co64`) y pares conflictivos `stsz`+`stz2` o `stco`+`co64`, en vez
+  de quedarse con una y dejar que la ignorada describa bytes que sobreviven.
+- **Major — sample entry con `largesize`**: `IsoBmffTelemetry.sampleEntryTypes` decodifica las
+  entradas `stsd` con `IsoBmffHeader.read`, así una entrada `size == 1` + `largesize` (`gpmd`) se
+  clasifica como las ordinarias; una entrada truncada, con `size == 0` o una declaración imposible
+  se rechaza con `IsoBmffParseException` en vez de tratarse como no-telemetría.
+- **Pruebas (RED → GREEN)**: `IsoBmffTelemetryStructuresTest` (4 pruebas) cubre la entrada extendida
+  y su control de tamaño ordinario en ambas rutas, `trak` con dos `mdia`, `mdia` con dos `minf`,
+  `minf` con dos `stbl`, `stbl` con dos `stsd` y tablas duplicadas/conflictivas en ambas rutas. Antes
+  de implementar, las pruebas de largesize y ambigüedad fallaron (21 pruebas, 2 fallos).
+
 ## Log
 
 **Declaración de ruta**: inline. Verificación independiente por la línea `Risk:`.
@@ -213,21 +230,20 @@ just qa-manifest
   vaciar; el spool de streaming sigue rechazándose en filesystems no POSIX (tradeoff de seguridad
   documentado). `:data-iso:check :core:check` y `just qa` verdes.
 
-## Pendiente al pausar (2026-12-17)
+- **L7** — 2026-12-17, corrección de los dos majors de la revisión CodeRabbit `6346595599`:
+  ambigüedad de jerarquía (`singleChild` en `mdia`/`hdlr`/`minf`/`stbl`/`stsd` y tablas únicas y no
+  conflictivas en `IsoBmffSampleTables`) y sample entry con `largesize` (`IsoBmffHeader.read` en
+  `IsoBmffTelemetry.sampleEntryTypes`, rechazo de entradas malformadas). RED observado en
+  `IsoBmffTelemetryStructuresTest` (2 fallos/21) y luego 4 pruebas nuevas verdes; evidencia local:
+  `:data-iso:check :core:check` ✓, `just qa` ✓, `just qa-acceptance` ✓ (7 PASS · 0 FAIL · 1 NO
+  PROBADO declarado). Pendiente: push, CI y merge del PR #85.
 
-- **PR #85** (`feat/telem`, HEAD `73ec083`): CI/CodeQL/Dependency/CodeRabbit en verde y `mergeState
-  CLEAN`, pero la última revisión CodeRabbit `6346595599` añade dos hallazgos **major** aún no
-  aplicados:
-  1. **Ambigüedad en la jerarquía del `trak`**: rechazar un `trak` con hijos duplicados/conflictivos
-     (`mdia`/`minf`/`stbl`/`stsd` o tablas) antes de autorizar la excisión; hoy se elige el primero y
-     otra estructura ignorada puede describir muestras que sobreviven.
-  2. **Sample entry con `largesize`**: `IsoBmffTelemetry.sampleEntryTypes` (~líneas 109-110) no lee
-     una entrada `stsd` con `size=1` y `largesize`; usar el parser de cabecera existente para
-     clasificarla y rechazar entradas malformadas; añadir test extended-size + control normal en
-     ambas rutas.
+## Pendiente (2026-12-17)
+
+- **PR #85** (`feat/telem`): los dos majors de la revisión CodeRabbit `6346595599` quedan aplicados y
+  verdes en local (`:data-iso:check :core:check`, `just qa`, `just qa-acceptance`); pendiente push,
+  esperar CI y mergear.
 - Hallazgos menores ya atendidos/documentados: `sanitize` público de `moov` deja visible la pista de
   telemetría (solo el pasillo de fichero excise), spool atómico POSIX (rechazo en no-POSIX), caché de
   rangos, cursor/binaria, `verifyMoovSnapshots` traduce IOException y `justfile` es input de
   `:core:test`.
-- **No mergeado**; reanudar resolviendo los dos majors, correr `:data-iso:check :core:check` y
-  `just qa`, pushear y mergear.

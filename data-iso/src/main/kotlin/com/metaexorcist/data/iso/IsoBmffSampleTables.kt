@@ -18,6 +18,44 @@ private fun sampleOverflow(sampleIndex: Int): Nothing =
 
 private fun sampleTablesFail(message: String): Nothing = throw IsoBmffParseException(message)
 
+private const val TYPE_STSZ = "stsz"
+private const val TYPE_STZ2 = "stz2"
+private const val TYPE_STSC = "stsc"
+private const val TYPE_STCO = "stco"
+private const val TYPE_CO64 = "co64"
+
+private val TABLE_TYPES = setOf(TYPE_STSZ, TYPE_STZ2, TYPE_STSC, TYPE_STCO, TYPE_CO64)
+
+/**
+ * The sample tables of one `stbl`, refusing duplicate or conflicting maps: keeping only one
+ * would let an ignored table describe media bytes that survive a reported clean.
+ */
+private fun uniqueTables(boxes: List<IsoBmffBox>): Map<String, IsoBmffBox> {
+    val tables = mutableMapOf<String, IsoBmffBox>()
+    for (box in boxes) {
+        if (box.type !in TABLE_TYPES) continue
+        if (tables.put(box.type, box) != null) {
+            sampleTablesFail(
+                "Track has more than one '${box.type}' sample table; " +
+                    "ambiguous sample map cannot be rewritten safely",
+            )
+        }
+    }
+    if (tables.containsKey(TYPE_STSZ) && tables.containsKey(TYPE_STZ2)) {
+        sampleTablesFail(
+            "Track carries both '$TYPE_STSZ' and '$TYPE_STZ2' sample tables; " +
+                "ambiguous sample map cannot be rewritten safely",
+        )
+    }
+    if (tables.containsKey(TYPE_STCO) && tables.containsKey(TYPE_CO64)) {
+        sampleTablesFail(
+            "Track carries both '$TYPE_STCO' and '$TYPE_CO64' chunk offset tables; " +
+                "ambiguous sample map cannot be rewritten safely",
+        )
+    }
+    return tables
+}
+
 private class ConstantSampleSizes(
     override val count: Int,
     private val constant: Long,
@@ -62,12 +100,6 @@ private class ListedSampleSizes(
  * whose samples cannot be located must not be reported as cleaned.
  */
 internal object IsoBmffSampleTables {
-    private const val TYPE_STSZ = "stsz"
-    private const val TYPE_STZ2 = "stz2"
-    private const val TYPE_STSC = "stsc"
-    private const val TYPE_STCO = "stco"
-    private const val TYPE_CO64 = "co64"
-
     private const val STSZ_PAYLOAD_MIN = 12
     private const val STSZ_TABLE_OFFSET = 12
     private const val STZ2_PAYLOAD_MIN = 12
@@ -97,9 +129,9 @@ internal object IsoBmffSampleTables {
     /** Ranges of every sample of [stbl], in sample order; empty when the track has no samples. */
     fun ranges(stbl: IsoBmffBox): List<SampleRange> {
         val tables =
-            IsoBmffBoxSequence
-                .readAll(Buffer().write(stbl.payload), boundedBy = stbl.payload.size.toLong())
-                .associateBy { it.type }
+            uniqueTables(
+                IsoBmffBoxSequence.readAll(Buffer().write(stbl.payload), boundedBy = stbl.payload.size.toLong()),
+            )
         val sampleSizes =
             sizes(tables)
                 ?: sampleTablesFail(

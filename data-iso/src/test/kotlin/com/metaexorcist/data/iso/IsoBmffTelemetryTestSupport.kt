@@ -49,6 +49,24 @@ internal fun stsd(
         concat(byteArrayOf(0, 0, 0, 0), be32(1), box(entryType, entryPayload)),
     )
 
+/** An `stsd` whose single sample entry uses the `size == 1` + `largesize` header form. */
+internal fun stsdExtended(
+    entryType: String,
+    entryPayload: ByteArray = ByteArray(8),
+): ByteArray {
+    val entry =
+        Buffer()
+            .writeInt(1)
+            .write(entryType.toByteArray(Charsets.ISO_8859_1))
+            .writeLong(16L + entryPayload.size)
+            .write(entryPayload)
+            .readByteArray()
+    return box(
+        "stsd",
+        concat(byteArrayOf(0, 0, 0, 0), be32(1), entry),
+    )
+}
+
 internal fun stsc(entries: List<Triple<Int, Int, Int>>): ByteArray =
     box(
         "stsc",

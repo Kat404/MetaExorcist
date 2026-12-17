@@ -37,9 +37,6 @@ internal object IsoBmffTelemetry {
     private const val FOURCC_LENGTH = 4
     private const val HANDLER_OFFSET = 8
     private const val STSD_ENTRIES_OFFSET = 8
-    private const val SIZE_FIELD_LENGTH = 4
-    private const val ENTRY_TYPE_OFFSET = SIZE_FIELD_LENGTH
-    private const val UINT32_BYTES = 4
 
     private val TELEMETRY_HANDLER_TYPES = setOf("meta", "subt")
     private val TELEMETRY_SAMPLE_ENTRY_TYPES = setOf("gpmd", "djmd", "mett")
@@ -49,7 +46,15 @@ internal object IsoBmffTelemetry {
         if (trak.type != TYPE_TRAK) {
             false
         } else {
-            childOf(trak, TYPE_MDIA)?.let(::isTelemetryMedia) ?: false
+            val mdia = singleChild(trak, TYPE_MDIA)
+            val handler = mdia?.let { singleChild(it, TYPE_HDLR) }?.let(::handlerType)
+            val stsd =
+                mdia
+                    ?.let { singleChild(it, TYPE_MINF) }
+                    ?.let { singleChild(it, TYPE_STBL) }
+                    ?.let { singleChild(it, TYPE_STSD) }
+            val entryIsTelemetry = stsd?.let(::sampleEntryTypes)?.any { it in TELEMETRY_SAMPLE_ENTRY_TYPES } == true
+            handler in TELEMETRY_HANDLER_TYPES || entryIsTelemetry
         }
 
     /**
@@ -63,35 +68,35 @@ internal object IsoBmffTelemetry {
                 "Track has no 'mdia/minf/stbl' box, so its samples cannot be located",
             )
 
-    private fun isTelemetryMedia(mdia: IsoBmffBox): Boolean {
-        val children = childrenOf(mdia)
-        val handler = children.firstOrNull { it.type == TYPE_HDLR }?.let(::handlerType)
-        return handler in TELEMETRY_HANDLER_TYPES || hasTelemetryEntry(children)
-    }
-
-    private fun hasTelemetryEntry(mdiaChildren: List<IsoBmffBox>): Boolean =
-        mdiaChildren
-            .firstOrNull { it.type == TYPE_MINF }
-            ?.let { childOf(it, TYPE_STBL) }
-            ?.let { childOf(it, TYPE_STSD) }
-            ?.let { sampleEntryTypes(it).any { type -> type in TELEMETRY_SAMPLE_ENTRY_TYPES } } == true
-
     private fun stblOf(trak: IsoBmffBox): IsoBmffBox? =
         if (trak.type != TYPE_TRAK) {
             null
         } else {
-            childOf(trak, TYPE_MDIA)
-                ?.let { childOf(it, TYPE_MINF) }
-                ?.let { childOf(it, TYPE_STBL) }
+            singleChild(trak, TYPE_MDIA)
+                ?.let { singleChild(it, TYPE_MINF) }
+                ?.let { singleChild(it, TYPE_STBL) }
         }
 
     private fun childrenOf(box: IsoBmffBox): List<IsoBmffBox> =
         IsoBmffBoxSequence.readAll(Buffer().write(box.payload), boundedBy = box.payload.size.toLong())
 
-    private fun childOf(
+    /**
+     * The one child of [type] inside [box], or `null`. More than one is refused: picking the first
+     * would leave an ignored sibling's structure describing bytes that survive a reported clean.
+     */
+    private fun singleChild(
         box: IsoBmffBox,
         type: String,
-    ): IsoBmffBox? = childrenOf(box).firstOrNull { it.type == type }
+    ): IsoBmffBox? {
+        val matches = childrenOf(box).filter { it.type == type }
+        if (matches.size > 1) {
+            telemetryFail(
+                "Box '${box.type}' contains ${matches.size} '$type' children; " +
+                    "ambiguous track hierarchy cannot be rewritten safely",
+            )
+        }
+        return matches.firstOrNull()
+    }
 
     private fun handlerType(hdlr: IsoBmffBox): String? =
         if (hdlr.payload.size < HANDLER_OFFSET + FOURCC_LENGTH) {
@@ -101,22 +106,40 @@ internal object IsoBmffTelemetry {
                 .toString(Charsets.ISO_8859_1)
         }
 
+    /**
+     * Every sample entry type in [stsd], decoded with [IsoBmffHeader] so an entry that declares
+     * `size == 1` plus `largesize` is classified like an ordinary-size one. Malformed entries are
+     * refused rather than treated as non-telemetry, which would let a telemetry track survive clean.
+     */
     private fun sampleEntryTypes(stsd: IsoBmffBox): List<String> {
         val payload = stsd.payload
+        if (payload.size < STSD_ENTRIES_OFFSET) {
+            telemetryFail(
+                "Box 'stsd' carries ${payload.size} payload bytes, too short for its version and entry count",
+            )
+        }
+        val source = Buffer().write(payload)
+        source.skip(STSD_ENTRIES_OFFSET.toLong())
         val types = mutableListOf<String>()
-        var offset = STSD_ENTRIES_OFFSET
-        while (offset + IsoBmffBox.HEADER_SIZE <= payload.size) {
-            val size = u32(payload, offset)
-            if (size < IsoBmffBox.HEADER_SIZE || size > payload.size - offset) break
-            val typeAt = offset + ENTRY_TYPE_OFFSET
-            types.add(payload.copyOfRange(typeAt, typeAt + FOURCC_LENGTH).toString(Charsets.ISO_8859_1))
-            offset += size.toInt()
+        while (!source.exhausted()) {
+            if (source.size < IsoBmffBox.HEADER_SIZE) {
+                telemetryFail(
+                    "Sample entry inside 'stsd' is truncated: ${source.size} byte(s) left for a box header",
+                )
+            }
+            val header = IsoBmffHeader.read(source)
+            val available = source.size
+            if (header.extendsToEnd || header.declaredSize < header.headerSize || header.payloadSize > available) {
+                telemetryFail(
+                    "Malformed sample entry '${header.type}' inside 'stsd': declares ${header.declaredSize} " +
+                        "bytes with a ${header.headerSize}-byte header and $available payload bytes available",
+                )
+            }
+            types.add(header.type)
+            source.skip(header.payloadSize)
         }
         return types
     }
-
-    private fun u32(
-        payload: ByteArray,
-        offset: Int,
-    ): Long = payload.copyOfRange(offset, offset + UINT32_BYTES).toBigEndianLong()
 }
+
+private fun telemetryFail(message: String): Nothing = throw IsoBmffParseException(message)
