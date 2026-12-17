@@ -52,7 +52,7 @@
 | `T6` | `just doctor` con python3/ruff/ty y nota de podman | S6 | inline | ✅ **Hecho 2026-12-17** — sección «Gate tools»; `just doctor` verde |
 | `T7` | Cadena de suministro: SHAs, wrapper checksum, env, concurrency | S7 | inline | ✅ **Hecho 2026-12-17** — acciones por SHA con comentario de versión, `distributionSha256Sum`, `env:` para token/repo/imagen, `concurrency` en `publish-image`, base Arch documentada |
 | `T8` | Registros ODD, `investigation.md` y comentario publish-image | S8 | inline | ✅ **Hecho 2026-12-17** — core-and-app/iso-bmff-engine/iso-1-9-sei/justfile qa-sei y tablero de `investigation.md` al día |
-| `T9` | Cierre: `just check`, `just qa`, `ruff`/`ty`, log y espejo Engram | — | inline | 🟡 en curso — checks verdes; commits y espejo Engram pendientes |
+| `T9` | Cierre: `just check`, `just qa`, `ruff`/`ty`, log y espejo Engram | — | inline | ✅ **Hecho 2026-12-17** — commits `0f24e42`, `c7d9690`, `fdd3dfe`, `81d3af2`, `5a9025f`; `just check`, `just qa`, `just doctor`, `ruff`/`format`/`ty` y YAML verdes; espejo Engram guardado |
 
 ## Log
 
