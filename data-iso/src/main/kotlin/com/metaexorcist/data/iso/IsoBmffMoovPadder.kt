@@ -67,9 +67,7 @@ object IsoBmffMoovPadder {
     ): IsoBmffBox {
         require(original.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be padded, got '${original.type}'" }
         require(sanitized.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be padded, got '${sanitized.type}'" }
-        require(original.largesize == null && sanitized.largesize == null) {
-            "A 'moov' using a 64-bit largesize exceeds 4 GB and cannot be held in memory to be padded"
-        }
+        refuseLargesize(original, sanitized)
 
         val deficit = original.size - sanitized.size
         if (deficit < 0) {
@@ -100,5 +98,16 @@ object IsoBmffMoovPadder {
             ) + padding
         val payload = Buffer().apply { IsoBmffBoxSequence.writeAll(children, this) }.readByteArray()
         return IsoBmffBox(size = original.size, type = TYPE_MOOV, payload = payload)
+    }
+
+    private fun refuseLargesize(
+        original: IsoBmffBox,
+        sanitized: IsoBmffBox,
+    ) {
+        if (original.largesize != null || sanitized.largesize != null) {
+            throw IsoBmffParseException(
+                "A 'moov' using a 64-bit largesize exceeds 4 GB and cannot be held in memory to be padded",
+            )
+        }
     }
 }

@@ -101,10 +101,10 @@ object Sanitizer {
             Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {
-            temporary?.let { Files.deleteIfExists(it) }
+            deleteStagingQuietly(temporary, failure)
             throw failure
         } catch (failure: Throwable) {
-            temporary?.let { Files.deleteIfExists(it) }
+            deleteStagingQuietly(temporary, failure)
             throw SanitizationException.ReadFailed(failure)
         }
     }
@@ -267,4 +267,17 @@ object Sanitizer {
     private fun unsupportedMessage(): String =
         "This file's format could not be recognised from its first bytes, so nothing was changed. " +
             "MetaExorcist reads JPEG, MP4/MOV and HEIC."
+}
+
+/** Best-effort cleanup: a failing delete must never mask the domain failure being reported. */
+internal fun deleteStagingQuietly(
+    staging: Path?,
+    failure: Throwable,
+) {
+    if (staging == null) return
+    try {
+        Files.deleteIfExists(staging)
+    } catch (cleanup: Throwable) {
+        failure.addSuppressed(cleanup)
+    }
 }

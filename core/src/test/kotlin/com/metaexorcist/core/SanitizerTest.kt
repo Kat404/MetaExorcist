@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -149,6 +150,26 @@ class SanitizerTest {
     }
 
     @Test
+    fun `a moov with a 64-bit largesize is a malformed file`() {
+        val input =
+            Buffer()
+                .writeInt(16)
+                .write("ftyp".toByteArray(Charsets.US_ASCII))
+                .write(ByteArray(8))
+                .writeInt(1)
+                .write("moov".toByteArray(Charsets.US_ASCII))
+                .writeLong(16L)
+                .readByteArray()
+
+        val failure =
+            assertThrows(SanitizationException::class.java) {
+                Sanitizer.sanitize(Buffer().write(input), Buffer())
+            }
+
+        assertTrue(failure is SanitizationException.MalformedFile, failure.toString())
+    }
+
+    @Test
     fun `turns a truncated MP4 into a domain failure instead of an index exception`() {
         val broken = SyntheticFixtures.bytes("sei-h264-gps.mp4").copyOfRange(0, 500)
 
@@ -222,6 +243,21 @@ class SanitizerTest {
 
         val leftovers = Files.list(dir).use { it.toList() }
         assertEquals(listOf("broken.mp4"), leftovers.map { it.fileName.toString() })
+    }
+
+    @Test
+    fun `a storage cleanup that fails is suppressed instead of masking the domain failure`() {
+        val dir = Files.createTempDirectory("metaexorcist")
+        val nonEmpty = Files.createDirectory(dir.resolve("staging"))
+        Files.writeString(nonEmpty.resolve("keep"), "x")
+        val failure = SanitizationException.ReadFailed(IOException("original failure"))
+
+        deleteStagingQuietly(nonEmpty, failure)
+
+        assertTrue(
+            failure.suppressed.isNotEmpty(),
+            "the cleanup failure must be attached as suppressed instead of escaping",
+        )
     }
 
     @Test

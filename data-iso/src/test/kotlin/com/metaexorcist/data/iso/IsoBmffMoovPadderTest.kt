@@ -100,6 +100,15 @@ class IsoBmffMoovPadderTest {
         }
 
         @Test
+        fun `refuses a moov using a 64-bit largesize with the parse exception`() {
+            val box = IsoBmffBox(size = 1, type = "moov", largesize = 16L, payload = ByteArray(0))
+
+            val failure = assertThrows<IsoBmffParseException> { IsoBmffMoovPadder.pad(box, box) }
+
+            assertTrue(failure.message!!.contains("largesize"), failure.message)
+        }
+
+        @Test
         fun `emits an empty free box when the deficit is exactly its own header`() {
             val keep = wireOf("mvhd", ByteArray(20))
             val original = moovOf(keep, wireOf("udta", ByteArray(0)))
