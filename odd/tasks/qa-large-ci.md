@@ -136,6 +136,11 @@ estrellas.
   `/src`, copiarlo dentro del contenedor a `/work/repo`, ejecutar allí `just qa-large` y copiar
   solo `result.txt`/`framemd5-*.txt` a `$RUNNER_TEMP/qa-large-result` (directorio 777) para el
   artefacto. El contrato pinea `:/src:ro` y `/work/repo`.
+- Segundo run (`49967361249`, main `8a90aac`): `just qa-large` **pasó** dentro del contenedor
+  (1.06 GiB, heap 64m, 350 frames idénticos, `framemd5 sha256 6faa...819b`, 56.3 s) pero el paso
+  falló al final por `chmod -R a+rX /out` (el directorio es del UID del runner, no del contenedor).
+  **Corrección**: `install -m 0644` de los tres ficheros a `/out/` sin tocar permisos del
+  directorio; pendiente PR y nuevo run.
 
 ## Log
 

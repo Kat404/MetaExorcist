@@ -73,8 +73,7 @@ jobs:
               cp -a /src /work/repo
               cd /work/repo
               just qa-large
-              cp build/qa-large/result.txt build/qa-large/framemd5-original.txt build/qa-large/framemd5-clean.txt /out/
-              chmod -R a+rX /out
+              install -m 0644 build/qa-large/result.txt build/qa-large/framemd5-original.txt build/qa-large/framemd5-clean.txt /out/
             ' 2>&1 | tee qa-large.log
 
       - name: Upload the qa-large result
