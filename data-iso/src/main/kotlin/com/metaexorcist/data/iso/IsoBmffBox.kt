@@ -1,5 +1,6 @@
 package com.metaexorcist.data.iso
 
+import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
 
@@ -90,7 +91,7 @@ data class IsoBmffBox(
             // large boxes (`mdat`) instead of reading them.
             val payload =
                 if (header.extendsToEnd) {
-                    source.readByteArray()
+                    readToEndCapped(source, header.type)
                 } else {
                     source.readRequiredBytes(
                         header.payloadSize.inMemory("box '${header.type}'"),
@@ -125,8 +126,37 @@ data class IsoBmffBox(
  * an opaque `byteCount: -1294967304` instead of the failure this package names everywhere else.
  */
 private fun Long.inMemory(what: String): Int {
-    if (this <= Int.MAX_VALUE) return toInt()
+    if (this <= MAX_IN_MEMORY_BOX_BYTES) return toInt()
     throw IsoBmffParseException(
-        "Malformed box: $what declares $this bytes of payload, more than any reader holds in memory",
+        "Malformed box: $what declares $this bytes of payload, more than any reader holds in memory " +
+            "(limit $MAX_IN_MEMORY_BOX_BYTES bytes)",
     )
 }
+
+private fun readToEndCapped(
+    source: BufferedSource,
+    type: String,
+): ByteArray {
+    val payload = Buffer()
+    val chunk = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val read = source.read(chunk, 0, chunk.size)
+        if (read < 0) break
+        total += read
+        if (total > MAX_IN_MEMORY_BOX_BYTES) {
+            throw IsoBmffParseException(
+                "Malformed box: box '$type' runs to the end of its scope and declares more than " +
+                    "any reader holds in memory (limit $MAX_IN_MEMORY_BOX_BYTES bytes)",
+            )
+        }
+        payload.write(chunk, 0, read)
+    }
+    return payload.readByteArray()
+}
+
+/**
+ * Largest box payload materialized in memory. A long video's `moov` is far smaller; a hostile box
+ * claiming gigabytes must be refused with the domain error before the app tries to allocate it.
+ */
+internal const val MAX_IN_MEMORY_BOX_BYTES: Long = 16L * 1024 * 1024

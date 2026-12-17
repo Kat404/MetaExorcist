@@ -147,8 +147,13 @@ object IsoBmffMoovSanitizer {
             "mvc1", "mvc2", "encv",
         )
 
-    /** Boxes that only ever carry metadata about the file or the device that made it. */
-    private val REMOVED_TYPES = setOf("meta", "udta")
+    /**
+     * Boxes that only ever carry metadata about the file or the device that made it.
+     *
+     * `uuid` is included because XMP in MP4/MOV travels in a `uuid` box (Adobe's XMP UUID); leaving
+     * it inside `moov` copied the identity metadata verbatim while the facade still reported clean.
+     */
+    private val REMOVED_TYPES = setOf("meta", "udta", "uuid")
 
     /** Boxes whose first fields are the recording timestamps. */
     private val TIMESTAMP_TYPES = setOf("mvhd", "tkhd", "mdhd")

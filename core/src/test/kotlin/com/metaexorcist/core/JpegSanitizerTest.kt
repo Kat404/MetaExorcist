@@ -1,6 +1,9 @@
 package com.metaexorcist.core
 
 import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -9,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
+import java.io.IOException
 
 /**
  * Tests for the JPEG half: [JpegSegments], [ExifTiff] and [JpegSanitizer].
@@ -383,6 +387,114 @@ class JpegSanitizerTest {
         assertThrows(SanitizationException.MalformedFile::class.java) {
             JpegSanitizer.sanitize(Buffer().write(byteArrayOf(0xFF.toByte(), 0xD8.toByte())), Buffer())
         }
+    }
+
+    @Test
+    fun `J3 a JPEG whose source yields one byte at a time still sanitizes`() {
+        val jpeg = jpegOf(segment(0xE1, exifOf(tiffWith(listOf(0x010F to make), gps = gpsIfd()))))
+
+        val output = Buffer()
+        Sanitizer.sanitize(TrickleSource(jpeg).buffer(), output)
+
+        assertFalse(output.readByteArray().contains("MetaExorcist"), "the Exif block goes even with 1-byte reads")
+    }
+
+    @Test
+    fun `J3 a header beyond the limit is refused instead of buffered`() {
+        val huge =
+            Buffer().apply {
+                write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+                repeat(140) { write(segment(0xE0, ByteArray(65_000))) }
+                write(segment(0xDA, ByteArray(4)))
+            }.readByteArray()
+
+        val failure =
+            assertThrows(SanitizationException.MalformedFile::class.java) {
+                JpegSanitizer.sanitize(Buffer().write(huge), Buffer())
+            }
+
+        assertTrue(
+            failure.message.orEmpty().contains("header", ignoreCase = true),
+            "the refusal must name the oversized header, got: ${failure.message}",
+        )
+    }
+
+    @Test
+    fun `J3 a valid JPEG above 8 MiB with SOS split across a read boundary still sanitizes`() {
+        val appPayload = ByteArray(65_527) { 0x21 }
+        val scan = ByteArray(9 * 1024 * 1024) { 0x11 }
+        val jpeg =
+            Buffer().apply {
+                write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+                write(segment(0xE0, appPayload))
+                // The first 64 KiB read ends with FF DA 00; the low length byte comes in the next read.
+                write(byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x0C))
+                write(ByteArray(10))
+                write(scan)
+            }.readByteArray()
+        val output = Buffer()
+
+        JpegSanitizer.sanitize(Buffer().write(jpeg), output)
+
+        assertEquals(jpeg.size.toLong(), output.size)
+    }
+
+    @Test
+    fun `J3 sniff I-O failures are translated to ReadFailed`() {
+        val prefixes =
+            listOf(
+                byteArrayOf(),
+                byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4),
+            )
+        for (prefix in prefixes) {
+            val failure =
+                assertThrows(SanitizationException.ReadFailed::class.java) {
+                    Sanitizer.sanitize(FailingAfterSource(prefix).buffer(), Buffer())
+                }
+            assertTrue(failure.message.orEmpty().isNotBlank())
+        }
+    }
+
+    /** Emits [prefix] on the first read, then fails with an I/O error on the next. */
+    private class FailingAfterSource(
+        private val prefix: ByteArray,
+    ) : Source {
+        private var sent = false
+
+        override fun read(
+            sink: Buffer,
+            byteCount: Long,
+        ): Long {
+            if (sent) throw IOException("simulated sniff read failure")
+            sent = true
+            if (prefix.isEmpty()) throw IOException("simulated sniff read failure")
+            sink.write(prefix)
+            return prefix.size.toLong()
+        }
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun close() = Unit
+    }
+
+    /** A source that hands out exactly one byte per read, like a provider pipe can. */
+    private class TrickleSource(
+        private val bytes: ByteArray,
+    ) : Source {
+        private var at = 0
+
+        override fun read(
+            sink: Buffer,
+            byteCount: Long,
+        ): Long {
+            if (at >= bytes.size) return -1L
+            sink.writeByte(bytes[at++].toInt())
+            return 1L
+        }
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun close() = Unit
     }
 
     /** The sanitized bytes of a fixture, through the same door an app calls. */

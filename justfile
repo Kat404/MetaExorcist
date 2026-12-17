@@ -194,7 +194,7 @@ api:
 [group('check')]
 [doc('Delete build artifacts. Leaves the fixtures alone.')]
 clean:
-    @rm -rf build .gradle core/build data-iso/build
+    @rm -rf build .gradle core/build data-iso/build app/build
     @echo "✓ build artifacts gone · fixtures untouched"
 
 # Remove the generated fixtures — the suite goes red until `just fixtures`
@@ -207,17 +207,14 @@ clean-fixtures:
 
 # ===== Tests =====
 
-# The JVM test suite for :core and :data-iso
+# The JVM test suite for :core, :data-iso and the app's unit tests
 #
-# Both modules are pure Kotlin/JVM by design (decision D3b), so the suite runs with
-# no Android SDK at all. That is what kept the entire ISO-BMFF engine testable
-# while the SDK was unavailable, and it is why a red suite here means the parser
-# is wrong, not that the machine is missing something.
-#
-# Both modules are listed because a new one whose tests the gate never runs is a
-# module with no tests at all, as far as the gate is concerned.
+# :core and :data-iso are pure Kotlin/JVM by design (decision D3b), so their suites
+# run with no Android SDK at all; :app is an Android module and testDebugUnitTest
+# needs the SDK. All three are listed because a module whose tests the gate never
+# runs is a module with no tests at all, as far as the gate is concerned.
 [group('test')]
-[doc('Run the :core and :data-iso JVM suites, plus the unit tests of the app. Needs the fixtures; no Android SDK required.')]
+[doc('Run the :core and :data-iso JVM suites, plus the unit tests of the app. Needs the fixtures and the Android SDK for :app.')]
 test: fixtures-check
     @bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest --console=plain
 
@@ -229,16 +226,18 @@ test: fixtures-check
 [group('test')]
 [doc('Re-run the JVM suites with --rerun-tasks, so no cached result can be reported as evidence.')]
 test-fresh: fixtures-check
-    @bash tools/gw :core:test :data-iso:test --rerun-tasks --console=plain
+    @bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest --rerun-tasks --console=plain
 
 # One test class, fresh
 [group('test')]
 [doc('One test class in whichever module declares it, re-run. Usage: just test-one FormatDetectorTest')]
 test-one class: fixtures-check
     @if rg -q "{{class}}" core/src/test 2>/dev/null; then \
-      bash tools/gw :core:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+      bash tools/gw :core:test --rerun-tasks --console=plain --tests "*.{{class}}"; \
     elif rg -q "{{class}}" data-iso/src/test 2>/dev/null; then \
-      bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*{{class}}"; \
+      bash tools/gw :data-iso:test --rerun-tasks --console=plain --tests "*.{{class}}"; \
+    elif rg -q "{{class}}" app/src/test 2>/dev/null; then \
+      bash tools/gw :app:testDebugUnitTest --rerun-tasks --console=plain --tests "*.{{class}}"; \
     else echo "no module declares the class {{class}}"; exit 1; fi
 
 # The installer's own contract, executed
@@ -441,9 +440,9 @@ coverage: fixtures-check
 # never assumed green: an acceptance list that cannot say "not proven" is a wish list. Exit code is
 # non-zero only on a real FAIL, because a declared debt is not a broken build.
 [group('qa')]
-[doc('Map every acceptance criterion to the command that proves it: PASS, FAIL or NO PROBADO with its reason.')]
-qa-acceptance: qa-files
-    @python3 tools/acceptance.py
+[doc('Map every acceptance criterion to the command that proves it: PASS, FAIL or NO PROBADO with its reason. Pass `--include-large` to measure criterion 8 here too.')]
+qa-acceptance *args: qa-files
+    @python3 tools/acceptance.py {{args}}
 
 # Drift guard for the differential oracle's field allowlist
 #
@@ -661,6 +660,7 @@ ci: ci-build
 ci-gate:
     @just doctor
     @just qa-tools
+    @just test-sdk
     @if [ -z "$(ls "$FIXTURES"/*.mp4 2>/dev/null)" ]; then \
       echo "· no fixtures: they are generated inside the container"; \
       just fixtures; \

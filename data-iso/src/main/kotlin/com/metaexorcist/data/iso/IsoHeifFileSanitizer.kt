@@ -19,6 +19,7 @@ import java.io.IOException
 object IsoHeifFileSanitizer {
     private const val TYPE_META = "meta"
     private const val TYPE_MDAT = "mdat"
+    private val TOP_LEVEL_METADATA_TYPES = setOf("udta", "uuid")
     private const val UNBOUNDED = Long.MAX_VALUE
     private const val HEIF_SPOOL_PREFIX = "metaexorcist-heif-"
 
@@ -45,6 +46,13 @@ object IsoHeifFileSanitizer {
         if (metaBox.extendsToEnd) {
             heifParseFail("HEIC '$TYPE_META' declares size 0; its original length cannot be preserved")
         }
+        val metaPayload = metaBox.totalSize - metaBox.headerSize
+        if (metaPayload > MAX_IN_MEMORY_BOX_BYTES) {
+            heifParseFail(
+                "Malformed box: box '$TYPE_META' declares $metaPayload bytes of payload, " +
+                    "more than any reader holds in memory (limit $MAX_IN_MEMORY_BOX_BYTES bytes)",
+            )
+        }
         val originalBytes =
             try {
                 input.openAt(metaBox.offset, metaBox.totalSize).buffer().use { it.readByteArray() }
@@ -64,10 +72,11 @@ object IsoHeifFileSanitizer {
                 .map { SampleRange(it.offset + it.headerSize, it.offset + it.totalSize) }
         HeifMetadataRanges.validateMdatRanges(ranges, mdatSpans)
         for (box in boxes) {
-            if (box.type == TYPE_META) {
-                IsoBmffBox.write(sanitized.meta, sink)
-            } else {
-                copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
+            when {
+                box.type == TYPE_META -> IsoBmffBox.write(sanitized.meta, sink)
+                box.type in TOP_LEVEL_METADATA_TYPES ->
+                    writeReplacedMetadataBox(box, input.size - box.offset, sink)
+                else -> copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
             }
         }
         verifyMetaSnapshot(input, snapshot)
@@ -150,6 +159,10 @@ object IsoHeifFileSanitizer {
             header: IsoBmffHeader,
             boxStart: Long,
         ) {
+            if (header.type in TOP_LEVEL_METADATA_TYPES) {
+                replaceTopLevelMetadata(header)
+                return
+            }
             val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
             if (header.type == TYPE_MDAT && !header.extendsToEnd) {
                 mdatSpans.add(SampleRange(boxStart + header.headerSize, boxStart + header.declaredSize))
@@ -160,6 +173,28 @@ object IsoHeifFileSanitizer {
                 header.type == TYPE_MDAT && !processedMeta -> startSpool(header, boxStart, totalBytes)
                 else -> copyToSink(header, boxStart, totalBytes)
             }
+        }
+
+        private fun replaceTopLevelMetadata(header: IsoBmffHeader) {
+            val active = spool
+            val out = active?.sink ?: sink
+            val written =
+                try {
+                    if (header.extendsToEnd) {
+                        copyUnboundedMetadataAsZeroedFree(source, out, header)
+                    } else {
+                        discardSource(source, header.declaredSize, header.type)
+                        writeZeroedFree(header.declaredSize, out)
+                        header.declaredSize
+                    }
+                } catch (failure: IOException) {
+                    throw IsoBmffParseException(
+                        "Top-level metadata replacement failed: " +
+                            (failure.message ?: failure::class.java.simpleName),
+                    )
+                }
+            if (active != null) active.writtenBytes += written
+            sourceOffset += written
         }
 
         private fun copyToSpool(

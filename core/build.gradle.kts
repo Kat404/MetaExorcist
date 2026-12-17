@@ -73,6 +73,16 @@ tasks.test {
     systemProperty("metaexorcist.fixtures", generated.asFile.absolutePath)
     inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.layout.projectDirectory.file("justfile")).withPathSensitivity(PathSensitivity.RELATIVE)
+    // ManifestBackupContractTest reads these at runtime; declaring them makes an edit re-run the test.
+    val backupPolicyInputs =
+        listOf(
+            "app/src/main/AndroidManifest.xml",
+            "app/src/main/res/xml/data_extraction_rules.xml",
+            "app/src/main/res/xml/backup_rules.xml",
+        )
+    for (path in backupPolicyInputs) {
+        inputs.file(rootProject.layout.projectDirectory.file(path)).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
 
     useJUnitPlatform()
     testLogging {

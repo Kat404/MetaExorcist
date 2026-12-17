@@ -1,6 +1,7 @@
 package com.metaexorcist.data.iso
 
 import okio.Buffer
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -87,6 +88,93 @@ class IsoBmffFileSanitizerTest {
 
     private fun moovOf(bytes: ByteArray): IsoBmffBox =
         IsoBmffBoxSequence.readAll(Buffer().write(bytes)).single { it.type == "moov" }
+
+    /** A `uuid` box: header + 16-byte extended type + payload, as ISO/IEC 14496-12 defines it. */
+    private fun uuidWireOf(payload: ByteArray): ByteArray =
+        Buffer()
+            .writeInt(IsoBmffBox.HEADER_SIZE + 16 + payload.size)
+            .write("uuid".toByteArray(Charsets.US_ASCII))
+            .write(ByteArray(16) { 0x5A })
+            .write(payload)
+            .readByteArray()
+
+    @Nested
+    inner class TopLevelMetadata {
+        @Test
+        fun `replaces top-level meta udta and uuid with zeroed free boxes of the same size`() {
+            val payload = "XMP-SECRET-TOP-LEVEL".toByteArray(Charsets.US_ASCII)
+            val meta = wireOf("meta", payload)
+            val udta = wireOf("udta", "GPS-SECRET-UDTA".toByteArray(Charsets.US_ASCII))
+            val uuid = uuidWireOf(payload)
+            val mdat = wireOf("mdat", ByteArray(32) { 0x42 })
+            val moov = wireOf("moov", wireOf("mvhd", ByteArray(20)))
+            val input = concat(wireOf("ftyp", ByteArray(8)), meta, mdat, udta, uuid, moov)
+
+            val output = sanitizeBytes(input)
+
+            assertEquals(input.size, output.size, "replacing metadata must keep the file length")
+            assertFalse(
+                topLevelTypes(output).any { it in setOf("meta", "udta", "uuid") },
+                "metadata boxes survived at the top level: ${topLevelTypes(output)}",
+            )
+            val marker = "XMP-SECRET-TOP-LEVEL".toByteArray(Charsets.US_ASCII)
+            assertFalse(output.containsBytes(marker), "top-level metadata bytes survived")
+            for (box in topLevelBoxes(output)) {
+                if (box.third == "free") {
+                    val payloadStart = box.first + IsoBmffBox.HEADER_SIZE
+                    val payloadEnd = box.first + box.second
+                    assertTrue(
+                        output.copyOfRange(payloadStart, payloadEnd).all { it == 0.toByte() },
+                        "the replacement free box at ${box.first} is not zeroed",
+                    )
+                }
+            }
+        }
+
+        @Test
+        fun `the real top-level metadata fixture loses its file-level secrets`() {
+            val input = SyntheticFixtures.bytes("top-level-metadata.mp4")
+
+            val output = sanitizeBytes(input)
+
+            assertEquals(input.size, output.size)
+            assertFalse(
+                output.containsBytes("TOP-LEVEL-XMP-GPS-SECRET".toByteArray()),
+                "top-level metadata survived in the real fixture",
+            )
+            assertFalse(topLevelTypes(output).any { it in setOf("meta", "udta", "uuid") })
+        }
+
+        @Test
+        fun `an IO failure while replacing top-level metadata stays in the parse vocabulary`() {
+            val ftyp = wireOf("ftyp", ByteArray(8) { 0x42 })
+            val meta = wireOf("meta", ByteArray(200) { 0x41 })
+            val input = concat(ftyp, meta)
+            val failing = FailingSource(Buffer().write(input), ftyp.size + 8L + 32L).buffer()
+
+            val failure =
+                assertThrows<IsoBmffParseException> {
+                    IsoBmffFileSanitizer.sanitizeReporting(failing, Buffer())
+                }
+
+            assertTrue(failure.message!!.contains("metadata"), failure.message)
+        }
+
+        @Test
+        fun `drops a uuid box inside moov and keeps the moov length`() {
+            val uuid = uuidWireOf("XMP-SECRET-INSIDE-MOOV".toByteArray(Charsets.US_ASCII))
+            val moov = wireOf("moov", concat(wireOf("mvhd", ByteArray(20)), uuid, wireOf("free", ByteArray(4))))
+            val input = concat(wireOf("ftyp", ByteArray(8)), moov)
+
+            val output = sanitizeBytes(input)
+
+            assertEquals(input.size, output.size, "dropping metadata inside moov must not move anything")
+            val marker = "XMP-SECRET-INSIDE-MOOV".toByteArray(Charsets.US_ASCII)
+            assertFalse(output.containsBytes(marker), "uuid metadata survived inside moov")
+            val sanitizedMoov = moovOf(output)
+            assertFalse(containsType(sanitizedMoov, "uuid"), "moov still carries a uuid box")
+        }
+    }
 
     @Nested
     inner class Geometry {

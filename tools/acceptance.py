@@ -6,6 +6,9 @@ with no working proof is printed `NO PROBADO` with the reason, never silently dr
 assumed green. An acceptance list that cannot say "not proven" is a wish list.
 
 Byte-level checks read `build/qa`, which `just qa-files` populates with both sides of every fixture.
+
+Criterion 8 costs a gigabyte and minutes per run, so it is deferred to `just qa-large` (the nightly
+and manual workflow) unless this script is called with `--include-large`.
 """
 
 import os
@@ -353,6 +356,10 @@ REASONS = {
     "exige una tabla de muestras y dos pasadas sobre una fuente reabrible, con una dependencia "
     "con ISO-1.8 sin construir. La reproducción sí se prueba en `just qa-playback`, y `just qa-sei` "
     "acota el hueco: falla si crece.",
+    "8": "NO PROBADO en este gate por diseño — cuesta 1 GiB y minutos por corrida; se mide en "
+    "`just qa-large` (workflow nocturno/manual `.github/workflows/qa-large.yml`) con guarda de "
+    "disco y evidencia publicada. Ejecuta `python3 tools/acceptance.py --include-large` para "
+    "medirlo también aquí.",
 }
 
 
@@ -361,11 +368,12 @@ def main():
         print(f"✗ sin archivos en {QA} — corre `just qa-files` primero")
         return 2
 
+    include_large = "--include-large" in sys.argv[1:]
     print("Criterios de aceptación — `odd/tasks/iso-bmff-engine.md` §Criterios\n")
     failures = 0
     unproven = 0
     for number, text, verification, check in MATRIX:
-        if check is None:
+        if check is None or (number == "8" and not include_large):
             unproven += 1
             state, note = "NO PROBADO", REASONS[number]
         else:

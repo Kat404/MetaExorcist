@@ -133,10 +133,15 @@ object IsoBmffFileSanitizer {
         SampleRanges.validate(ranges, mdatSpans)
         boxes.forEachIndexed { index, box ->
             val moov = rewritten[index]
-            if (moov == null) {
-                copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
-            } else {
-                IsoBmffBox.write(moov, sink)
+            when {
+                box.type in TOP_LEVEL_METADATA_TYPES ->
+                    writeReplacedMetadataBox(box, input.size - box.offset, sink)
+                moov == null -> {
+                    copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
+                }
+                else -> {
+                    IsoBmffBox.write(moov, sink)
+                }
             }
         }
         verifyMoovSnapshots(input, moovSnapshots)
@@ -147,6 +152,7 @@ object IsoBmffFileSanitizer {
 private const val TYPE_MOOV = "moov"
 private const val TYPE_MOOF = "moof"
 private const val TYPE_MDAT = "mdat"
+private val TOP_LEVEL_METADATA_TYPES = setOf("meta", "udta", "uuid")
 private const val SPOOL_PREFIX = "metaexorcist-telem-"
 private const val SPOOL_SUFFIX = ".tmp"
 internal const val MAX_HEADER_BYTES = 32
@@ -211,6 +217,10 @@ private class StreamingFilePass(
         boxStart: Long,
     ) {
         val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
+        if (header.type in TOP_LEVEL_METADATA_TYPES) {
+            replaceTopLevelMetadata(header)
+            return
+        }
         if (header.type == TYPE_MDAT && !header.extendsToEnd) {
             mdatSpans.add(SampleRange(boxStart + header.headerSize, boxStart + header.declaredSize))
         }
@@ -220,6 +230,35 @@ private class StreamingFilePass(
             header.type == TYPE_MDAT && !sanitizedMoov -> startSpool(header, boxStart, totalBytes)
             else -> copyToSink(header, boxStart, totalBytes)
         }
+    }
+
+    /**
+     * Rewrites a top-level `meta`, `udta` or `uuid` into a same-length zeroed `free` box.
+     *
+     * The bytes have to leave the file, but the number of bytes must not change: every box after it
+     * keeps its offset, so `stco`/`co64` keep pointing at the same samples. While a spool is active
+     * the zeroed replacement is written to the spool instead of the sink.
+     */
+    private fun replaceTopLevelMetadata(header: IsoBmffHeader) {
+        val active = spool
+        val out = active?.sink ?: sink
+        val written =
+            try {
+                if (header.extendsToEnd) {
+                    copyUnboundedMetadataAsZeroedFree(source, out, header)
+                } else {
+                    discardSource(source, header.declaredSize, header.type)
+                    writeZeroedFree(header.declaredSize, out)
+                    header.declaredSize
+                }
+            } catch (failure: IOException) {
+                throw IsoBmffParseException(
+                    "Top-level metadata replacement failed: " +
+                        (failure.message ?: failure::class.java.simpleName),
+                )
+            }
+        if (active != null) active.writtenBytes += written
+        sourceOffset += written
     }
 
     private fun copyToSpool(

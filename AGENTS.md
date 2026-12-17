@@ -32,15 +32,17 @@ only the app's own staging directory, not the JVM temp directory. This is record
 limitation in `odd/tasks/heic-iso-1-7.md`.
 
 **The architectural fact that decides everything else:** `:data-iso` is a **separate** JVM module, not
-a package inside `:app` (decision D3b). That is why the suite runs without the Android SDK. When the
-suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
-2026-12-10** (`odd/tasks/app-module.md`): it is a real Android module, and `just build` compiles it —
-which means **`just build` and `just qa` need the Android SDK**, even though `just test` and
-`just qa-fast` still do not. **`just sdk` installs it** (`odd/tasks/app-sdk-recipe.md`): the same
+a package inside `:app` (decision D3b). That is why the `:core`/`:data-iso` suites run without the
+Android SDK, and when they go red the parser is wrong — the machine is not missing anything.
+`:app` **exists since
+2026-12-10** (`odd/tasks/app-module.md`): it is a real Android module with the SAF screen, the
+per-batch modal, copy/replacement modes and recovery (A2a–A6, 2026-12-14). `just build` compiles
+it and `just test` includes `:app:testDebugUnitTest`, so **`just test`, `just qa-fast`, `just build`
+and `just qa` need the Android SDK**; only the `:core`/`:data-iso`-only tasks run without it.
+**`just sdk` installs it** (`odd/tasks/app-sdk-recipe.md`): the same
 zip, the same pinned SHA256 and the same packages that `Containerfile.ci` installs, because a host
 with a different SDK builds a different app than the gate tests — and the gate stays green while
-the app that ships is not the app that was tested. The app **has no screen yet**: SAF, the modal and
-the two save modes are the `A2`–`A6` units, and no recipe may assume they exist.
+the app that ships is not the app that was tested.
 
 **Where the SDK lives, and how the build finds it.** `just sdk` installs it in
 `~/.local/share/android-sdk` — outside the repo, because a clean install of the SDK is ~500 MB and
@@ -141,23 +143,23 @@ full `[doc]`.
 | `just test-sdk` | Runs the installer's contract against a **stub** of the command-line tools: no network, no real SDK, and it never touches your files. |
 | `just fixtures` | Generates the synthetic fixtures. Deterministic and self-verifying. Costs real time. |
 | `just fixtures-check` | Second tall: fails loudly when there are no fixtures. A dependency of `test`. |
-| `just test` | The JVM suite of `:core`, `:data-iso` **and the app's own unit tests**. Needs the fixtures; no Android SDK required. |
+| `just test` | The JVM suite of `:core`, `:data-iso` **and the app's own unit tests**. Needs the fixtures and the Android SDK (for `:app`). |
 | `just test-fresh` | The same with `--rerun-tasks`, no cache. |
-| `just test-one <Class>` | A single test class, re-run. |
+| `just test-one <Class>` | A single test class of `:core`, `:data-iso` or `:app`, re-run. |
 | `just qa-files` | Writes `orig-*` and `clean-*` into `build/qa` for the external layers. |
 | `just qa-playback` | **Compares `framemd5` of orig vs clean.** The media must come out bit for bit identical. |
 | `just qa-metadata` | `exiftool` view of the output: which identity fields disappeared. |
 | `just qa-oracle` | **Differential oracle `mat2 -s`**, field by field. The gate that finds holes. |
-| `just qa-sei` | Hole meter: does the GPS inside an SEI of `mdat` survive? Reports, does not fail. |
+| `just qa-sei` | Hole meter: does the GPS inside an SEI of `mdat` survive? Reports per file and fails if the hole grows. |
 | `just qa-image` | Gate for JPEG and HEIC: fails if GPS, camera identity or XMP survives. |
 | `just qa-acceptance` | The matrix of the 8 criteria: `PASS`, `FAIL` or `NO PROBADO` with its reason. |
 | `just qa-oracle-fields` | Fails if mat2 reports a field the allowlist does not classify. |
 | `just qa-manifest` | **Fails if the app's manifest declares a permission.** Zero runtime permissions, checked. |
-| `just coverage` | Coverage of `:data-iso` per class and total. |
+| `just coverage` | Coverage of `:core` and `:data-iso` per class and total, with the Kover floor. |
 | `just lint` | detekt + ktlint. **They also run inside `check`**, so `just qa` runs them. |
 | `just qa-fast` | `test` + `qa-playback`. The pre-commit gate. |
 | `just qa` | The above + `qa-oracle` + `build`. The pre-push gate. |
-| `just qa-all` | `qa` + the two hole meters. |
+| `just qa-all` | Alias of `qa` (which already carries the image gate and the SEI ceiling). |
 | `just qa-large` | Criterion 8: one GiB with a 64 MB heap, and the frames compared. |
 | `just odd` | Checklist and next step from the ODD feature record. |
 | `just codegraph` | Index state. |
@@ -198,8 +200,8 @@ Each layer answers a different question. A green one says nothing about the othe
 
    | Module | Instructions | Branches |
    |---|---|---|
-   | `:core` | 89 % | 80 % |
-   | `:data-iso` | 95 % | 84 % |
+   | `:core` | 89 % | 79 % |
+   | `:data-iso` | 90 % | 81 % |
 
    This used to only open the `:data-iso` report, so the figure that was quoted was **the engine's,
    not the project's**. If you read a coverage percentage anywhere, look at which module it is: there
@@ -220,9 +222,9 @@ Each layer answers a different question. A green one says nothing about the othe
    executes is a comment, and a permission asked for by accident is the same kind of failure as
    metadata that survives.
 
-`qa-sei` is not a layer: it is a **meter of a known hole**, and that is why it reports instead of
-failing. `qa-image` is a gate over JPEG and HEIC: it fails if GPS, camera identity or XMP survives.
-The gates are `qa-oracle`, `qa-image` and `qa-acceptance`.
+`qa-sei` measures a **known hole** and fails if the hole grows (it reports the per-file count; a
+declared fixed gap is allowed). `qa-image` is a gate over JPEG and HEIC: it fails if GPS, camera
+identity or XMP survives. The gates are `qa-oracle`, `qa-sei`, `qa-image` and `qa-acceptance`.
 
 **RDD is disabled** (globally). No recipe invokes it as a gate. Turning it back on is the owner's
 decision, not a repair an agent makes.
@@ -339,9 +341,11 @@ the pull request.
 
 ## The public API is frozen, and the freeze is executed
 
-`Sanitizer`, `ExifTiff` and the `IsoBmff*` types are what `:app` calls, so their signatures are the
-product's contract. Nothing in the suite can fail over a signature: a signature is not a behaviour,
-and no test breaks when one changes.
+`:app` consumes `Sanitizer`, `FileFormat` and `SanitizationException` (plus okio); the committed
+dumps freeze the public surface of `:core` and `:data-iso` (including `ExifTiff` and `IsoBmff*`), so
+any public-signature change is a reviewed contract change even when `:app` does not call it.
+Nothing in the suite can fail over a signature: a signature is not a behaviour, and no test breaks
+when one changes.
 
 The Kotlin Gradle Plugin's built-in **ABI validation** is what does it. The committed dumps
 (`core/api/core.api`, `data-iso/api/data-iso.api`) are the record of what the consumers see, and

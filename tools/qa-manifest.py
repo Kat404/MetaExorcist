@@ -45,6 +45,65 @@ TOOLS = "{http://schemas.android.com/tools}"
 # definition also appears in the APK's permission dump, so it counts the same as a use.
 PERMISSION_TAGS = ("permission", "uses-permission", "uses-permission-sdk-23")
 
+# Recovery records in SharedPreferences hold SAF URIs and display names. Auto Backup would upload
+# them (or carry them to another device), so backup must stay disabled and both rule formats must
+# exclude every app domain.
+RES_XML = Path("app/src/main/res/xml")
+BACKUP_RULES = {
+    "dataExtractionRules": "data_extraction_rules.xml",
+    "fullBackupContent": "backup_rules.xml",
+}
+BACKUP_DOMAINS = (
+    "root",
+    "file",
+    "database",
+    "sharedpref",
+    "external",
+    "device_root",
+    "device_file",
+    "device_database",
+    "device_sharedpref",
+)
+
+
+def backup_problems(manifest: Path) -> list[str]:
+    """Problems with the backup-disable contract, or an empty list when it holds."""
+    application = next(
+        element for element in ET.parse(manifest).iter() if element.tag == "application"
+    )
+    problems = []
+    if application.get(f"{ANDROID}allowBackup") != "false":
+        problems.append("android:allowBackup is not false")
+    for attribute, file_name in BACKUP_RULES.items():
+        expected = f"@xml/{Path(file_name).stem}"
+        actual = application.get(f"{ANDROID}{attribute}")
+        if actual != expected:
+            problems.append(f"android:{attribute} is {actual!r}, expected {expected!r}")
+            continue
+        rules = RES_XML / file_name
+        if not rules.is_file():
+            problems.append(f"missing {rules}")
+            continue
+        root = ET.parse(rules).getroot()
+        sections = (
+            [root.find("cloud-backup"), root.find("device-transfer")]
+            if root.tag == "data-extraction-rules"
+            else [root]
+        )
+        for section in sections:
+            if section is None:
+                problems.append(f"{file_name} is missing a backup section")
+                continue
+            excluded = {
+                element.get("domain")
+                for element in section.findall("exclude")
+                if element.get("path") == "."
+            }
+            missing = [domain for domain in BACKUP_DOMAINS if domain not in excluded]
+            if missing:
+                problems.append(f"{file_name} does not exclude: {', '.join(missing)}")
+    return problems
+
 
 def declared_permissions(manifest: Path) -> list[str]:
     """Every permission the source manifest declares, in the order they appear."""
@@ -108,9 +167,18 @@ def main() -> int:
             for name in surviving:
                 print(f"    · {name}")
             return 1
+    backup = backup_problems(MANIFEST)
+    if backup:
+        print("✗ el backup automático no está desactivado del todo:")
+        for problem in backup:
+            print(f"    · {problem}")
+        return 1
     print(
         "✓ cero permisos en runtime — la fuente no declara y los manifests fusionados debug y "
         "release no contienen ninguno"
+    )
+    print(
+        "✓ backup automático desactivado — allowBackup=false y todos los dominios excluidos"
     )
     return 0
 

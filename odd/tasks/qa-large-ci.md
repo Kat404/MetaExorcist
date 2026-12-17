@@ -38,7 +38,7 @@
 
 | No | Por qué |
 |---|---|
-| Quitar la ejecución de `qa-large` dentro de `qa-acceptance` | Criterio 8 sigue siendo una prueba real de la matriz de aceptación; este workflow añade evidencia nocturna/on-demand sin degradar la puerta |
+| ~~Quitar la ejecución de `qa-large` dentro de `qa-acceptance`~~ **Reabierto 2026-12-17 (L9)** | El owner eligió sacar el criterio 8 del gate por PR en la auditoría pre-0.1.0: `qa-acceptance` lo reporta NO PROBADO salvo `--include-large`, y `qa-large` (este workflow) sigue midiéndolo |
 | Publicar el resultado del run en un servicio externo | Solo `GITHUB_STEP_SUMMARY` y artefacto del propio run |
 | Pagar plan CodeRabbit o cambiar la visibilidad del repo | FOSS/public y el tier OSS es gratuito |
 | Tag/release o publicación remota | Fuera de esta unidad; requiere autorización aparte |
@@ -190,3 +190,10 @@ estrellas.
 
 - **L8** — 2026-12-17, auditoría de cierre de #48: se añade a este registro la evidencia del run
   final `49968872050` y el estado real del workflow en `main`.
+
+- **L9** — 2026-12-17, cambio de decisión del owner en `odd/tasks/pre-release-audit.md` (selección
+  «P1 crítico + gate»): el criterio 8 sale del gate por PR. `tools/acceptance.py` lo reporta
+  `NO PROBADO` con el motivo y lo delega a `qa-large` (workflow nocturno/manual) salvo
+  `--include-large`; `QaLargeWorkflowContractTest` fija el opt-in; `just qa-large` sigue
+  ejecutándolo. Observado: `just qa-acceptance` → `6 PASS · 0 FAIL · 2 NO PROBADO` sin generar
+  1 GiB; `just qa` verde con el fixture `top-level-metadata.mp4`.

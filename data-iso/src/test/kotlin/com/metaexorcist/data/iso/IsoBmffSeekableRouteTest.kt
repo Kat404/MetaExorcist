@@ -4,6 +4,7 @@ import okio.Buffer
 import okio.Source
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -52,6 +53,14 @@ class IsoBmffSeekableRouteTest {
 
     private fun concat(vararg parts: ByteArray): ByteArray =
         Buffer().apply { parts.forEach(::write) }.readByteArray()
+
+    private fun uuidWireOf(payload: ByteArray): ByteArray =
+        Buffer()
+            .writeInt(IsoBmffBox.HEADER_SIZE + 16 + payload.size)
+            .write("uuid".toByteArray(Charsets.US_ASCII))
+            .write(ByteArray(16) { 0x5A })
+            .write(payload)
+            .readByteArray()
 
     /** A `moov` with an `udta` full of identity, which is what the sanitizer has to take away. */
     private fun moovWithUdta(udtaBytes: Int = 64): ByteArray =
@@ -129,6 +138,123 @@ class IsoBmffSeekableRouteTest {
             sanitizeSeekable(file),
             "the seekable route and the streaming route must produce identical bytes",
         )
+    }
+
+    @Test
+    fun `the two routes zero top-level meta udta uuid the same way`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                wireOf("meta", "TOP-META-SECRET".toByteArray()),
+                wireOf("udta", "TOP-UDTA-SECRET".toByteArray()),
+                uuidWireOf("TOP-UUID-SECRET".toByteArray()),
+                wireOf("mdat", ByteArray(64) { 0x43 }),
+                moovWithUdta(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the two routes must agree on top-level metadata")
+        for (secret in listOf("TOP-META-SECRET", "TOP-UDTA-SECRET", "TOP-UUID-SECRET")) {
+            assertFalse(
+                streamed.containsBytes(secret.toByteArray(Charsets.US_ASCII)),
+                "$secret survived in the sanitized output",
+            )
+        }
+    }
+
+    @Test
+    fun `the two routes zero top-level metadata after mdat while a spool is active`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                wireOf("mdat", ByteArray(64) { 0x43 }),
+                wireOf("meta", "SPOOLED-META-SECRET".toByteArray()),
+                wireOf("udta", "SPOOLED-UDTA-SECRET".toByteArray()),
+                uuidWireOf("SPOOLED-UUID-SECRET".toByteArray()),
+                moovWithUdta(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the spooled metadata must match on both routes")
+        for (secret in listOf("SPOOLED-META-SECRET", "SPOOLED-UDTA-SECRET", "SPOOLED-UUID-SECRET")) {
+            assertFalse(
+                streamed.containsBytes(secret.toByteArray(Charsets.US_ASCII)),
+                "$secret survived while spooling",
+            )
+        }
+    }
+
+    @Test
+    fun `the two routes zero an unbounded top-level metadata box the same way`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                moovWithUdta(),
+                byteArrayOf(0, 0, 0, 0),
+                "meta".toByteArray(Charsets.US_ASCII),
+                "UNBOUNDED-META-SECRET".toByteArray(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the unbounded metadata must match on both routes")
+        assertFalse(
+            streamed.containsBytes("UNBOUNDED-META-SECRET".toByteArray(Charsets.US_ASCII)),
+            "unbounded metadata survived",
+        )
+    }
+
+    @Test
+    fun `truncated top-level metadata is refused by both routes`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                Buffer()
+                    .writeInt(100)
+                    .write("meta".toByteArray(Charsets.US_ASCII))
+                    .write(ByteArray(5))
+                    .readByteArray(),
+            )
+
+        assertThrows<IsoBmffParseException> { sanitizeStreaming(file) }
+        assertThrows<IsoBmffParseException> { sanitizeSeekable(file) }
+    }
+
+    @Test
+    fun `a seekable input that shrinks its trailing metadata is refused`() {
+        val ftyp = wireOf("ftyp", ByteArray(8) { 0x42 })
+        val file =
+            concat(
+                ftyp,
+                moovWithUdta(),
+                byteArrayOf(0, 0, 0, 0),
+                "meta".toByteArray(Charsets.US_ASCII),
+                "SHRUNK-META-SECRET".toByteArray(Charsets.US_ASCII),
+            )
+        val inner = BytesInput(file)
+        val moovAt = ftyp.size.toLong()
+        val shrinking =
+            object : IsoBmffSeekableInput {
+                var shrunk = false
+
+                override val size: Long
+                    get() = if (shrunk) inner.size - 1 else inner.size
+
+                override fun openAt(offset: Long, length: Long): Source {
+                    if (offset == moovAt && length > MAX_HEADER_BYTES) shrunk = true
+                    return inner.openAt(offset, length)
+                }
+            }
+
+        assertThrows<IsoBmffParseException> {
+            IsoBmffFileSanitizer.sanitizeSeekableReporting(shrinking, Buffer())
+        }
+        assertTrue(shrinking.shrunk, "the input shrink must have been triggered")
     }
 
     @Test

@@ -55,20 +55,27 @@ class IsoBmffTopLevelHeaderTest {
 
     /**
      * A `uuid` box spends sixteen bytes on its extended type, so its header is twenty-four bytes
-     * and a declared size below that cannot hold it.
+     * and a declared size below that cannot hold it. Now that top-level `uuid` is metadata (XMP),
+     * the sanitizer reads that header and replaces the whole box with a same-length zeroed `free`.
      *
      * Mutant: reading the size field and the type by hand instead of through [IsoBmffHeader].
      */
     @Test
-    fun `keeps a uuid box with its extended type`() {
+    fun `rewrites a uuid box with its extended type to a same-length zeroed free`() {
         val input =
             concat(
                 byteArrayOf(0, 0, 0, 24),
                 "uuid".toByteArray(Charsets.US_ASCII),
                 ByteArray(16) { it.toByte() },
             )
+        val expected =
+            concat(
+                byteArrayOf(0, 0, 0, 24),
+                "free".toByteArray(Charsets.US_ASCII),
+                ByteArray(16),
+            )
 
-        assertArrayEquals(input, sanitizeBytes(input))
+        assertArrayEquals(expected, sanitizeBytes(input))
     }
 
     /**

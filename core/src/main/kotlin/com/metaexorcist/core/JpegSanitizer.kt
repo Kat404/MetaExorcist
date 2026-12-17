@@ -73,6 +73,14 @@ object JpegSanitizer {
     /** How much is read at a time while looking for the scan. */
     private const val CHUNK = 64 * 1024
 
+    /**
+     * Largest JPEG header the sanitizer will hold in memory.
+     *
+     * A camera header is far smaller; an untrusted file that starts with the JPEG magic and never
+     * shows an `SOS` would otherwise make the app buffer the whole file and die with an OOM.
+     */
+    private const val MAX_HEADER_BYTES = 8 * 1024 * 1024
+
     /** How many bytes a marker takes: the `0xFF` and the marker byte. */
     private const val MARKER_BYTES: Int = 2
 
@@ -120,23 +128,19 @@ object JpegSanitizer {
         out.write(bytes, 0, SOI_LENGTH)
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
-            val payload =
-                if (segment.payloadEnd > segment.payloadStart) {
-                    bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
-                } else {
-                    ByteArray(0)
-                }
+            val isApp1 = segment.marker == APP1_MARKER
+            // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
+            // but is not one — an `APP2`, a comment — is somebody else's data and stays.
             when {
-                // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
-                // but is not one — an `APP2`, a comment — is somebody else's data and stays.
-                segment.marker == APP1_MARKER && payload.startsWith(EXIF_HEADER) -> {
+                isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
                     // back on its own. A block with no orientation leaves nothing behind.
+                    val payload = bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
                     val orientation = orientationOf(payload)
                     if (orientation != null) out.write(exifSegmentWith(orientation))
                 }
-                segment.marker == APP1_MARKER && payload.startsWith(XMP_HEADER) -> Unit
-                segment.marker == APP1_MARKER && payload.startsWith(XMP_EXTENSION_HEADER) -> Unit
+                isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
+                isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
@@ -160,21 +164,40 @@ object JpegSanitizer {
         var tail = ByteArray(0)
         var spent = false
         while (!spent) {
-            val read = source.read(chunk, 0, chunk.size)
+            val budget = MAX_HEADER_BYTES - header.size
+            if (budget <= 0) {
+                throw SanitizationException.MalformedFile(
+                    IllegalStateException(
+                        "JPEG header exceeds the ${MAX_HEADER_BYTES}-byte limit without a scan marker",
+                    ),
+                )
+            }
+            // Never read past the budget: a chunk that starts with SOS but also crosses the limit
+            // must be inspected for the marker before the file is refused.
+            val read = source.read(chunk, 0, minOf(chunk.size.toLong(), budget).toInt())
             if (read == -1) {
                 spent = true
             } else {
                 val fresh = chunk.copyOf(read)
                 header.write(fresh)
+                val window = tail + fresh
                 // The walk is O(header) and this runs on every chunk, so a big header would cost
                 // its square. The cheap scan first: only walk when this chunk might hold the
                 // marker.
-                spent = holdsScanMarker(tail + fresh) && findsScan(header)
-                tail = fresh.copyOfRange(fresh.size - MARKER_BYTES, fresh.size)
+                spent = holdsScanMarker(window) && findsScan(header)
+                tail =
+                    if (window.size <= TAIL_BYTES) {
+                        window
+                    } else {
+                        window.copyOfRange(window.size - TAIL_BYTES, window.size)
+                    }
             }
         }
         return header
     }
+
+    /** Keeps the leading `FF` when a chunk ends in `FF DA <len-hi>` and the marker is still incomplete. */
+    private const val TAIL_BYTES: Int = MARKER_BYTES + 1
 
     /** Whether [bytes] hold the two bytes that start the scan. */
     private fun holdsScanMarker(bytes: ByteArray): Boolean {
@@ -190,9 +213,15 @@ object JpegSanitizer {
         return JpegSegments.walk(bytes).any { it.marker == JpegSegments.SOS }
     }
 
-    /** Whether [payload] begins with [prefix]. */
-    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
-        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+    /** Whether the payload of [segment] in this byte array begins with [prefix]. */
+    private fun ByteArray.startsWithAt(
+        segment: JpegSegment,
+        prefix: ByteArray,
+    ): Boolean =
+        segment.payloadEnd - segment.payloadStart >= prefix.size &&
+            segment.payloadStart >= 0 &&
+            segment.payloadEnd <= size &&
+            prefix.indices.all { this[segment.payloadStart + it] == prefix[it] }
 
     /**
      * The orientation the Exif block declares, or `null` when it declares none.

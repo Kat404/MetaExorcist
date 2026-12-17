@@ -16,6 +16,13 @@ internal data class HeifMetaSanitization(
 internal object HeifMetaSanitizer {
     fun sanitize(meta: IsoBmffBox): HeifMetaSanitization {
         val parsed = HeifMetaParser.parse(meta)
+        val unrecognized = parsed.iinfEntries.map { it.second }.firstOrNull { it.isUnrecognizedMime }
+        if (unrecognized != null) {
+            heifParseFail(
+                "HEIC carries an unrecognized 'mime' item (content_type '${unrecognized.contentType}'); " +
+                    "refusing to report the file as clean",
+            )
+        }
         val metadataIds = parsed.iinfEntries.map { it.second }.filter { it.isMetadata }.map { it.itemId }.toSet()
         val zeroedIdat = parsed.idatBox?.payload?.copyOf()
         val ranges = HeifMetadataRanges.collect(parsed, metadataIds, zeroedIdat)

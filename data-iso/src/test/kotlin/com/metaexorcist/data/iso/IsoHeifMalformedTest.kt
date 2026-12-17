@@ -37,6 +37,21 @@ class IsoHeifMalformedTest {
         )
 
     @Test
+    fun `an oversized meta payload is refused by both routes before it is read`() {
+        val declared = MAX_IN_MEMORY_BOX_BYTES + IsoBmffBox.HEADER_SIZE + 8
+        val oversizedMeta =
+            HeicTestData.concat(
+                HeicTestData.ftyp(),
+                okio.Buffer()
+                    .writeInt(declared.toInt())
+                    .write("meta".toByteArray(Charsets.ISO_8859_1))
+                    .readByteArray(),
+            )
+
+        HeifTestSupport.assertRejectedBothRoutes(oversizedMeta, "more than any reader holds")
+    }
+
+    @Test
     fun `missing or duplicated meta hdlr is refused`() {
         val missingMeta =
             HeicTestData.concat(
