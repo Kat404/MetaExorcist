@@ -168,7 +168,8 @@ ruff check tools/ && ruff format --check tools/ && ty check tools/
   `odd/tasks/pre-release-hardening.md`: T1+T7 `dbe7eb6`, T2 `c2559fe`, T3 `3c08f14`, T4 `3cb4e31`,
   T5 `8c64fe0`, T6 `88f5cfb`, T8+T9 `5d1ee37`, `8ecfd55`, `ee9c118`, `951dd06`, `5e3b420`.
   Verificación independiente `gentle-ai-verify`: S1–S7/S9 PASS, S8 con 1 blocker documental
-  corregido en `5e3b420`, advisory HEIC udta/uuid corregido en `951dd06`; recheck pendiente.
+  corregido en `5e3b420`, advisory HEIC udta/uuid corregido en `951dd06`; recheck en `24a23fc`
+  **0 blockers** y advisory funcional de `qa-acceptance --include-large` corregido en `eae0ef0`.
   Checks observados: `just check`, `just test`, `just qa`, `just coverage` (core 89/80, data-iso
   90/81) y `ruff`/`format`/`ty` verdes; `just qa-acceptance` → 6 PASS · 0 FAIL · 2 NO PROBADO
   (criterio 8 diferido a `qa-large`); `just fixtures` generó y verificó

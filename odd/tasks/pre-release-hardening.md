@@ -51,7 +51,7 @@
 | `T7` | Fallo de fixtures derivados propaga | S7 | inline | ✅ **Hecho 2026-12-17** — `dbe7eb6` (junto a T1); `TOTAL_FAILS` y comprobación de los 5 derivados |
 | `T8` | Verdad en README/SECURITY/AGENTS | S8 | inline | ✅ **Hecho 2026-12-17** — `5d1ee37`; app real, spool, `qa-sei`, SDK de `:app`, API de `:app`, coverage |
 | `T9` | CHANGELOG al día | S9 | inline | ✅ **Hecho 2026-12-17** — `5d1ee37`; HEIC/TELEM/pantalla y fixes bajo Unreleased |
-| `T10` | Cierre: `just qa`, verificación independiente Risk 1/6, commit final | S10 | inline | 🟡 en curso — `gentle-ai-verify` sobre `ee9c118`: S1–S7/S9 PASS, S8 con 1 blocker documental (corregido en `5e3b420`), advisory HEIC udta/uuid corregido en `951dd06`; recheck pendiente. `just check`, `just test`, `just qa`, `just qa-acceptance`, `just coverage`, `ruff`/`ty` verdes |
+| `T10` | Cierre: `just qa`, verificación independiente Risk 1/6, commit final | S10 | inline | ✅ **Hecho 2026-12-17** — recheck de `gentle-ai-verify` en `24a23fc`: S8 resuelto, HEIC udta/uuid correcto y cubierto, **0 blockers**; advisories restantes: `qa-acceptance --include-large` corregido y tests HEIC spool/unbounded añadidos en `eae0ef0`. `just check`, `just test`, `just qa`, `just qa-acceptance`, `just coverage`, `ruff`/`ty` verdes; espejo Engram guardado |
 
 ## Log
 
@@ -95,4 +95,13 @@
   `udta`/`uuid` top-level de HEIC sobrevivían en ambas rutas, corregido en `951dd06` con test.
   Advisories de cobertura endurecidos en `951dd06` (metadata truncada, caja unbounded >16 MiB,
   todos los dominios de backup, grafías XMP extra, gate de `--include-large`). Observado: `just
-  coverage` → `:core` 89 %/80 %, `:data-iso` 90 %/81 %. Recheck pendiente limitado a los blockers.
+  coverage` → `:core` 89 %/80 %, `:data-iso` 90 %/81 %.
+
+- **L5** — 2026-12-17, recheck de `gentle-ai-verify` sobre `24a23fc`: **(a) S8 RESUELTO**;
+  **(b) udta/uuid top-level de HEIC correcto en ambas rutas** (probe 5/5: meta+mdat, spool-active,
+  unbounded, truncado); **(c) sin blockers nuevos**; (d) solo advisories: `qa-acceptance
+  --include-large` fallaba por receta sin args (corregido en `eae0ef0` con `*args`), test HEIC
+  omitía spool-active/unbounded (añadidos en `eae0ef0`), espejo Engram pendiente (guardado).
+  Cierre observado en `eae0ef0`: `just check` ✅, `just qa` ✅, `ruff`/`format`/`ty` ✅; `just
+  qa-acceptance` (sin args) `6 PASS · 0 FAIL · 2 NO PROBADO`; `just --dry-run qa-acceptance
+  --include-large` muestra `python3 tools/acceptance.py --include-large`.
