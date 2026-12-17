@@ -140,7 +140,12 @@ estrellas.
   (1.06 GiB, heap 64m, 350 frames idénticos, `framemd5 sha256 6faa...819b`, 56.3 s) pero el paso
   falló al final por `chmod -R a+rX /out` (el directorio es del UID del runner, no del contenedor).
   **Corrección**: `install -m 0644` de los tres ficheros a `/out/` sin tocar permisos del
-  directorio; pendiente PR y nuevo run.
+  directorio (PR #90, main `7463c80`).
+- Tercer run (`49968872050`, main `7463c80`): **SUCCESS** en 2m16s. `qa-large`: 1.06 GiB, heap
+  64m, 350 frames con digests idénticos, `framemd5_sha256 6faa5899512614c9e8d53e91220650ac90e82a37b6af92603d881d097c30819b`,
+  tiempo 45.2 s. Artefacto `qa-large-result` descargado: `result.txt`, `qa-large.log`,
+  `framemd5-original.txt` y `framemd5-clean.txt`; `sha256sum` de ambos listados coincide con
+  `result.txt`. El resumen del run lleva el log y el disco libre tras limpiar el contenedor.
 
 ## Log
 
@@ -177,3 +182,11 @@ estrellas.
   real (`49966127445`) falló por `/repo` no escribible desde el contenedor (UID runner ≠ builder).
   Corregido en rama `fix/qa-large-container-run`: `/src` read-only + copia a `/work/repo` + salida
   a `$RUNNER_TEMP/qa-large-result`; contrato actualizado y pendiente PR/re-dispatch.
+
+- **L7** — 2026-12-17, PR #89 mergeado (`8a90aac`) y relanzado el workflow: el segundo run
+  (`49967361249`) ya pasó `just qa-large` dentro del contenedor (350 frames idénticos, 56.3 s)
+  pero falló en `chmod -R a+rX /out`; corregido con `install -m 0644` en PR #90 (`7463c80`) y el
+  tercer run (`49968872050`) quedó **SUCCESS** en 2m16s con artefacto y resumen verificados.
+
+- **L8** — 2026-12-17, auditoría de cierre de #48: se añade a este registro la evidencia del run
+  final `49968872050` y el estado real del workflow en `main`.
