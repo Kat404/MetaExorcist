@@ -95,7 +95,7 @@ odd/tasks/f5-verification-tooling.md
 | `F3` | API estable: `abiValidation` del KGP, con un `apiDump` revisado a mano | Fase 3 | inline | ✅ **Hecho 2026-12-12** |
 | `F4` | detekt 2.x, después de F1 (sin resolución de tipos la migración **pierde** reglas) | Fase 4 | inline | ✅ **Hecho 2026-12-11** |
 | `F5` | Pruebas basadas en propiedades con **jqwik**, una por parser | Fase 5 | inline | ✅ **Hecho 2026-12-11** |
-| `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | 🟡 **3 de 4, 2026-12-12** — la imagen en GHCR queda para otra unidad ✓ |
+| `F6` | CI: `dependabot`, `dependency-review`, CodeQL y la imagen en GHCR por digest | Fase 6 | inline | ✅ **Hecho 2026-12-17** — capa de seguridad (2026-12-12) + imagen GHCR publicada y consumida por digest (`publish-image.yml` / `ci.yml`) |
 
 **Declaración de ruta**: todo inline, y en este orden. `F2` y `F4` tocan `tools/` y el build, así que
 van detrás de `F1` ✓. `F4` **no** puede empezar hasta que `F1` esté mergeada: sin resolución de
@@ -313,7 +313,6 @@ build de la imagen ✗, y esto quita la **razón** por la que el gate suffería 
 el bucle sigue existiendo ✗.
 
 
-<<<<<<< HEAD
 ### Work unit 5 — F3: la API congelada, y el congelador ejecutándose (2026-12-12)
 
 **Qué**: la **validación de ABI del propio Kotlin Gradle Plugin** ✓ activada en `:core` y `:data-iso` ✓.
@@ -364,7 +363,7 @@ de **firma** no rompe ninguna prueba ✓, porque ninguna prueba mira las firmas 
 —riesgo medio **no se revisa solo** ✓, y queda pendiente hasta que haya una commit de riesgo alto ✓
 o que el owner la pida ✓. La señal que da el assessment es `executable_change` ✓, y el diff **no
 tiene ningún cambio de modo** ✓ (los ficheros nuevos son `100644` ✓).
-=======
+
 ### Work unit 6 — F6 (parte): la capa de seguridad de la CI (2026-12-12)
 
 **Qué**: tres capas nuevas junto a la puerta ✓, cada una respondiendo a una pregunta distinta ✓:
@@ -403,7 +402,22 @@ pasa con la puerta cuando la imagen ya no se construye ✓.
 
 **La superficie de edición se amplía** ✓ (la de la issue era la de las fases 1-5 ✓): los tres
 ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
->>>>>>> 4588a3a (feat(ci): la capa de seguridad de la CI — dependabot, dependency-review y CodeQL)
+
+### Work unit 7 — F6 (resto): la imagen de QA en GHCR por digest (2026-12-17)
+
+**Qué**: `publish-image.yml` construye y publica `ghcr.io/kat404/metaexorcist:ci` en cada push a
+`main` (y por `workflow_dispatch`); `ci.yml` resuelve el digest de esa etiqueta y ejecuta la imagen
+**por digest**, con fallback a construirla desde el checkout si no existe o si su SDK no coincide con
+el pin `CMDLINE_TOOLS_REVISION` del repo. La imagen es el toolchain (JDK, SDK de Android, Gradle); el
+código bajo prueba sigue siendo el del checkout montado read-only. `CiContractTest` pinea el selector
+de imagen, el namespace de caché `gradle-gate-` separado de CodeQL y el montaje read-only de la
+caché.
+
+**Evidencia**: `publish-image.yml` y `ci.yml` en `main`; run `Publish the QA image` de `main`
+`49957415303` en success con `SDK instalado: Pkg.Revision=24.0` y digest publicado
+`sha256:4e2cb36d...291ef`; el run de `qa-large` `49968872050` usó
+`ghcr.io/kat404/metaexorcist:ci@sha256:471d0a8b...43b6`; los workflows de CI/CodeQL/Dependency
+review llevan meses verdes en PRs y `main`. Esta unidad cierra la última casilla de F6.
 
 ## Log
 
@@ -418,7 +432,6 @@ ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
   aparece ni un hallazgo nuevo» ✓ — medido: **0 hallazgos** en las cuatro tareas ✓. Y la diferencia
   entre la tarea ciega y la que ve **no** es de configuración: se midió con un fichero sonda ✓ (§
   Work unit 1).
-<<<<<<< HEAD
 - **L4 — 2026-12-12, la pieza elegida por el owner** (verbatim de la `question`): "#48 fase 3 —
   abiValidation (Recomendado)". Los otros eran **#20 partida** (SAF + la pantalla sin el
   dispositivo), **#48 fase 6** (la capa de seguridad de la CI) y **#29** (el criterio 8 en la CI).
@@ -433,7 +446,6 @@ ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
      los ficheros de build ✓ de la superficie ✓.
   **`Containerfile.ci` NO ha hecho falta tocarlo** ✓: la validación **no descarga artefactos
   nuevos** ✓, así que el warm de la imagen sigue cubriéndolo ✓ y no nace un 429 nuevo ✓.
-=======
 - **L5 — 2026-12-12, la fase 6 empezada, y por qué se parte en dos.** El owner eligió la fase 6 ✓
   por `question` ✓. **Se parte** ✓ porque uno de sus cuatro puntos **rediseña la puerta** ✓ —la
   imagen en GHCR consumida por digest ✓ dejaría de construirse en cada corrida ✓, y con ella
@@ -447,4 +459,10 @@ ficheros nuevos de `.github/` ✓ y `AGENTS.md` ✓.
   cada PR ✓. Por eso lo que se mide es **que el workflow hace lo que dice** ✓: el comando de build
   se ejecutó aquí ✓, las versiones de las actions se leyeron de la API ✓, y el build reintenta
   como el warm de la imagen ✓.
->>>>>>> 4588a3a (feat(ci): la capa de seguridad de la CI — dependabot, dependency-review y CodeQL)
+- **L6 — 2026-12-17, auditoría de cierre de #48** (eligió el owner por `question`): se verificó
+  cada fase con evidencia ejecutada —`just lint` 0 hallazgos, `:core:detekt`/`:data-iso:detekt`
+  `SKIPPED`, `:core:check --dry-run` incluye `detektMain`/`detektTest`/`checkKotlinAbi`/`koverVerify`,
+  `just coverage` lee XML de Kover (89 %/90 %), dumps ABI commiteados, propiedades jqwik en
+  `IsoBmffParserProperties`/`SanitizerProperties`, `.github/dependabot.yml`,
+  `dependency-review.yml`, `codeql.yml`, `publish-image.yml` y `ci.yml` por digest—. Se limpiaron
+  los marcadores de conflicto que quedaban en este documento y se cerró la casilla GHCR de F6.
