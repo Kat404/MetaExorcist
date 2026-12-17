@@ -142,7 +142,11 @@ object IsoBmffFileSanitizer {
                                 "declares ${box.totalSize} bytes, $available available",
                         )
                     }
-                    writeZeroedFree(box.totalSize, sink)
+                    if (box.extendsToEnd) {
+                        writeZeroedFreeToEnd(box.totalSize, sink)
+                    } else {
+                        writeZeroedFree(box.totalSize, sink)
+                    }
                 }
                 moov == null -> {
                     copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())

@@ -166,6 +166,52 @@ class IsoBmffSeekableRouteTest {
     }
 
     @Test
+    fun `the two routes zero top-level metadata after mdat while a spool is active`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                wireOf("mdat", ByteArray(64) { 0x43 }),
+                wireOf("meta", "SPOOLED-META-SECRET".toByteArray()),
+                wireOf("udta", "SPOOLED-UDTA-SECRET".toByteArray()),
+                uuidWireOf("SPOOLED-UUID-SECRET".toByteArray()),
+                moovWithUdta(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the spooled metadata must match on both routes")
+        for (secret in listOf("SPOOLED-META-SECRET", "SPOOLED-UDTA-SECRET", "SPOOLED-UUID-SECRET")) {
+            val marker = secret.toByteArray(Charsets.US_ASCII).toList()
+            assertFalse(
+                streamed.toList().windowed(marker.size).any { it == marker },
+                "$secret survived while spooling",
+            )
+        }
+    }
+
+    @Test
+    fun `the two routes zero an unbounded top-level metadata box the same way`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                moovWithUdta(),
+                byteArrayOf(0, 0, 0, 0),
+                "meta".toByteArray(Charsets.US_ASCII),
+                "UNBOUNDED-META-SECRET".toByteArray(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the unbounded metadata must match on both routes")
+        assertFalse(
+            streamed.toList().windowed(9).any { it == "UNBOUNDED".toCharArray().toList() },
+            "unbounded metadata survived",
+        )
+    }
+
+    @Test
     fun `the two routes produce the same bytes with the moov first`() {
         val file = fileWithMoovFirst()
 

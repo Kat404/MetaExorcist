@@ -33,6 +33,19 @@ internal fun writeZeroedFree(
     writeZeros(sink, total - headerSize)
 }
 
+/** Writes a `free` box that declares size 0 (runs to the end) and zero-fills exactly [total] bytes. */
+internal fun writeZeroedFreeToEnd(
+    total: Long,
+    sink: BufferedSink,
+) {
+    if (total < IsoBmffBox.HEADER_SIZE) {
+        throw IsoBmffParseException("Box declares $total bytes, fewer than an 8-byte box header")
+    }
+    sink.writeInt(0)
+    sink.write("free".toByteArray(Charsets.ISO_8859_1))
+    writeZeros(sink, total - IsoBmffBox.HEADER_SIZE)
+}
+
 internal fun writeZeros(
     sink: BufferedSink,
     count: Long,
