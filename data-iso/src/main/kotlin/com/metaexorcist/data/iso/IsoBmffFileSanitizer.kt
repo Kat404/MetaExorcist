@@ -147,7 +147,7 @@ private const val TYPE_MOOF = "moof"
 private const val TYPE_MDAT = "mdat"
 private const val SPOOL_PREFIX = "metaexorcist-telem-"
 private const val SPOOL_SUFFIX = ".tmp"
-private const val MAX_HEADER_BYTES = 32
+internal const val MAX_HEADER_BYTES = 32
 private const val UNBOUNDED = Long.MAX_VALUE
 
 /**
@@ -304,13 +304,13 @@ private class StreamingFilePass(
     }
 }
 
-private class Spool(
+internal class Spool(
     val file: File,
     val sink: BufferedSink,
     val startOffset: Long,
 )
 
-private fun createSpoolFile(): File {
+internal fun createSpoolFile(prefix: String = SPOOL_PREFIX): File {
     if ("posix" !in FileSystems.getDefault().supportedFileAttributeViews()) {
         throw IsoBmffParseException(
             "Temporary telemetry spool requires POSIX owner-only permissions, which this filesystem does not support",
@@ -319,7 +319,7 @@ private fun createSpoolFile(): File {
     val permissions = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
     val file =
         try {
-            Files.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX, permissions).toFile()
+            Files.createTempFile(prefix, SPOOL_SUFFIX, permissions).toFile()
         } catch (_: UnsupportedOperationException) {
             throw IsoBmffParseException(
                 "Temporary telemetry spool cannot apply POSIX owner-only permissions",
@@ -329,11 +329,11 @@ private fun createSpoolFile(): File {
     return file
 }
 
-private fun deleteSpoolFile(file: File) {
+internal fun deleteSpoolFile(file: File) {
     if (!file.delete() && file.exists()) file.deleteOnExit()
 }
 
-private fun spoolFailure(failure: IOException): IsoBmffParseException =
+internal fun spoolFailure(failure: IOException): IsoBmffParseException =
     IsoBmffParseException("Temporary telemetry spool failed: ${failure.message ?: failure::class.java.simpleName}")
 
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
@@ -356,7 +356,7 @@ private fun refuseMultipleMoovsWithTelemetry(): Nothing =
     )
 
 /** Every top-level box of [input], located by reading **only** their headers. */
-private fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
+internal fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
     val boxes = mutableListOf<LocatedBox>()
     var offset = 0L
     while (offset < input.size) {
@@ -373,12 +373,12 @@ private fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
     return boxes
 }
 
-private fun readHeaderAt(
+internal fun readHeaderAt(
     input: IsoBmffSeekableInput,
     offset: Long,
 ): IsoBmffHeader = IsoBmffHeader.read(input.openAt(offset, MAX_HEADER_BYTES.toLong()).buffer())
 
-private fun copyRange(
+internal fun copyRange(
     input: IsoBmffSeekableInput,
     box: LocatedBox,
     sink: BufferedSink,
@@ -418,13 +418,13 @@ private fun verifyMoovSnapshots(
     }
 }
 
-private fun peekHeader(source: BufferedSource): IsoBmffHeader {
+internal fun peekHeader(source: BufferedSource): IsoBmffHeader {
     val peek = source.peek()
     peek.request(MAX_HEADER_BYTES.toLong())
     return IsoBmffHeader.read(peek)
 }
 
-private data class LocatedBox(
+internal data class LocatedBox(
     val offset: Long,
     val totalSize: Long,
     val type: String,

@@ -66,25 +66,28 @@ jobs:
       # which carries the Gradle cache baked in so the gate can run without network. This one does not
       # —it has it mounted— and they are two different images with the same gate.
       #
-      # A published image is used only if its SDK revision matches the checkout's pin. Otherwise the
-      # image is built from this checkout: an old published toolchain must not let a pin change pass
-      # with a green gate that never ran the new SDK.
+      # A published image is used only if its SDK revision and its libheif version match the
+      # checkout's pins. Otherwise the image is built from this checkout: an old published toolchain
+      # must not let a pin change pass with a green gate that never ran the new SDK or `heif-enc`.
       - name: The QA image, from the registry
         id: image
         run: |
           set -euo pipefail
           IMAGE="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):ci"
           expected_rev=$(sed -n 's/^CMDLINE_TOOLS_REVISION=\([^[:space:]]*\).*/\1/p' tools/install-android-sdk.sh | head -1)
+          expected_heif=$(sed -n 's/.*libheif=\([^[:space:]\\]*\).*/\1/p' Containerfile.ci | head -1)
           build=0
           if podman pull "$IMAGE"; then
             digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE")
             published_rev=$(podman run --rm "$IMAGE" sed -n 's/^Pkg\.Revision=//p' \
               /opt/android-sdk/cmdline-tools/latest/source.properties 2>/dev/null | tr -d '\r' | head -1 || true)
-            if [ -n "$expected_rev" ] && [ "$published_rev" = "$expected_rev" ]; then
-              echo "The published image, by digest: $IMAGE@$digest (SDK $published_rev)"
+            published_heif=$(podman run --rm "$IMAGE" heif-enc --version 2>/dev/null | head -1 | tr -d '\r' || true)
+            if [ -n "$expected_rev" ] && [ "$published_rev" = "$expected_rev" ] \
+              && [ -n "$expected_heif" ] && [ "$published_heif" = "$expected_heif" ]; then
+              echo "The published image, by digest: $IMAGE@$digest (SDK $published_rev, libheif $published_heif)"
               echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning::The published QA image has SDK ${published_rev:-unknown}, checkout pins ${expected_rev:-unknown}; building it."
+              echo "::warning::The published QA image has SDK ${published_rev:-unknown} and libheif ${published_heif:-unknown}, checkout pins ${expected_rev:-unknown} and ${expected_heif:-unknown}; building it."
               build=1
             fi
           else

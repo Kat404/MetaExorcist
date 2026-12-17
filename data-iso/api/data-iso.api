@@ -93,3 +93,9 @@ public final class com/metaexorcist/data/iso/IsoBmffTreeReader$Companion {
 	public final fun getCONTAINER_TYPES ()Ljava/util/Set;
 }
 
+public final class com/metaexorcist/data/iso/IsoHeifFileSanitizer {
+	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoHeifFileSanitizer;
+	public final fun sanitizeReporting (Lokio/BufferedSource;Lokio/BufferedSink;)Z
+	public final fun sanitizeSeekableReporting (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Z
+}
+

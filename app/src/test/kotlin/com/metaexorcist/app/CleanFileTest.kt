@@ -51,14 +51,14 @@ class CleanFileTest {
     @Test
     fun `a format known but not supported yet maps to its message and is not logged`() {
         val logged = mutableListOf<Throwable>()
-        val failure = SanitizationException.FormatNotYetSupported(FileFormat.HEIF)
+        val failure = SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF)
 
         val result =
             CleanFile(sanitize = { _, _ -> throw failure }, log = { logged += it })
                 .run(openInput = { ClosingSource() }, openOutput = { ClosingSink() })
 
         assertEquals(CleanResult.Failed(UserMessage.of(failure), domain = true), result)
-        assertTrue(logged.isEmpty(), "un fichero HEIC es el fichero del usuario, no un informe nuestro")
+        assertTrue(logged.isEmpty(), "un fichero no soportado es del usuario, no un informe nuestro")
     }
 
     @Test

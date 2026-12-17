@@ -130,11 +130,16 @@ class FragmentRefusalProbesTest {
         assertEquals(FileFormat.JPEG, Sanitizer.sanitize(jpgIn, jpgOut))
         assertTrue(jpgOut.size > 0)
 
-        val heif = ftyp("heic")
+        val heif = SyntheticFixtures.bytes("heic-metadata.heic")
+        val heifOut = Buffer()
+        assertEquals(FileFormat.HEIF, Sanitizer.sanitize(Buffer().write(heif), heifOut))
+        assertTrue(heifOut.size > 0)
+
+        val malformedHeif = ftyp("heic")
         val failure =
             assertThrows(SanitizationException::class.java) {
-                Sanitizer.sanitize(Buffer().write(heif), Buffer())
+                Sanitizer.sanitize(Buffer().write(malformedHeif), Buffer())
             }
-        assertTrue(failure is SanitizationException.FormatNotYetSupported && failure.format == FileFormat.HEIF)
+        assertTrue(failure is SanitizationException.MalformedFile, failure.toString())
     }
 }

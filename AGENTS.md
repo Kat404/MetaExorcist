@@ -18,6 +18,13 @@ without reading the media** —96 bytes, three headers— which is why `Sanitize
 and **the whole gate** exercises it on every run. If you touch one of the two routes, the other has
 to keep giving the same result.
 
+HEIC/HEIF (`ISO-1.7`) has its own sanitizer, `IsoHeifFileSanitizer`, and the same two routes: it
+removes the `Exif` and XMP (`mime` + `application/rdf+xml`) items from `meta`/`iinf`/`iloc`/`iref`,
+zeroes their bytes in `mdat` or `idat`, and pads `meta` with a `free` box to keep its original
+length. The real fixture is `heic-metadata.heic`, generated with `heif-enc` and `exiftool` by
+`tools/heic-fixtures.py`; `IsoHeifSanitizerTest` measures both routes on the same bytes, including
+`mdat` before `meta`.
+
 **The architectural fact that decides everything else:** `:data-iso` is a **separate** JVM module, not
 a package inside `:app` (decision D3b). That is why the suite runs without the Android SDK. When the
 suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
@@ -262,10 +269,10 @@ camera that ran out of battery, or from someone who wants to break it. A suite o
 fixtures** only covers the shapes somebody thought of; the four defects of the last review are exactly
 the class a **generator** finds and a fixture does not.
 
-That is why there are two test classes using `jqwik` (`IsoBmffParserProperties` and
-`SanitizerProperties`), and the property is always the same: **no random input escapes an exception
-that is not the domain's own** —`IsoBmffParseException` in the engine, `SanitizationException` at the
-door. Each one runs **300 tries** ✓.
+That is why there are three test classes using `jqwik` (`IsoBmffParserProperties`,
+`IsoHeifParserProperties` and `SanitizerProperties`), and the property is always the same: **no
+random input escapes an exception that is not the domain's own** —`IsoBmffParseException` in the
+engine, `SanitizationException` at the door. Each one runs **300 tries** ✓.
 
 If one ever fails, jqwik prints the **seed** of the example ✓: that seed is the regression test, and
 it is pinned in the class. That is why the classes explain in their KDoc how one is pinned.
@@ -381,13 +388,13 @@ Things you only learn by running the image:
   not know `[group]` nor `[doc]` and fails the whole justfile with `Unknown attribute 'group'`. Arch
   brings `just` 1.59, the same version that runs on the maintainer's machine.
 - **The bytes of a fixture are a function of the toolchain that generated them.** That is why the image
-  pins `ffmpeg=2:9.1` and `perl-image-exiftool=13.68` —the same ones as the host— and **verifies those
-  versions during the build**, so that an image with the same name but a different ffmpeg does not
-  pass. The pins go **by family and without the pkgrel**: Arch rebuilds packages without changing the
-  upstream version, and a pin with a pkgrel breaks on every rebuild even though the bytes do not
-  change. **When upstream moves a version, the pin and the host move with it**: a pin that no longer
-  resolves does not degrade the image, it removes it. Measured 2026-12-13 — Arch published
-  `perl-image-exiftool` 13.68, the image stopped building (`target not found:
+  pins `ffmpeg=2:9.1`, `perl-image-exiftool=13.68` and `libheif=1.23.7` —the same ones as the host— and
+  **verifies those versions during the build**, so that an image with the same name but a different
+  ffmpeg or `heif-enc` does not pass. The pins go **by family and without the pkgrel**: Arch rebuilds
+  packages without changing the upstream version, and a pin with a pkgrel breaks on every rebuild even
+  though the bytes do not change. **When upstream moves a version, the pin and the host move with it**:
+  a pin that no longer resolves does not degrade the image, it removes it. Measured 2026-12-13 — Arch
+  published `perl-image-exiftool` 13.68, the image stopped building (`target not found:
   perl-image-exiftool=13.65`), and `publish-image` went red on `main` together with every PR that had
   to build it.
 - **The `COPY` instructions use absolute paths.** If the destination depends on the `WORKDIR`, a

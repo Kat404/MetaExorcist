@@ -252,7 +252,8 @@ def criterion_7_seekable_matches_non_seekable():
     The engine has two routes since `ISO-1.8`: one that reads a file by offset, and one that walks a
     stream it cannot rewind. The proof is a test that runs the same file through both and compares the
     bytes, plus the byte counter that shows the seekable route finds the `moov` without reading the
-    media. A criterion proved by reading the code would not be a criterion.
+    media. `IsoHeifSanitizerTest` adds the same parity measurement for HEIC (`ISO-1.7`). A criterion
+    proved by reading the code would not be a criterion.
     """
     proc = subprocess.run(
         [
@@ -263,6 +264,8 @@ def criterion_7_seekable_matches_non_seekable():
             "--console=plain",
             "--tests",
             "com.metaexorcist.data.iso.IsoBmffSeekableRouteTest",
+            "--tests",
+            "com.metaexorcist.data.iso.IsoHeifSanitizerTest",
         ],
         capture_output=True,
         text=True,

@@ -20,7 +20,7 @@ class UserMessageTest {
         val messages =
             listOf(
                 SanitizationException.UnsupportedFormat("x"),
-                SanitizationException.FormatNotYetSupported(FileFormat.HEIF),
+                SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF),
                 SanitizationException.MalformedFile(IllegalStateException("y")),
                 SanitizationException.ReadFailed(java.io.IOException("z")),
             ).map { UserMessage.of(it) }
@@ -34,10 +34,10 @@ class UserMessageTest {
 
     @Test
     fun `a format that is known but not supported yet says which one`() {
-        val message = UserMessage.of(SanitizationException.FormatNotYetSupported(FileFormat.HEIF))
+        val message = UserMessage.of(SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF))
 
         assertTrue(
-            message.contains(FileFormat.HEIF.name),
+            message.contains(FileFormat.ISO_BMFF.name),
             "el mensaje tiene que decir QUÉ formato es, no un 'no soportado' plano: $message",
         )
     }
@@ -47,7 +47,7 @@ class UserMessageTest {
         val messages =
             listOf(
                 SanitizationException.UnsupportedFormat("x"),
-                SanitizationException.FormatNotYetSupported(FileFormat.HEIF),
+                SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF),
                 SanitizationException.MalformedFile(IllegalStateException("y")),
                 SanitizationException.ReadFailed(java.io.IOException("z")),
             ).map { UserMessage.of(it) }
@@ -98,6 +98,11 @@ class UserMessageTest {
         assertTrue(
             UserMessage.of(FileFormat.ISO_BMFF).contains("vídeo"),
             "el vídeo se dice que es un vídeo: ${UserMessage.of(FileFormat.ISO_BMFF)}",
+        )
+        assertTrue(
+            UserMessage.of(FileFormat.HEIF).contains("foto") &&
+                UserMessage.of(FileFormat.HEIF).contains("HEIC"),
+            "el HEIC se dice que es una foto HEIC: ${UserMessage.of(FileFormat.HEIF)}",
         )
     }
 }

@@ -100,6 +100,10 @@ class CiContractTest {
             workflow.contains("CMDLINE_TOOLS_REVISION"),
             "the image selector does not compare the image SDK with the checkout pin",
         )
+        assertTrue(
+            workflow.contains("libheif=") && workflow.contains("heif-enc --version"),
+            "the image selector does not compare the image libheif with the checkout pin",
+        )
     }
 
     @Test
@@ -118,7 +122,14 @@ class CiContractTest {
                 case "${'$'}{1:-}" in
                   pull) exit "${'$'}{FAKE_PODMAN_PULL:-0}" ;;
                   image) echo "sha256:fake"; exit 0 ;;
-                  run) echo "${'$'}{FAKE_PODMAN_REV:-24.0}"; exit 0 ;;
+                  run)
+                    case "${'$'}*" in
+                      *source.properties*) echo "${'$'}{FAKE_PODMAN_REV:-24.0}" ;;
+                      *heif-enc*) echo "${'$'}{FAKE_PODMAN_HEIF:-1.23.7}" ;;
+                      *) exit 1 ;;
+                    esac
+                    exit 0
+                    ;;
                   build) [ "${'$'}{FAKE_PODMAN_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0 ;;
                   create) echo "fake-container"; exit 0 ;;
                   cp) exit 0 ;;

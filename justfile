@@ -67,6 +67,9 @@ doctor:
     echo "── Generators and oracles ──"; \
     if command -v ffmpeg >/dev/null; then ok ffmpeg "$(ffmpeg -version 2>&1 | head -1)"; else missing ffmpeg "generate-fixtures.sh and qa-playback need it"; fi; \
     if command -v ffprobe >/dev/null; then ok ffprobe "present"; else missing ffprobe "qa-playback needs it"; fi; \
+    if command -v heif-enc >/dev/null; then ok heif-enc "$(heif-enc --version | head -1)"; else missing heif-enc "generate-fixtures.sh needs libheif"; fi; \
+    if command -v heif-info >/dev/null; then ok heif-info "$(heif-info --version | head -1)"; else missing heif-info "generate-fixtures.sh needs libheif"; fi; \
+    if command -v heif-dec >/dev/null; then ok heif-dec "$(heif-dec --version | head -1)"; else missing heif-dec "generate-fixtures.sh needs libheif"; fi; \
     if [ -x /usr/bin/vendor_perl/exiftool ]; then ok exiftool "$(/usr/bin/vendor_perl/exiftool -ver) (vendor path, NOT in PATH)"; \
     elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
     else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
