@@ -107,7 +107,7 @@ AGENTS.md
 | `T2` | `IsoBmffMoovSanitizer`: reemplazo del `trak` por `free` zeroed del mismo tamaño y recogida de rangos; prueba en `IsoBmffTelemetryTest` | S4 | inline | ✅ **Hecho 2026-12-15** — `sanitizeWithTelemetry`, rango y `free` same-size |
 | `T3` | `IsoBmffFileSanitizer`: puesta a cero de rangos en `mdat` en ambas rutas, spool temporal para `mdat` antes de `moov`, validación y misma salida; pruebas de rutas y fichero | S5, S6 | inline | ✅ **Hecho 2026-12-15** — `SampleRanges`, `StreamingFilePass`, seekable |
 | `T4` | Fixture `telemetry-gpmd.mp4` en `mp4-fixtures.py`/generador con autoverificación y `ffprobe`/decodificación; evidencia | S2, S3 | inline | ✅ **Hecho 2026-12-15** — `ffprobe` ve `data,gpmd`; clean sólo `video,avc1`; `framemd5` idéntico |
-| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | 🟡 **Dos majors de CodeRabbit corregidos y verdes en local 2026-12-17** — pendiente push, CI y merge del PR #85 |
+| `T5` | Checks: `just test`, `just qa`, `ruff/ty`, `just qa-manifest`; verificación independiente; esperar a CodeRabbit en el PR | S1, S4, S5 | inline | ✅ **Hecho 2026-12-17** — PR #85 mergeado en `main` (`c50d11b`); CI/CodeQL/analyze/gate y publish-image verdes sobre `75a4c1a` |
 
 ## Progreso
 
@@ -269,11 +269,16 @@ just qa-manifest
   (8 en `IsoBmffTelemetryStructuresTest`). Evidencia local: `:data-iso:check :core:check` ✓, `just
   qa` ✓, `just qa-acceptance` ✓ (7 PASS · 0 FAIL · 1 NO PROBADO), `ruff`/`format`/`ty` ✓.
 
-## Pendiente (2026-12-17)
+- **L9** — 2026-12-17, PR #85 mergeado en `main` (`c50d11b`) con `d093b9f` y `75a4c1a`; CI,
+  CodeQL, analyze y gate verdes sobre `75a4c1a`, y `just qa` verde en `main` tras ambos merges.
+  CodeRabbit revisó `d093b9f` (revisión `6383476380`) y para `75a4c1a` quedó en `skipping`
+  (`manual review required for this OSS repository`); no quedan hallazgos abiertos. Rama
+  `feat/telem` eliminada.
 
-- **PR #85** (`feat/telem`): los majors de las revisiones CodeRabbit `6346595599` y `6383476380`
-  quedan aplicados y verdes en local (`:data-iso:check :core:check`, `just qa`, `just
-  qa-acceptance`, `ruff`/`ty`); pendiente push, nueva revisión/CI y mergear.
+## Estado final (2026-12-17)
+
+- **PR #85** (`feat/telem`): **mergeado** en `main` (`c50d11b`); commits `d093b9f` y `75a4c1a`
+  incluidos. Rama local y remota eliminada.
 - Hallazgos menores ya atendidos/documentados: `sanitize` público de `moov` deja visible la pista de
   telemetría (solo el pasillo de fichero excise), spool atómico POSIX (rechazo en no-POSIX), caché de
   rangos, cursor/binaria, `verifyMoovSnapshots` traduce IOException y `justfile` es input de
