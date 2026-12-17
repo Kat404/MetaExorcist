@@ -453,12 +453,13 @@ qa-acceptance: qa-files
 # can appear, and the sanitizer removes the whole `meta` box, so the clean file does not carry it. It
 # is in EXPECTED because that is exactly what happens: the sanitizer removes it. Exiftool 13.65
 # (and every version since) started emitting this notice and 13.55 did not, which is why the field
-# was not on the list.
+# was not on the list. `MetaFormat` is the sample-entry format mat2 reports for the telemetry fixture's
+# `gpmd` track; TELEM excises the track, so the field disappears from the clean file.
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
     @STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
-    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning)$'; \
+    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat)$'; \
     unclassified=0; \
     for orig in "$QA_DIR"/orig-*.mp4; do \
       [ -e "$orig" ] || continue; \
@@ -580,12 +581,13 @@ qa-fast: test qa-playback
     @echo ""
     @echo "✓ suite green and media intact — ready to commit"
 
-# Full pre-push gate: qa-fast plus the differential oracle, the image gate and the build.
-# `build` runs BEFORE `qa-manifest`: the permissions gate checks the merged manifest the Android
-# plugin produces, not only the source manifest, so the APK surface has to exist when it runs.
+# Full pre-push gate: qa-fast plus the differential oracle, the field allowlist guard, the image gate
+# and the build. `build` runs BEFORE `qa-manifest`: the permissions gate checks the merged manifest
+# the Android plugin produces, not only the source manifest, so the APK surface has to exist when it
+# runs.
 [group('pipeline')]
-[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle` + `qa-image` + `qa-sei` + `build` + `qa-manifest`.')]
-qa: qa-fast qa-tools test-sdk qa-oracle qa-image qa-sei build qa-manifest
+[doc('Pre-push gate: `qa-fast` + `qa-tools` + `test-sdk` + `qa-oracle-fields` + `qa-oracle` + `qa-image` + `qa-sei` + `build` + `qa-manifest`.')]
+qa: qa-fast qa-tools test-sdk qa-oracle-fields qa-oracle qa-image qa-sei build qa-manifest
     @echo ""
     @echo "✓ suite green, media intact, no field that mat2 would know how to remove"
 

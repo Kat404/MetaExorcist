@@ -25,6 +25,16 @@ class JustfileContractTest {
     }
 
     @Test
+    fun `the pre-push gate checks the oracle field allowlist`() {
+        val recipe = justfile.first { it.startsWith("qa:") }
+
+        assertTrue(
+            recipe.contains("qa-oracle-fields"),
+            "the pre-push gate leaves the oracle allowlist drift guard out",
+        )
+    }
+
+    @Test
     fun `the everything gate does not run the image gate twice`() {
         val block = recipeBlock("qa-all")
 

@@ -703,6 +703,25 @@ ffprobe -v trace -i moov-after-mdat.mp4 2>&1 | grep -E "type:'(mdat|moov)'"
 # mdat's offset must be lower than moov's
 ```
 
+## `telemetry-gpmd.mp4`
+
+Derived from `moov-after-mdat.mp4` by `tools/mp4-fixtures.py`: it appends a GoPro `gpmd`
+telemetry track (`hdlr` `meta`, `stsd` entry `gpmd`) to `moov` and two 16-byte samples
+(`GPMF-GPS-SECRET!`, `GPS5-LAT-SECRET!`) to the end of `mdat`, updating `stco`. The video track
+and its offsets are untouched. The telemetry `trak` is appended last because `moov` is the last
+top-level box, so growing it moves no other box.
+
+Confirm:
+
+```sh
+ffprobe -v error -show_entries stream=codec_type,codec_tag_string -of csv=p=0 telemetry-gpmd.mp4
+# video,avc1
+# data,gpmd
+```
+
+The sanitized output must keep the video stream, lose the `data,gpmd` stream, have the two sample
+ranges in `mdat` zeroed and still decode with identical `framemd5`.
+
 ## Determinism
 
 `-fflags +bitexact -flags:v +bitexact -bitexact` zeroes the `mvhd`/`tkhd`/`mdhd`

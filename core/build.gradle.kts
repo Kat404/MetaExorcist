@@ -14,7 +14,7 @@ plugins {
 
 dependencies {
     implementation(libs.kotlin.stdlib)
-    implementation(libs.okio)
+    api(libs.okio)
     // The facade dispatches into the ISO-BMFF engine. `:core` depends on it; the engine never
     // depends back, which is what keeps `:data-iso` testable on its own.
     implementation(project(":data-iso"))
@@ -72,6 +72,7 @@ tasks.test {
     val generated = rootProject.layout.projectDirectory.dir("data-iso/src/test/resources/generated")
     systemProperty("metaexorcist.fixtures", generated.asFile.absolutePath)
     inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("justfile")).withPathSensitivity(PathSensitivity.RELATIVE)
 
     useJUnitPlatform()
     testLogging {

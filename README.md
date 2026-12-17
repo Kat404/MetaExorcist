@@ -21,10 +21,12 @@ The engine works with the ISO-BMFF format (MP4, MOV, 3GP) and removes from its `
 | Recording device and software | the track's metadata |
 | Capture and modification timestamps | the container's and the track's dates |
 | The whole `meta` and `udta` boxes | by construction: nothing that is not video survives |
+| Telemetry tracks (`gpmd`, `djmd`, `mett`, `subt` handler) | the `trak` becomes a zeroed `free` box and its samples in `mdat` are zeroed |
 
-And it does it without touching the frames: the content of `mdat` is copied byte for byte, and the
-offset tables (`stco`/`co64`) stay identical to the original's. The video that comes out plays the
-same as the one that went in — that is not a promise, `framemd5` checks it on every gate run.
+And it does it without touching the frames: `mdat` is copied byte for byte except the telemetry
+sample ranges, which are zeroed, and the offset tables (`stco`/`co64`) stay identical to the
+original's. The video that comes out plays the same as the one that went in — that is not a promise,
+`framemd5` checks it on every gate run.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
 and its extended form go, and in place of the Exif block a fresh one comes back carrying nothing
@@ -32,8 +34,10 @@ but the orientation tag — the tag that says which way up the picture is, witho
 viewer outside this tool shows it sideways. The picture itself, from the `SOS` onward, is byte for
 byte the same file.
 
-What it **does not** touch, and why that is right: the frames, the audio track, the subtitles and
-the rest of the media stream. MetaExorcist removes identity, it does not re-encode.
+What it **does not** touch, and why that is right: the frames, the audio track and the rest of the
+media stream — except telemetry tracks (`gpmd`, `djmd`, `mett` and `subt`-handler subtitle tracks,
+which drones use for GPS), whose description and samples are zeroed. MetaExorcist removes identity,
+it does not re-encode.
 
 ## What it does NOT do yet
 
