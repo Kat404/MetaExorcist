@@ -3,9 +3,9 @@
 ![CI](https://github.com/Kat404/MetaExorcist/actions/workflows/ci.yml/badge.svg)
 [![License](https://img.shields.io/badge/license-The%20Unlicense-blue.svg)](UNLICENSE)
 
-Metadata anonymization tool for Android video and photos. It reads an MP4, a MOV, a 3GP or a JPEG,
-strips everything that says where and when it was recorded, and leaves the media intact byte for
-byte.
+Metadata anonymization tool for Android video and photos. It reads an MP4, a MOV, a 3GP, a JPEG or a
+HEIC, strips everything that says where and when it was recorded, and leaves the media intact byte
+for byte.
 
 **There is no app yet.** This is the engine and its front door, measured and verified, plus the
 Android module that wraps them — which builds, and declares **zero** runtime permissions. What is
@@ -34,6 +34,12 @@ but the orientation tag — the tag that says which way up the picture is, witho
 viewer outside this tool shows it sideways. The picture itself, from the `SOS` onward, is byte for
 byte the same file.
 
+For HEIC/HEIF photos it removes the `Exif` item and the XMP `mime` item (`content_type`
+`application/rdf+xml`) from the `meta` box: their entries leave `iinf`, `iloc` and `iref`, their
+bytes are zeroed in `mdat` or `idat`, and `meta` is padded with a `free` box so the file size and
+every image item offset stay exactly where they were. The encoded image items are copied byte for
+byte; the photo is not re-encoded.
+
 What it **does not** touch, and why that is right: the frames, the audio track and the rest of the
 media stream — except telemetry tracks (`gpmd`, `djmd`, `mett` and `subt`-handler subtitle tracks,
 which drones use for GPS), whose description and samples are zeroed. MetaExorcist removes identity,
@@ -41,7 +47,6 @@ it does not re-encode.
 
 ## What it does NOT do yet
 
-- **HEIF/HEIC.** It is recognized and rejected with a message that says what it is. It is not read.
 - **Comments and the other `APPn` blocks of a JPEG.** `COM`, `APP13` and `APP2` are carried through
   untouched. The engine removes the blocks a photograph's identity actually travels in, and it does
   not claim to have swept the format.
@@ -53,7 +58,7 @@ it does not re-encode.
   picker, the per-batch confirmation and the two save modes are still open work. What there is, is a
   library with a front door (`Sanitizer.sanitize`) and its cold facade.
 
-These four are open work and each one has its issue. The full list is in
+These three are open work and each one has its issue. The full list is in
 [`odd/tasks/`](odd/tasks/), which is the project's execution record.
 
 ## Real state
@@ -93,7 +98,7 @@ Everything goes through [`just`](https://github.com/casey/just). The real list o
 
 ```sh
 just doctor        # check the toolchain and warn about what is missing
-just fixtures      # generate the synthetic fixtures (costs real time: ffmpeg and exiftool for real)
+just fixtures      # generate the synthetic fixtures (costs real time: ffmpeg, exiftool and heif-enc for real)
 just test          # the JVM suite of :core and :data-iso — no Android SDK needed
 just qa            # the full gate: suite, media intact, differential oracle, image gate, SEI floor, permissions gate, build
 ```
@@ -123,6 +128,7 @@ reason that has nothing to do with the code.
 | Kotlin | 2.4.21 | the engine and the facade |
 | ffmpeg | 9.1 | generate the fixtures and measure playback |
 | exiftool | 13.68 | the metadata oracle |
+| libheif | 1.23.7 | `heif-enc`/`heif-info`/`heif-dec`: generate and verify the real HEIC fixture |
 | mat2 | 0.15 | the differential oracle: field by field, against MetaExorcist |
 | just | 1.59 | the recipes |
 | podman | 6.x | the QA image |

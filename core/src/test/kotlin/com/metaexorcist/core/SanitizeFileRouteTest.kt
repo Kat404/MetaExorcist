@@ -2,7 +2,6 @@ package com.metaexorcist.core
 
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -63,9 +62,16 @@ class SanitizeFileRouteTest {
             ByteArray(16),
         )
 
-    /** The temporary [Sanitizer.sanitizeFile] writes before moving it into place. */
-    private fun temporaryOf(destination: Path): Path =
-        destination.resolveSibling("${destination.fileName}.metaexorcist-tmp")
+    /** Every staging file [Sanitizer.sanitizeFile] may leave in the destination directory. */
+    private fun temporaryFiles(directory: Path): List<String> {
+        val oldFixed = "out.mp4.metaexorcist-tmp"
+        return Files.list(directory).use { files ->
+            files
+                .map { it.fileName.toString() }
+                .filter { it.contains(".metaexorcist-") && it != oldFixed }
+                .toList()
+        }
+    }
 
     @Test
     fun `a malformed file is reported as a malformed file, not as a failed read`(
@@ -164,7 +170,7 @@ class SanitizeFileRouteTest {
 
         assertEquals(FileFormat.ISO_BMFF, handled)
         assertTrue(Files.exists(destination), "the destination must exist")
-        assertFalse(Files.exists(temporaryOf(destination)), "the temporary must be gone after a good run")
+        assertTrue(temporaryFiles(dir).isEmpty(), "the temporary must be gone after a good run: ${temporaryFiles(dir)}")
     }
 
     @Test
@@ -196,11 +202,29 @@ class SanitizeFileRouteTest {
 
         assertThrows<SanitizationException> { Sanitizer.sanitizeFile(input, destination) }
 
-        assertFalse(Files.exists(temporaryOf(destination)), "the temporary must be gone after a failure")
+        assertTrue(temporaryFiles(dir).isEmpty(), "the temporary must be gone after a failure")
         assertTrue(
             before.contentEquals(Files.readAllBytes(destination)),
             "the destination must not be touched by a failed run",
         )
+    }
+
+    @Test
+    fun `the file door stages uniquely and leaves an old fixed temporary name alone`(
+        @TempDir dir: Path,
+    ) {
+        val input = dir.resolve("in.mp4")
+        val destination = dir.resolve("out.mp4")
+        Files.write(input, validMp4())
+        val oldFixed = dir.resolve("out.mp4.metaexorcist-tmp")
+        val sentinel = "unrelated\n".toByteArray()
+        Files.write(oldFixed, sentinel)
+
+        val handled = Sanitizer.sanitizeFile(input, destination)
+
+        assertEquals(FileFormat.ISO_BMFF, handled)
+        assertTrue(sentinel.contentEquals(Files.readAllBytes(oldFixed)), "the old fixed path must not be touched")
+        assertTrue(temporaryFiles(dir).isEmpty(), "no unique staging file may remain: ${temporaryFiles(dir)}")
     }
 
     @Test

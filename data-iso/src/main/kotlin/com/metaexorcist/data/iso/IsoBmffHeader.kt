@@ -90,6 +90,11 @@ internal data class IsoBmffHeader(
                 } else {
                     null
                 }
+            if (largesize == Long.MAX_VALUE) {
+                throw IsoBmffParseException(
+                    "Box '$type' declares a 64-bit largesize of Long.MAX_VALUE, which cannot fit in any file",
+                )
+            }
             val extendedType =
                 if (type == IsoBmffBox.TYPE_UUID) {
                     source.readRequiredBytes(EXTENDED_TYPE_LENGTH, "uuid extended type")

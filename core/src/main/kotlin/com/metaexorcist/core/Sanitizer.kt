@@ -3,6 +3,7 @@ package com.metaexorcist.core
 import com.metaexorcist.data.iso.FileSeekableInput
 import com.metaexorcist.data.iso.IsoBmffFileSanitizer
 import com.metaexorcist.data.iso.IsoBmffParseException
+import com.metaexorcist.data.iso.IsoHeifFileSanitizer
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
@@ -32,11 +33,11 @@ import java.nio.file.StandardOpenOption
  * point for Android's `ContentResolver`, where the app owns the destination and therefore owns the
  * dance. Both paths run the same dispatch, so there is one set of rules and not two.
  *
- * ## What it does not know yet
+ * ## HEIF/HEIC
  *
- * HEIF is `ISO-1.7`: it is recognised and it says so by name rather than passing as "unsupported",
- * because a user who opens a HEIC photo deserves to know the tool knows what a HEIC is and simply
- * has not got that far yet.
+ * HEIF is `ISO-1.7` and goes through [IsoHeifFileSanitizer]: both reading routes clean the Exif and
+ * XMP items and preserve the image items and the file geometry. The seekable route reads the
+ * `meta` before copying `mdat`, exactly as the ISO-BMFF route does for `moov`.
  */
 object Sanitizer {
     /** Enough bytes to name any format; more than this is the engine's problem, not the door's. */
@@ -58,7 +59,7 @@ object Sanitizer {
         return when (format) {
             FileFormat.ISO_BMFF -> runEngine(format, source, output)
             FileFormat.JPEG -> runJpegEngine(source, output)
-            FileFormat.HEIF -> throw SanitizationException.FormatNotYetSupported(format)
+            FileFormat.HEIF -> runHeifEngine(format, source, output)
             FileFormat.UNKNOWN -> throw SanitizationException.UnsupportedFormat(unsupportedMessage())
         }
     }
@@ -76,8 +77,9 @@ object Sanitizer {
      * bytes —that is measured, not assumed— and the difference is what a caller pays: the seekable one
      * knows what it is cleaning before it copies the gigabyte.
      *
-     * The other formats go through [sanitize], because the photo engine is a streaming one and the
-     * formats that are refused are refused with the same message either way.
+     * ISO-BMFF and HEIF both go by offset this way. The other formats go through [sanitize], because
+     * the photo engine is a streaming one and the formats that are refused are refused with the same
+     * message either way.
      *
      * @throws SanitizationException with the same meanings as [sanitize], plus a read or write failure.
      */
@@ -85,17 +87,24 @@ object Sanitizer {
         input: Path,
         destination: Path,
     ): FileFormat {
-        val temporary = destination.resolveSibling("${destination.fileName}.metaexorcist-tmp")
-        Files.deleteIfExists(temporary)
+        val directory = destination.toAbsolutePath().parent
+        var temporary: Path? = null
         return try {
-            val format = sanitizeFileTo(input, temporary)
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+            val staging =
+                Files.createTempFile(
+                    directory,
+                    "${destination.fileName}.metaexorcist-",
+                    ".metaexorcist-tmp",
+                )
+            temporary = staging
+            val format = sanitizeFileTo(input, staging)
+            Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {
-            Files.deleteIfExists(temporary)
+            temporary?.let { Files.deleteIfExists(it) }
             throw failure
         } catch (failure: Throwable) {
-            Files.deleteIfExists(temporary)
+            temporary?.let { Files.deleteIfExists(it) }
             throw SanitizationException.ReadFailed(failure)
         }
     }
@@ -125,13 +134,18 @@ object Sanitizer {
         input: Path,
         sink: BufferedSink,
     ) {
-        if (detected == FileFormat.ISO_BMFF) {
-            // The same translation as the streaming route: a malformed file is a malformed file, and
-            // the route that found it must not change what the user is told.
-            val cleaned = withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekableReporting(seekable, sink) }
-            requireCleanIsoBmff(cleaned)
-        } else {
-            input.source().buffer().use { source -> sanitize(source, sink) }
+        when (detected) {
+            FileFormat.ISO_BMFF -> {
+                // The same translation as the streaming route: a malformed file is a malformed file,
+                // and the route that found it must not change what the user is told.
+                val cleaned = withEngineErrors { IsoBmffFileSanitizer.sanitizeSeekableReporting(seekable, sink) }
+                requireClean(cleaned, FileFormat.ISO_BMFF)
+            }
+            FileFormat.HEIF -> {
+                val cleaned = withEngineErrors { IsoHeifFileSanitizer.sanitizeSeekableReporting(seekable, sink) }
+                requireClean(cleaned, FileFormat.HEIF)
+            }
+            else -> input.source().buffer().use { source -> sanitize(source, sink) }
         }
     }
 
@@ -173,17 +187,40 @@ object Sanitizer {
             withEngineErrors {
                 output.buffer().use { sink: BufferedSink -> IsoBmffFileSanitizer.sanitizeReporting(source, sink) }
             }
-        requireCleanIsoBmff(cleaned)
+        requireClean(cleaned, FileFormat.ISO_BMFF)
         return format
     }
 
     /**
      * A file with no `moov` or with a top-level `moof` was only copied, never cleaned; reporting it
      * as clean would be the exact failure this tool exists to prevent. It is refused with the named
-     * not-yet-supported failure (fragmented MP4 is `ISO-1.6`, discarded for now).
+     * not-yet-supported failure for ISO-BMFF (fragmented MP4 is `ISO-1.6`, discarded for now), and
+     * as a malformed file for a HEIC the sanitizer could not clean.
      */
-    private fun requireCleanIsoBmff(cleaned: Boolean) {
-        if (!cleaned) throw SanitizationException.FormatNotYetSupported(FileFormat.ISO_BMFF)
+    private fun requireClean(
+        cleaned: Boolean,
+        format: FileFormat,
+    ) {
+        if (cleaned) return
+        if (format == FileFormat.ISO_BMFF) throw SanitizationException.FormatNotYetSupported(format)
+        throw SanitizationException.MalformedFile(IllegalStateException("${format.name} was not cleaned"))
+    }
+
+    /**
+     * Runs the HEIF engine over a stream, translating any parse failure into the domain's malformed
+     * file failure. A HEIC with no `meta` is malformed, never reported as clean.
+     */
+    private fun runHeifEngine(
+        format: FileFormat,
+        source: BufferedSource,
+        output: Sink,
+    ): FileFormat {
+        val cleaned =
+            withEngineErrors {
+                output.buffer().use { sink: BufferedSink -> IsoHeifFileSanitizer.sanitizeReporting(source, sink) }
+            }
+        requireClean(cleaned, format)
+        return format
     }
 
     /**

@@ -41,7 +41,7 @@ object UserMessage {
         when (format) {
             FileFormat.JPEG -> "Se han limpiado los metadatos de la foto."
             FileFormat.ISO_BMFF -> "Se han limpiado los metadatos del vídeo."
-            FileFormat.HEIF -> "El fichero HEIF está reconocido, pero todavía no se puede limpiar."
+            FileFormat.HEIF -> "Se han limpiado los metadatos de la foto HEIC."
             FileFormat.UNKNOWN -> "No se reconoce el formato del fichero, así que no se ha cambiado nada."
         }
 

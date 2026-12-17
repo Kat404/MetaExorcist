@@ -103,7 +103,7 @@ Ninguna de las tres se puede asumir. Cada una puede matar una fase del plan.
 | `ISO-1.5` | Padding con `free` y preservación de `stco`/`co64` | ✅ **Hecho 2026-10-12 — 80/80 verde** |
 | `ISO-1.5b` | **Ensamblador de archivo**: escribir el MP4 de salida copiando `mdat` sin materializarlo | ✅ **Hecho 2026-10-12 — 90/90 verde** |
 | `ISO-1.6` | fMP4: `moof`/`traf`/`mfra` | ❌ **DESCARTADO por ahora** — medido: sin `stsz`/`stco`/`stsc`, los offsets viven en `tfhd`/`trun` por `moof`, y no hay `moov` que rellenar. Otro problema, no el mismo motor. Ver `core-and-app.md` L4 |
-| `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | `ISO-1.5` — vertical 3, fuera de la 1 |
+| `ISO-1.7` | HEIC: `meta`/`iinf`/`iloc`/`iref`, items `Exif` y `mime` | ✅ **Hecho 2026-12-17** — `IsoHeifFileSanitizer` en ambas rutas, `Exif`/XMP fuera, `meta` con `free`, fixture real `heic-metadata.heic` → [`heic-iso-1-7.md`](./heic-iso-1-7.md) |
 | `ISO-1.8` | Lectura seekable + fallback a temporal no seekable | `ISO-1.5` | ✅ **Hecho 2026-12-11** — dos rutas de lectura que dan los mismos bytes; el criterio 7 pasa a PASS → [`iso-1-8-seekable.md`](./iso-1-8-seekable.md) |
 | `ISO-1.9` | Cirugía SEI en `mdat` con recálculo de `stsz`/`stz2` | 🟡 **PARCIAL 2026-10-14** — `IsoBmffSeiSanitizer` commiteado y probado (14 tests), **sin cablear a propósito**: ninguna cámara de consumo escribe GPS en un SEI y el coste es cirugía de `mdat` con dos pasadas y cambio de firma pública. → [`iso-1-9-sei.md`](./iso-1-9-sei.md) |
 | `TELEM` | Excise de `trak` de telemetría (`gpmd`/`djmd`/`mett`/`subt`) | ✅ **Hecho 2026-12-15** — `trak` a `free` a ceros, muestras de `mdat` a ceros, fixture `telemetry-gpmd.mp4` → [`telem-excise.md`](./telem-excise.md) |

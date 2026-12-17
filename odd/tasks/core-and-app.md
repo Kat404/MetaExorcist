@@ -106,7 +106,8 @@ las tres cosas, así que la mitad JPEG se hace con **parser propio**.
 
 ## Fuera de alcance (explícitamente)
 
-- **HEIC**: familia de cajas nueva, item-based. Es la vertical 3, no la 1.
+- **HEIC**: familia de cajas nueva, item-based. Quedó fuera de la vertical 1 y se implementó como
+  vertical 3 (`ISO-1.7`) en [`heic-iso-1-7.md`](./heic-iso-1-7.md).
 - **TELEM** (excise de pistas `gpmd`/`djmd`): el mecanismo está probado, la implementación es una
   unidad aparte. No bloquea la fachada.
 - **`ISO-1.6` fMP4**: medido y **descartado por ahora**. En un fichero fragmentado no hay `stsz`,
@@ -174,14 +175,14 @@ Sigue abierto, sin nueva unidad elegida todavía:
 2. **#29** — llevar el criterio 8 (1 GiB con heap de 64 MB) a CI nocturno o `workflow_dispatch`.
 3. **#28** — preparar la release 0.1.0 (versionado, workflow, APK+SHA256, notas) y **#30** —
    metadatos de F-Droid al llegar a 1.0.
-4. **#48** — revisar qué deuda de tooling queda viva; **`ISO-1.7`** (HEIC, vertical 3) es la
-   siguiente pieza de motor si se retoma el roadmap.
+4. **#48** — revisar qué deuda de tooling queda viva. **`ISO-1.7`** (HEIC, vertical 3) quedó
+   implementado el 2026-12-17 en [`heic-iso-1-7.md`](./heic-iso-1-7.md).
 
 **Lo que ya no está pendiente, para que no se vuelva a proponer:** `V1` (hecha el 2026-10-14), `N4`
 —el criterio 8, medido con 1.06 GiB y heap de 64 MB el 2026-10-16—, `J1`–`J3` (2026-10-16 y
-2026-12-09), `A1` (2026-12-10), `A2a`–`A6` (2026-12-14) y `T1` TELEM (2026-12-15, mergeado
-2026-12-17). El criterio 2 es PASS desde el 2026-12-09 y la puerta de imágenes lo mide con
-`exiftool`.
+2026-12-09), `A1` (2026-12-10), `A2a`–`A6` (2026-12-14), `T1` TELEM (2026-12-15, mergeado
+2026-12-17) e `ISO-1.7` HEIC (2026-12-17, en [`heic-iso-1-7.md`](./heic-iso-1-7.md)). El criterio 2
+es PASS desde el 2026-12-09 y la puerta de imágenes lo mide con `exiftool`.
 
 **Lo que NO se va a hacer, y por qué, para que no se reabra el debate cada semana:**
 

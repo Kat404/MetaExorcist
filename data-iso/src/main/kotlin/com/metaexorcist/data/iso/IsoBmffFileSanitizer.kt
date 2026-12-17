@@ -35,7 +35,9 @@ import java.nio.file.attribute.PosixFilePermissions
  * temporary file (owner-only permissions created atomically on POSIX, deleted in `finally` and
  * registered with `deleteOnExit`), so both routes produce the same bytes and the heap bound is
  * unchanged. A non-POSIX filesystem is refused rather than falling back to a readable temp file.
- * An abrupt process death can still leave the temp file to the OS temp-directory cleanup.
+ * An abrupt process death can still leave the temp file to the OS temp-directory cleanup. On
+ * Android the app startup sweep removes only its own staging directory, not this JVM temp directory;
+ * the spool files are owner-only and left to the OS cleanup on process death.
  *
  * ## What it does not do
  *
@@ -147,7 +149,7 @@ private const val TYPE_MOOF = "moof"
 private const val TYPE_MDAT = "mdat"
 private const val SPOOL_PREFIX = "metaexorcist-telem-"
 private const val SPOOL_SUFFIX = ".tmp"
-private const val MAX_HEADER_BYTES = 32
+internal const val MAX_HEADER_BYTES = 32
 private const val UNBOUNDED = Long.MAX_VALUE
 
 /**
@@ -228,6 +230,7 @@ private class StreamingFilePass(
     ) {
         try {
             val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
+            active.writtenBytes += copied
             sourceOffset += copied
             recordUnboundedMdat(header, boxStart)
         } catch (failure: IOException) {
@@ -285,10 +288,7 @@ private class StreamingFilePass(
     private fun drainSpool(zeroRanges: List<SampleRange>) {
         val active = spool ?: return
         try {
-            active.sink.close()
-            active.file.source().buffer().use { spooled ->
-                SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
-            }
+            active.drainTo(sink, zeroRanges)
             deleteSpoolFile(active.file)
             spool = null
         } catch (failure: IOException) {
@@ -304,13 +304,29 @@ private class StreamingFilePass(
     }
 }
 
-private class Spool(
+internal class Spool(
     val file: File,
     val sink: BufferedSink,
     val startOffset: Long,
-)
+) {
+    var writtenBytes: Long = 0
 
-private fun createSpoolFile(): File {
+    fun drainTo(
+        output: BufferedSink,
+        zeroRanges: List<SampleRange>,
+    ) {
+        try {
+            sink.close()
+            file.source().buffer().use { spooled ->
+                SampleRanges.copy(spooled, output, writtenBytes, startOffset, zeroRanges)
+            }
+        } catch (failure: IOException) {
+            throw spoolFailure(failure)
+        }
+    }
+}
+
+internal fun createSpoolFile(prefix: String = SPOOL_PREFIX): File {
     if ("posix" !in FileSystems.getDefault().supportedFileAttributeViews()) {
         throw IsoBmffParseException(
             "Temporary telemetry spool requires POSIX owner-only permissions, which this filesystem does not support",
@@ -319,7 +335,7 @@ private fun createSpoolFile(): File {
     val permissions = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
     val file =
         try {
-            Files.createTempFile(SPOOL_PREFIX, SPOOL_SUFFIX, permissions).toFile()
+            Files.createTempFile(prefix, SPOOL_SUFFIX, permissions).toFile()
         } catch (_: UnsupportedOperationException) {
             throw IsoBmffParseException(
                 "Temporary telemetry spool cannot apply POSIX owner-only permissions",
@@ -329,11 +345,11 @@ private fun createSpoolFile(): File {
     return file
 }
 
-private fun deleteSpoolFile(file: File) {
+internal fun deleteSpoolFile(file: File) {
     if (!file.delete() && file.exists()) file.deleteOnExit()
 }
 
-private fun spoolFailure(failure: IOException): IsoBmffParseException =
+internal fun spoolFailure(failure: IOException): IsoBmffParseException =
     IsoBmffParseException("Temporary telemetry spool failed: ${failure.message ?: failure::class.java.simpleName}")
 
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
@@ -356,29 +372,24 @@ private fun refuseMultipleMoovsWithTelemetry(): Nothing =
     )
 
 /** Every top-level box of [input], located by reading **only** their headers. */
-private fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
+internal fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
     val boxes = mutableListOf<LocatedBox>()
     var offset = 0L
     while (offset < input.size) {
         val header = readHeaderAt(input, offset)
-        val total =
-            when {
-                header.extendsToEnd -> input.size - offset
-                header.declaredSize == UNBOUNDED -> input.size - offset
-                else -> header.declaredSize
-            }
+        val total = if (header.extendsToEnd) input.size - offset else header.declaredSize
         boxes.add(LocatedBox(offset, total, header.type, header.extendsToEnd, header.headerSize))
         offset = if (total > input.size - offset) input.size else offset + total
     }
     return boxes
 }
 
-private fun readHeaderAt(
+internal fun readHeaderAt(
     input: IsoBmffSeekableInput,
     offset: Long,
 ): IsoBmffHeader = IsoBmffHeader.read(input.openAt(offset, MAX_HEADER_BYTES.toLong()).buffer())
 
-private fun copyRange(
+internal fun copyRange(
     input: IsoBmffSeekableInput,
     box: LocatedBox,
     sink: BufferedSink,
@@ -418,13 +429,13 @@ private fun verifyMoovSnapshots(
     }
 }
 
-private fun peekHeader(source: BufferedSource): IsoBmffHeader {
+internal fun peekHeader(source: BufferedSource): IsoBmffHeader {
     val peek = source.peek()
     peek.request(MAX_HEADER_BYTES.toLong())
     return IsoBmffHeader.read(peek)
 }
 
-private data class LocatedBox(
+internal data class LocatedBox(
     val offset: Long,
     val totalSize: Long,
     val type: String,

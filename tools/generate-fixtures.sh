@@ -11,9 +11,9 @@
 # silently emits a fixture missing its GPS is worse than no fixture at all,
 # because every later test inherits the lie.
 #
-# Requirements: ffmpeg + ffprobe on PATH, and exiftool (on PATH, or at
-# /usr/bin/vendor_perl/exiftool on Arch, where the perl vendor split keeps it
-# out of the default PATH).
+# Requirements: ffmpeg + ffprobe on PATH, heif-enc/heif-info/heif-dec from
+# libheif on PATH, and exiftool (on PATH, or at /usr/bin/vendor_perl/exiftool
+# on Arch, where the perl vendor split keeps it out of the default PATH).
 #
 # Usage: tools/generate-fixtures.sh
 
@@ -62,6 +62,9 @@ resolve_exiftool() {
 EXIFTOOL=$(resolve_exiftool) || die "exiftool not found (PATH or /usr/bin/vendor_perl/exiftool)"
 command -v ffmpeg >/dev/null 2>&1 || die "ffmpeg not found on PATH"
 command -v ffprobe >/dev/null 2>&1 || die "ffprobe not found on PATH"
+command -v heif-enc >/dev/null 2>&1 || die "heif-enc not found on PATH (install libheif)"
+command -v heif-info >/dev/null 2>&1 || die "heif-info not found on PATH (install libheif)"
+command -v heif-dec >/dev/null 2>&1 || die "heif-dec not found on PATH (install libheif)"
 
 # ── Output directory (re-runnable: wipe, never accumulate) ───────────────────
 # Only ever remove the directory this script owns, never a computed path.
@@ -208,8 +211,9 @@ FF_X264=(-c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p
   -x264-params "log-level=none")
 
 printf 'Generating fixtures into %s\n' "$OUT_DIR"
-printf 'exiftool %s, ffmpeg %s\n\n' \
-  "$("$EXIFTOOL" -ver)" "$(ffmpeg -version | head -1 | cut -d' ' -f3)"
+printf 'exiftool %s, ffmpeg %s, heif-enc %s\n\n' \
+  "$("$EXIFTOOL" -ver)" "$(ffmpeg -version | head -1 | cut -d' ' -f3)" \
+  "$(heif-enc --version | head -1)"
 
 # ── 1. gps-ifd0.jpg ──────────────────────────────────────────────────────────
 # Baseline for V1: GPS + Make/Model/Software/DateTimeOriginal + Orientation 6
@@ -536,12 +540,45 @@ moov_after_mdat() {
   row_commit "$out" 'moov written after mdat'
 }
 
+# ── 6. heic-metadata.heic ────────────────────────────────────────────────────
+# A real HEIC encoded by libheif's heif-enc and given Exif (identity + GPS)
+# and XMP dc:Description with exiftool. The Python generator is self-verifying:
+# exiftool must read every field back, heif-info must see the pict handler and
+# the Exif/mime items, and heif-dec must still decode the 160x120 image.
+heic_metadata() {
+  local out="$OUT_DIR/heic-metadata.heic"
+  row_reset
+  printf 'heic-metadata.heic\n' >&2
+  if ! python3 "$SCRIPT_DIR/heic-fixtures.py" "$OUT_DIR" >&2; then
+    check_yes 'heic-fixtures.py self-verification' no
+    printf '  %-28s %8s  %-36s  %s\n' \
+      'heic-metadata.heic' '-' 'HEIC generator' \
+      'FAIL (1 of 1 checks failed)' >&2
+    TOTAL_FAILS=$((TOTAL_FAILS + 1))
+    return 0
+  fi
+  check_yes 'heic-fixtures.py self-verification' yes
+  check_eq 'file type' 'HEIC' "$("$EXIFTOOL" -s3 -FileType "$out")"
+  check_eq 'Make' 'MetaExorcist' "$("$EXIFTOOL" -s3 -Make "$out")"
+  check_eq 'Model' 'FixtureCam X1' "$("$EXIFTOOL" -s3 -Model "$out")"
+  check_eq 'XMP dc:Description' \
+    'Fixture XMP description for HEIC metadata removal' \
+    "$("$EXIFTOOL" -s3 -XMP-dc:Description "$out")"
+  check_eq 'Orientation' '6' "$("$EXIFTOOL" -s3 -n -Orientation "$out")"
+  check_eq 'heif-info sees one Exif item' '1' \
+    "$(heif-info -d "$out" | grep -c 'item_type: Exif' || true)"
+  check_eq 'heif-info sees the pict handler' '1' \
+    "$(heif-info -d "$out" | grep -c 'handler_type: pict' || true)"
+  row_commit "$out" 'HEIC: Exif GPS + XMP dc:Description'
+}
+
 # ── Build + verify ───────────────────────────────────────────────────────────
 gps_ifd0
 gps_ifd1_thumbnail
 sei_h264_gps
 moov_metadata
 moov_after_mdat
+heic_metadata
 
 # ── MANIFEST.md ──────────────────────────────────────────────────────────────
 {
@@ -549,8 +586,9 @@ moov_after_mdat
   printf 'Produced by `tools/generate-fixtures.sh`. Do not edit by hand and do\n'
   printf 'not commit: this whole directory is gitignored. Re-run the script to\n'
   printf 'rebuild from scratch.\n\n'
-  printf 'exiftool `%s`, ffmpeg `%s`.\n\n' \
-    "$("$EXIFTOOL" -ver)" "$(ffmpeg -version | head -1 | cut -d' ' -f3)"
+  printf 'exiftool `%s`, ffmpeg `%s`, heif-enc `%s`.\n\n' \
+    "$("$EXIFTOOL" -ver)" "$(ffmpeg -version | head -1 | cut -d' ' -f3)" \
+    "$(heif-enc --version | head -1)"
 
   cat <<'MANIFEST_EOF'
 
@@ -722,6 +760,24 @@ ffprobe -v error -show_entries stream=codec_type,codec_tag_string -of csv=p=0 te
 The sanitized output must keep the video stream, lose the `data,gpmd` stream, have the two sample
 ranges in `mdat` zeroed and still decode with identical `framemd5`.
 
+## `heic-metadata.heic`
+
+Real HEIC photo (160x120, HEVC in a `hvc1` item) encoded by libheif's `heif-enc` and given
+Exif (Make, Model, DateTimeOriginal, Orientation 6 and GPS 19.0760/-99.4172) plus XMP
+`dc:Description` with exiftool. The metadata lives in two `meta` items: item 2 is `Exif` and
+item 3 is a `mime` item with `content_type` `application/rdf+xml`; both point at bytes inside
+`mdat` through `iloc`, and both reference the image item through `iref` `cdsc`.
+
+Produced by `tools/heic-fixtures.py`, which runs `heif-enc`, applies the tags with exiftool,
+and verifies with exiftool, `heif-info` and `heif-dec` before writing the fixture.
+
+Confirm:
+
+```sh
+exiftool -s3 -Make -Model -GPSLatitude -GPSLongitude -XMP-dc:Description heic-metadata.heic
+heif-info -d heic-metadata.heic | grep -E 'handler_type|item_type|content_type'
+```
+
 ## Determinism
 
 `-fflags +bitexact -flags:v +bitexact -bitexact` zeroes the `mvhd`/`tkhd`/`mdhd`
@@ -733,7 +789,10 @@ decides where the SEI lands.
 
 Repeated runs on a fixed ffmpeg build are byte-identical. Across ffmpeg builds
 they are not guaranteed to be: the fixtures assert the properties under test
-(GPS present, SEI present, box layout), not particular byte offsets.
+(GPS present, SEI present, box layout), not particular byte offsets. The HEIC
+fixture is deterministic for a fixed libheif (pinned to 1.23.7 in the CI image)
+and x265 build; the tests assert the box/item properties, not particular byte
+offsets.
 MANIFEST_EOF
 } >"$OUT_DIR/MANIFEST.md"
 

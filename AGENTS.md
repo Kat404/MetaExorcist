@@ -18,6 +18,19 @@ without reading the media** —96 bytes, three headers— which is why `Sanitize
 and **the whole gate** exercises it on every run. If you touch one of the two routes, the other has
 to keep giving the same result.
 
+HEIC/HEIF (`ISO-1.7`) has its own sanitizer, `IsoHeifFileSanitizer`, and the same two routes: it
+removes the `Exif` and XMP (`mime` + `application/rdf+xml`) items from `meta`/`iinf`/`iloc`/`iref`,
+zeroes their bytes in `mdat` or `idat`, and pads `meta` with a `free` box to keep its original
+length. The real fixture is `heic-metadata.heic`, generated with `heif-enc` and `exiftool` by
+`tools/heic-fixtures.py`; `IsoHeifSanitizerTest` measures both routes on the same bytes, including
+`mdat` before `meta`.
+
+**Accepted limitation — spool temp files.** The streaming routes spool to the JVM temp directory
+with owner-only POSIX permissions and delete in `finally`/`deleteOnExit`. An abrupt process death can
+leave one for the OS temp cleanup, and the Android startup sweep (`Staging.cleanOrphans`) removes
+only the app's own staging directory, not the JVM temp directory. This is recorded as an accepted
+limitation in `odd/tasks/heic-iso-1-7.md`.
+
 **The architectural fact that decides everything else:** `:data-iso` is a **separate** JVM module, not
 a package inside `:app` (decision D3b). That is why the suite runs without the Android SDK. When the
 suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
@@ -136,7 +149,7 @@ full `[doc]`.
 | `just qa-metadata` | `exiftool` view of the output: which identity fields disappeared. |
 | `just qa-oracle` | **Differential oracle `mat2 -s`**, field by field. The gate that finds holes. |
 | `just qa-sei` | Hole meter: does the GPS inside an SEI of `mdat` survive? Reports, does not fail. |
-| `just qa-image` | Hole meter for the JPEG half: do the V1 fixtures still carry their GPS? |
+| `just qa-image` | Gate for JPEG and HEIC: fails if GPS, camera identity or XMP survives. |
 | `just qa-acceptance` | The matrix of the 8 criteria: `PASS`, `FAIL` or `NO PROBADO` with its reason. |
 | `just qa-oracle-fields` | Fails if mat2 reports a field the allowlist does not classify. |
 | `just qa-manifest` | **Fails if the app's manifest declares a permission.** Zero runtime permissions, checked. |
@@ -207,8 +220,9 @@ Each layer answers a different question. A green one says nothing about the othe
    executes is a comment, and a permission asked for by accident is the same kind of failure as
    metadata that survives.
 
-`qa-sei` and `qa-image` are not layers: they are **meters of known holes**, and that is why they
-report instead of failing. The gates are `qa-oracle` and `qa-acceptance`.
+`qa-sei` is not a layer: it is a **meter of a known hole**, and that is why it reports instead of
+failing. `qa-image` is a gate over JPEG and HEIC: it fails if GPS, camera identity or XMP survives.
+The gates are `qa-oracle`, `qa-image` and `qa-acceptance`.
 
 **RDD is disabled** (globally). No recipe invokes it as a gate. Turning it back on is the owner's
 decision, not a repair an agent makes.
@@ -262,10 +276,10 @@ camera that ran out of battery, or from someone who wants to break it. A suite o
 fixtures** only covers the shapes somebody thought of; the four defects of the last review are exactly
 the class a **generator** finds and a fixture does not.
 
-That is why there are two test classes using `jqwik` (`IsoBmffParserProperties` and
-`SanitizerProperties`), and the property is always the same: **no random input escapes an exception
-that is not the domain's own** —`IsoBmffParseException` in the engine, `SanitizationException` at the
-door. Each one runs **300 tries** ✓.
+That is why there are three test classes using `jqwik` (`IsoBmffParserProperties`,
+`IsoHeifParserProperties` and `SanitizerProperties`), and the property is always the same: **no
+random input escapes an exception that is not the domain's own** —`IsoBmffParseException` in the
+engine, `SanitizationException` at the door. Each one runs **300 tries** ✓.
 
 If one ever fails, jqwik prints the **seed** of the example ✓: that seed is the regression test, and
 it is pinned in the class. That is why the classes explain in their KDoc how one is pinned.
@@ -381,13 +395,13 @@ Things you only learn by running the image:
   not know `[group]` nor `[doc]` and fails the whole justfile with `Unknown attribute 'group'`. Arch
   brings `just` 1.59, the same version that runs on the maintainer's machine.
 - **The bytes of a fixture are a function of the toolchain that generated them.** That is why the image
-  pins `ffmpeg=2:9.1` and `perl-image-exiftool=13.68` —the same ones as the host— and **verifies those
-  versions during the build**, so that an image with the same name but a different ffmpeg does not
-  pass. The pins go **by family and without the pkgrel**: Arch rebuilds packages without changing the
-  upstream version, and a pin with a pkgrel breaks on every rebuild even though the bytes do not
-  change. **When upstream moves a version, the pin and the host move with it**: a pin that no longer
-  resolves does not degrade the image, it removes it. Measured 2026-12-13 — Arch published
-  `perl-image-exiftool` 13.68, the image stopped building (`target not found:
+  pins `ffmpeg=2:9.1`, `perl-image-exiftool=13.68` and `libheif=1.23.7` —the same ones as the host— and
+  **verifies those versions during the build**, so that an image with the same name but a different
+  ffmpeg or `heif-enc` does not pass. The pins go **by family and without the pkgrel**: Arch rebuilds
+  packages without changing the upstream version, and a pin with a pkgrel breaks on every rebuild even
+  though the bytes do not change. **When upstream moves a version, the pin and the host move with it**:
+  a pin that no longer resolves does not degrade the image, it removes it. Measured 2026-12-13 — Arch
+  published `perl-image-exiftool` 13.68, the image stopped building (`target not found:
   perl-image-exiftool=13.65`), and `publish-image` went red on `main` together with every PR that had
   to build it.
 - **The `COPY` instructions use absolute paths.** If the destination depends on the `WORKDIR`, a

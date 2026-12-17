@@ -65,7 +65,45 @@ class SanitizerTest {
     }
 
     @Test
-    fun `refuses a HEIF and says which format it would have needed`() {
+    fun `sanitizes a real HEIC and says which format it handled`() {
+        val input = SyntheticFixtures.bytes("heic-metadata.heic")
+        val out = Buffer()
+
+        val handled = Sanitizer.sanitize(Buffer().write(input), out)
+
+        assertEquals(FileFormat.HEIF, handled)
+        assertEquals(input.size.toLong(), out.size, "the HEIC file size must not change")
+        val text = out.readByteArray().toString(Charsets.ISO_8859_1)
+        assertFalse(text.contains("MetaExorcist"), "the camera identity must be gone")
+        assertFalse(text.contains("Fixture XMP description"), "the XMP description must be gone")
+    }
+
+    @Test
+    fun `writing a HEIC to a file returns HEIF and matches the stream route`() {
+        val dir = Files.createTempDirectory("metaexorcist-heic")
+        val input = dir.resolve("original.heic")
+        val destination = dir.resolve("copy.heic")
+        val bytes = SyntheticFixtures.bytes("heic-metadata.heic")
+        Files.write(input, bytes)
+
+        try {
+            val handled = Sanitizer.sanitizeFile(input, destination)
+            val streamed = Buffer().apply { Sanitizer.sanitize(Buffer().write(bytes), this) }.readByteArray()
+
+            assertEquals(FileFormat.HEIF, handled)
+            assertEquals(FileFormat.HEIF, FormatDetector.detect(head(Files.readAllBytes(destination))))
+            assertTrue(
+                streamed.contentEquals(Files.readAllBytes(destination)),
+                "both doors must produce the same HEIC bytes",
+            )
+            assertTrue(bytes.contentEquals(Files.readAllBytes(input)), "the input is never touched")
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a HEIF without its meta box is a malformed file on both doors`() {
         val heif =
             Buffer()
                 .writeInt(20)
@@ -75,12 +113,27 @@ class SanitizerTest {
                 .write("mif1".toByteArray())
                 .readByteArray()
 
-        val failure =
+        val streamFailure =
             assertThrows(SanitizationException::class.java) {
                 Sanitizer.sanitize(Buffer().write(heif), Buffer())
             }
+        assertTrue(streamFailure is SanitizationException.MalformedFile, streamFailure.toString())
 
-        assertEquals(FileFormat.HEIF, (failure as SanitizationException.FormatNotYetSupported).format)
+        val dir = Files.createTempDirectory("metaexorcist-broken-heic")
+        val input = dir.resolve("broken.heic")
+        val destination = dir.resolve("copy.heic")
+        Files.write(input, heif)
+        try {
+            val fileFailure =
+                assertThrows(SanitizationException::class.java) {
+                    Sanitizer.sanitizeFile(input, destination)
+                }
+            assertTrue(fileFailure is SanitizationException.MalformedFile, fileFailure.toString())
+            assertEquals(streamFailure.message, fileFailure.message, "both doors must say the same thing")
+            assertFalse(Files.exists(destination), "a failed run must not leave a half-written file")
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 
     @Test

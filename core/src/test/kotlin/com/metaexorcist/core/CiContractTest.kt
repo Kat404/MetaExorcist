@@ -8,6 +8,82 @@ import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Files
 
+private data class SelectorResult(
+    val exitCode: Int,
+    val stdout: String,
+    val log: String,
+    val githubOutput: String,
+)
+
+private class ImageSelectorHarness(
+    private val root: File,
+    script: String,
+) : AutoCloseable {
+    private val workspace = Files.createTempDirectory("ci-image-selector-").toFile()
+    private val log = File(workspace, "podman.log")
+    private val output = File(workspace, "github-output")
+    private val scriptFile = File(workspace, "image-selection.sh")
+    private val bin = File(workspace, "bin")
+
+    init {
+        bin.mkdirs()
+        scriptFile.writeText(script + "\n")
+        val podman = File(bin, "podman")
+        podman.writeText(
+            """
+            #!/usr/bin/env bash
+            printf '%s\n' "${'$'}*" >> "${'$'}FAKE_PODMAN_LOG"
+            case "${'$'}{1:-}" in
+              pull) exit "${'$'}{FAKE_PODMAN_PULL:-0}" ;;
+              image) echo "sha256:fake"; exit 0 ;;
+              run)
+                case "${'$'}*" in
+                  *source.properties*) echo "${'$'}{FAKE_PODMAN_REV:-24.0}" ;;
+                  *heif-enc*) echo "${'$'}{FAKE_PODMAN_HEIF:-1.23.7}" ;;
+                  *) exit 1 ;;
+                esac
+                exit 0
+                ;;
+              build) [ "${'$'}{FAKE_PODMAN_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0 ;;
+              create) echo "fake-container"; exit 0 ;;
+              cp) exit 0 ;;
+              rm) exit 0 ;;
+              *) exit 1 ;;
+            esac
+            """.trimIndent() + "\n",
+        )
+        podman.setExecutable(true)
+    }
+
+    fun run(extra: Map<String, String>): SelectorResult {
+        log.delete()
+        output.writeText("")
+        val process =
+            ProcessBuilder("bash", scriptFile.absolutePath)
+                .directory(root)
+                .redirectErrorStream(true)
+        val environment = process.environment()
+        environment["PATH"] = "${bin.absolutePath}:${System.getenv("PATH")}"
+        environment["GITHUB_REPOSITORY"] = "Kat404/MetaExorcist"
+        environment["GITHUB_OUTPUT"] = output.absolutePath
+        environment["FAKE_PODMAN_LOG"] = log.absolutePath
+        environment.putAll(extra)
+        val started = process.start()
+        val text = started.inputStream.bufferedReader().readText()
+        val exit = started.waitFor()
+        return SelectorResult(
+            exit,
+            text,
+            if (log.exists()) log.readText() else "",
+            output.readText(),
+        )
+    }
+
+    override fun close() {
+        workspace.deleteRecursively()
+    }
+}
+
 /**
  * The contracts of the CI wiring, as assertions instead of as a list of wishes.
  *
@@ -100,81 +176,61 @@ class CiContractTest {
             workflow.contains("CMDLINE_TOOLS_REVISION"),
             "the image selector does not compare the image SDK with the checkout pin",
         )
+        assertTrue(
+            workflow.contains("libheif=") && workflow.contains("heif-enc --version"),
+            "the image selector does not compare the image libheif with the checkout pin",
+        )
     }
 
     @Test
     fun `the image selector reuses matching revisions, rebuilds mismatches and fails a failed build`() {
         val root = File("..").canonicalFile
-        val workspace = Files.createTempDirectory("ci-image-selector-").toFile()
-        try {
-            val bin = File(workspace, "bin").apply { mkdirs() }
-            val log = File(workspace, "podman.log")
-            val output = File(workspace, "github-output")
-            val podman = File(bin, "podman")
-            podman.writeText(
-                """
-                #!/usr/bin/env bash
-                printf '%s\n' "${'$'}*" >> "${'$'}FAKE_PODMAN_LOG"
-                case "${'$'}{1:-}" in
-                  pull) exit "${'$'}{FAKE_PODMAN_PULL:-0}" ;;
-                  image) echo "sha256:fake"; exit 0 ;;
-                  run) echo "${'$'}{FAKE_PODMAN_REV:-24.0}"; exit 0 ;;
-                  build) [ "${'$'}{FAKE_PODMAN_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0 ;;
-                  create) echo "fake-container"; exit 0 ;;
-                  cp) exit 0 ;;
-                  rm) exit 0 ;;
-                  *) exit 1 ;;
-                esac
-                """.trimIndent() + "\n",
-            )
-            podman.setExecutable(true)
+        ImageSelectorHarness(root, imageSelectionScript()).use { harness ->
+            val matching = harness.run(mapOf("FAKE_PODMAN_REV" to "24.0"))
+            assertEquals(0, matching.exitCode, matching.stdout)
+            assertTrue(matching.stdout.contains("The published image, by digest"), matching.stdout)
+            assertTrue(matching.githubOutput.contains("image=ghcr.io/kat404/metaexorcist:ci@sha256:fake"))
+            assertTrue(matching.log.lines().none { it.startsWith("build ") }, matching.log)
 
-            fun run(extra: Map<String, String>): Pair<Int, String> {
-                log.delete()
-                output.writeText("")
-                val script = File(workspace, "image-selection.sh").apply { writeText(imageSelectionScript() + "\n") }
-                val process =
-                    ProcessBuilder("bash", script.absolutePath)
-                        .directory(root)
-                        .redirectErrorStream(true)
-                val environment = process.environment()
-                environment["PATH"] = "${bin.absolutePath}:${System.getenv("PATH")}"
-                environment["GITHUB_REPOSITORY"] = "Kat404/MetaExorcist"
-                environment["GITHUB_OUTPUT"] = output.absolutePath
-                environment["FAKE_PODMAN_LOG"] = log.absolutePath
-                environment.putAll(extra)
-                val started = process.start()
-                val text = started.inputStream.bufferedReader().readText()
-                return started.waitFor() to text
-            }
-
-            val matching = run(mapOf("FAKE_PODMAN_REV" to "24.0"))
-            assertEquals(0, matching.first, matching.second)
-            assertTrue(matching.second.contains("The published image, by digest"), matching.second)
-            assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci@sha256:fake"))
-            assertTrue(log.readLines().none { it.startsWith("build ") }, log.readText())
-
-            val mismatched = run(mapOf("FAKE_PODMAN_REV" to "22.0"))
-            assertEquals(0, mismatched.first, mismatched.second)
-            assertTrue(mismatched.second.contains("building it"), mismatched.second)
-            assertTrue(log.readLines().any { it.startsWith("build ") }, log.readText())
-            assertTrue(log.readText().contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"), log.readText())
-            assertTrue(log.readText().contains("/cache/gradle:ro"), log.readText())
-            assertTrue(log.readLines().any { it.startsWith("cp ") }, log.readText())
-            assertTrue(output.readText().contains("image=ghcr.io/kat404/metaexorcist:ci"))
-            assertFalse(output.readText().contains("@sha256:fake"))
+            val mismatched = harness.run(mapOf("FAKE_PODMAN_REV" to "22.0"))
+            assertEquals(0, mismatched.exitCode, mismatched.stdout)
+            assertTrue(mismatched.stdout.contains("building it"), mismatched.stdout)
+            assertTrue(mismatched.log.lines().any { it.startsWith("build ") }, mismatched.log)
+            assertTrue(mismatched.log.contains("--build-arg GRADLE_RO_CACHE=/cache/gradle"), mismatched.log)
+            assertTrue(mismatched.log.contains("/cache/gradle:ro"), mismatched.log)
+            assertTrue(mismatched.log.lines().any { it.startsWith("cp ") }, mismatched.log)
+            assertTrue(mismatched.githubOutput.contains("image=ghcr.io/kat404/metaexorcist:ci"))
+            assertFalse(mismatched.githubOutput.contains("@sha256:fake"))
 
             val failedBuild =
-                run(
+                harness.run(
                     mapOf(
                         "FAKE_PODMAN_REV" to "22.0",
                         "FAKE_PODMAN_BUILD_FAIL" to "1",
                     ),
                 )
-            assertNotEquals(0, failedBuild.first, failedBuild.second)
-            assertFalse(output.readText().contains("image="), output.readText())
-        } finally {
-            workspace.deleteRecursively()
+            assertNotEquals(0, failedBuild.exitCode, failedBuild.stdout)
+            assertFalse(failedBuild.githubOutput.contains("image="), failedBuild.githubOutput)
+        }
+    }
+
+    @Test
+    fun `the image selector rebuilds when only the libheif version differs`() {
+        val root = File("..").canonicalFile
+        ImageSelectorHarness(root, imageSelectionScript()).use { harness ->
+            val result =
+                harness.run(
+                    mapOf(
+                        "FAKE_PODMAN_REV" to "24.0",
+                        "FAKE_PODMAN_HEIF" to "1.23.6",
+                    ),
+                )
+
+            assertEquals(0, result.exitCode, result.stdout)
+            assertTrue(result.stdout.contains("building it"), result.stdout)
+            assertTrue(result.log.lines().any { it.startsWith("build ") }, result.log)
+            assertTrue(result.githubOutput.contains("image=ghcr.io/kat404/metaexorcist:ci"))
+            assertFalse(result.githubOutput.contains("@sha256:fake"))
         }
     }
 
