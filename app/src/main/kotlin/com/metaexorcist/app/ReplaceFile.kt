@@ -1,7 +1,6 @@
 package com.metaexorcist.app
 
 import com.metaexorcist.core.FileFormat
-import com.metaexorcist.core.SanitizationException
 import okio.Sink
 import okio.Source
 import okio.buffer
@@ -38,7 +37,7 @@ class ReplaceFile(
             try {
                 newTempFile()
             } catch (failure: Throwable) {
-                return failed(failure)
+                return UserMessage.failed(failure, log)
             }
         try {
             val cleaned = clean.run(openInput = openInput, openOutput = { temporary.sink().buffer() })
@@ -50,7 +49,7 @@ class ReplaceFile(
                     if (failure is IOException || failure is SecurityException || failure is IllegalArgumentException) {
                         return CleanResult.Skipped(UserMessage.notWritable())
                     }
-                    return failed(failure)
+                    return UserMessage.failed(failure, log)
                 } ?: return CleanResult.Skipped(UserMessage.notWritable())
             return try {
                 sink.buffer().use { output ->
@@ -58,22 +57,10 @@ class ReplaceFile(
                 }
                 CleanResult.Cleaned(cleaned.message)
             } catch (failure: Throwable) {
-                failed(failure)
+                UserMessage.failed(failure, log)
             }
         } finally {
             temporary.delete()
         }
-    }
-
-    private fun failed(failure: Throwable): CleanResult.Failed {
-        val reported =
-            when (failure) {
-                is SanitizationException -> failure
-                is IOException -> SanitizationException.ReadFailed(failure)
-                else -> failure
-            }
-        val domain = UserMessage.isDomain(reported)
-        if (!domain) log(reported)
-        return CleanResult.Failed(UserMessage.of(reported), domain)
     }
 }

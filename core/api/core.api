@@ -148,7 +148,3 @@ public final class com/metaexorcist/core/Sanitizer {
 	public final fun sanitizeFile (Ljava/nio/file/Path;Ljava/nio/file/Path;)Lcom/metaexorcist/core/FileFormat;
 }
 
-public final class com/metaexorcist/core/UnsupportedMediaException : java/lang/RuntimeException {
-	public fun <init> (Ljava/lang/String;)V
-}
-
