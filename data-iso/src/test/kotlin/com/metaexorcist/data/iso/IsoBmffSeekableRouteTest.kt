@@ -4,6 +4,7 @@ import okio.Buffer
 import okio.Source
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -52,6 +53,14 @@ class IsoBmffSeekableRouteTest {
 
     private fun concat(vararg parts: ByteArray): ByteArray =
         Buffer().apply { parts.forEach(::write) }.readByteArray()
+
+    private fun uuidWireOf(payload: ByteArray): ByteArray =
+        Buffer()
+            .writeInt(IsoBmffBox.HEADER_SIZE + 16 + payload.size)
+            .write("uuid".toByteArray(Charsets.US_ASCII))
+            .write(ByteArray(16) { 0x5A })
+            .write(payload)
+            .readByteArray()
 
     /** A `moov` with an `udta` full of identity, which is what the sanitizer has to take away. */
     private fun moovWithUdta(udtaBytes: Int = 64): ByteArray =
@@ -129,6 +138,31 @@ class IsoBmffSeekableRouteTest {
             sanitizeSeekable(file),
             "the seekable route and the streaming route must produce identical bytes",
         )
+    }
+
+    @Test
+    fun `the two routes zero top-level meta udta uuid the same way`() {
+        val file =
+            concat(
+                wireOf("ftyp", ByteArray(8) { 0x42 }),
+                wireOf("meta", "TOP-META-SECRET".toByteArray()),
+                wireOf("udta", "TOP-UDTA-SECRET".toByteArray()),
+                uuidWireOf("TOP-UUID-SECRET".toByteArray()),
+                wireOf("mdat", ByteArray(64) { 0x43 }),
+                moovWithUdta(),
+            )
+
+        val streamed = sanitizeStreaming(file)
+        val sought = sanitizeSeekable(file)
+
+        assertArrayEquals(streamed, sought, "the two routes must agree on top-level metadata")
+        for (secret in listOf("TOP-META-SECRET", "TOP-UDTA-SECRET", "TOP-UUID-SECRET")) {
+            val marker = secret.toByteArray(Charsets.US_ASCII).toList()
+            assertFalse(
+                streamed.toList().windowed(marker.size).any { it == marker },
+                "$secret survived in the sanitized output",
+            )
+        }
     }
 
     @Test

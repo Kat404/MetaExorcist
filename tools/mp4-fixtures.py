@@ -413,6 +413,17 @@ def make_multichunk(src: bytes) -> bytes:
 # ── autoverificación ─────────────────────────────────────────────────────────
 
 
+def make_top_level_metadata(src: bytes) -> bytes:
+    """Appends file-level `meta`, `udta` and `uuid` boxes carrying recognizable secrets."""
+    secret = b"TOP-LEVEL-XMP-GPS-SECRET"
+    return (
+        src
+        + mkbox(b"meta", b"\x00\x00\x00\x00" + secret)
+        + mkbox(b"udta", secret)
+        + mkbox(b"uuid", bytes(16) + secret)
+    )
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -555,7 +566,17 @@ def main() -> int:
     )
     decodes(multichunk)
 
-    print("\nCuatro derivados listos.")
+    # 5 · metadatos a nivel de fichero (`meta`, `udta`, `uuid`) además de los del `moov`.
+    top_meta = gen / "top-level-metadata.mp4"
+    top_meta.write_bytes(make_top_level_metadata(moov_src_path.read_bytes()))
+    top_data = top_meta.read_bytes()
+    check(
+        "top-level-metadata.mp4: lleva meta/udta/uuid de nivel fichero con su secreto",
+        top_data.count(b"TOP-LEVEL-XMP-GPS-SECRET") == 3,
+    )
+    decodes(top_meta)
+
+    print("\nCinco derivados listos.")
     return 0
 
 

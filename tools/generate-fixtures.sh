@@ -760,6 +760,12 @@ ffprobe -v error -show_entries stream=codec_type,codec_tag_string -of csv=p=0 te
 The sanitized output must keep the video stream, lose the `data,gpmd` stream, have the two sample
 ranges in `mdat` zeroed and still decode with identical `framemd5`.
 
+## `top-level-metadata.mp4`
+
+Derived from `moov-after-mdat.mp4` by `tools/mp4-fixtures.py`: it appends file-level `meta`, `udta`
+and `uuid` boxes carrying `TOP-LEVEL-XMP-GPS-SECRET` after `moov`. The sanitizer must replace them
+with same-length zeroed `free` boxes, leaving the file length and the decoded media unchanged.
+
 ## `heic-metadata.heic`
 
 Real HEIC photo (160x120, HEVC in a `hvc1` item) encoded by libheif's `heif-enc` and given
@@ -822,10 +828,19 @@ esac
 if command -v python3 >/dev/null 2>&1; then
   printf '\n%s\n' 'Derivados (FFmpeg no sabe emitirlos)' >&2
   if ! python3 "$SCRIPT_DIR/mp4-fixtures.py" "$OUT_DIR" >&2; then
-    printf '  ✗ los derivados fallaron; el resto de los fixtures sigue siendo válido\n' >&2
+    printf '  ✗ los derivados fallaron — el resto de los fixtures no tapa su ausencia\n' >&2
+    TOTAL_FAILS=$((TOTAL_FAILS + 1))
+  else
+    for derived in sei-mixed-sei.mp4 sei-stz2.mp4 sei-multichunk.mp4 telemetry-gpmd.mp4 top-level-metadata.mp4; do
+      if [ ! -s "$OUT_DIR/$derived" ]; then
+        printf '  ✗ falta el fixture derivado %s\n' "$derived" >&2
+        TOTAL_FAILS=$((TOTAL_FAILS + 1))
+      fi
+    done
   fi
 else
-  printf '\n%s\n' 'python3 no disponible: se omiten los fixtures derivados' >&2
+  printf '\n%s\n' 'python3 no disponible: no se pueden generar los fixtures derivados' >&2
+  TOTAL_FAILS=$((TOTAL_FAILS + 1))
 fi
 
 printf '\n%s\n' 'Summary' >&2
