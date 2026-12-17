@@ -14,12 +14,6 @@ import java.io.File
  * evidence attached to the run.
  */
 class QaLargeWorkflowContractTest {
-    private fun withoutComments(path: String): String =
-        File(path)
-            .readLines()
-            .filterNot { it.trimStart().startsWith("#") }
-            .joinToString("\n")
-
     private val workflow = withoutComments("../.github/workflows/qa-large.yml")
     private val script = File("../tools/qa-largefile.py").readText()
     private val codeRabbit = withoutComments("../.coderabbit.yaml")
@@ -71,6 +65,10 @@ class QaLargeWorkflowContractTest {
         assertTrue(
             script.contains("data-iso/src/test/resources/generated"),
             "the script does not ensure the Gradle test input directory on a fresh checkout",
+        )
+        assertTrue(
+            script.contains("unlink(missing_ok=True)"),
+            "the script does not invalidate stale result files before a new run",
         )
         assertTrue(script.contains("framemd5") && script.contains("sha256"), "framemd5 fingerprint missing")
     }

@@ -163,6 +163,9 @@ def run_probe() -> tuple[bool, str]:
 
 def main() -> int:
     started = time.monotonic()
+    # A reused checkout must never keep an older status=ok beside a failed or partial run.
+    for stale in (RESULT, FRAMEMD5_SOURCE, FRAMEMD5_CLEAN):
+        stale.unlink(missing_ok=True)
     failure = build()
     if failure:
         print(f"✗ {failure}")

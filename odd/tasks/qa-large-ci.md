@@ -113,6 +113,19 @@ estrellas.
   job borra `source.mp4`/`clean.mp4` antes de reportar el disco final; el fallback de imagen si no
   hay GHCR publicada queda fuera (el workflow corre en `main`, donde `publish-image` mantiene `:ci`).
 
+### Revisión de CodeRabbit (PR #88, `2c939c7`, 2026-12-17)
+
+- **Minor — evidencia obsoleta en checkout reutilizado**: `tools/qa-largefile.py` borra
+  `result.txt`, `framemd5-original.txt` y `framemd5-clean.txt` al arrancar (`unlink(missing_ok=True)`)
+  antes de generar/medir, y escribe el `status=ok` al final; el contrato lo pinea. Un fallo posterior
+  ya no deja un `status=ok` viejo junto a listados parciales.
+- **Trivial — helper duplicado**: `withoutComments` se movió a
+  `core/src/test/kotlin/com/metaexorcist/core/CiContractSupport.kt` y lo usan `CiContractTest` y
+  `QaLargeWorkflowContractTest`.
+- **Out of Scope Changes (warning)**: pide separar `.coderabbit.yaml` y la nota OSS de `AGENTS.md`
+  de #29; se mantiene en el mismo PR porque el owner lo pidió explícitamente en S1 (y CodeRabbit no
+  es juez; `request_changes_workflow`/`fail_commit_status` están desactivados).
+
 ## Log
 
 - **L1** — 2026-12-17, el owner pidió investigar los `skipping` de CodeRabbit y seguir
@@ -135,3 +148,11 @@ estrellas.
   restantes**; hash coincide con ambos `framemd5` (`8fcec6eb...d777`) y contrato 5 PASS. `just qa`
   y `just qa-acceptance` (7 PASS · 0 FAIL · 1 NO PROBADO, criterio 8 en 7.3 s) verdes tras la
   corrección.
+
+- **L5** — 2026-12-17, PR #88 abierto y CodeRabbit revisado tras trigger manual
+  (`@coderabbitai review` → `pass`, revisión `6384400856`): sin blockers ni majors; 2 avisos
+  inline corregidos (invalidación de evidencia previa y helper compartido) y check de «Out of
+  Scope» aceptado porque el owner pidió el ajuste CodeRabbit en este PR (S1). Checks locales
+  re-ejecutados en secuencia (`CiContractTest`, `QaLargeWorkflowContractTest`, `qa-large`,
+  `ruff`/`format`/`ty`) verdes; se pushea el commit de corrección y se espera CI para mergear y
+  lanzar el `workflow_dispatch` de `qa-large`.

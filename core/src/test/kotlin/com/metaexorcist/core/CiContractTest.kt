@@ -21,18 +21,6 @@ import java.nio.file.Files
  * that floats, a workflow that starts publishing, or a module that quietly falls out of the image.
  */
 class CiContractTest {
-    /**
-     * The file without its comments.
-     *
-     * A comment is allowed to say "not `ubuntu-latest`" — in fact it should — and a test that
-     * matched the raw text would fail on the explanation instead of on the behaviour.
-     */
-    private fun withoutComments(path: String): String =
-        File(path)
-            .readLines()
-            .filterNot { it.trimStart().startsWith("#") }
-            .joinToString("\n")
-
     private val workflow: String = withoutComments("../.github/workflows/ci.yml")
 
     private val containerfile: String = withoutComments("../Containerfile.ci")
