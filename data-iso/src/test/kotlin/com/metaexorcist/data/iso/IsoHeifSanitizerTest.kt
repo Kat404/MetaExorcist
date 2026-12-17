@@ -357,6 +357,46 @@ class IsoHeifSanitizerTest {
     }
 
     @Test
+    fun `spool-active top-level udta and uuid are zeroed in both routes`() {
+        val base = mdatFirstHeic()
+        val metaAt = rawBoxes(base).first { it.type == "meta" }.offset
+        val udtaSecret = "HEIC-SPOOL-UDTA-SECRET".toByteArray()
+        val uuidSecret = "HEIC-SPOOL-UUID-SECRET".toByteArray()
+        val input =
+            concat(
+                base.copyOfRange(0, metaAt),
+                HeicTestData.box("udta", udtaSecret),
+                HeicTestData.box("uuid", ByteArray(16) { 0x5A } + uuidSecret),
+                base.copyOfRange(metaAt, base.size),
+            )
+
+        val output = HeifTestSupport.sanitizeBothRoutes(input)
+
+        assertEquals(input.size, output.size)
+        assertFalse(output.containsBytes(udtaSecret), "spool-active udta survived")
+        assertFalse(output.containsBytes(uuidSecret), "spool-active uuid survived")
+        assertFalse(rawBoxes(output).any { it.type == "udta" || it.type == "uuid" })
+    }
+
+    @Test
+    fun `unbounded trailing top-level udta is zeroed in both routes`() {
+        val secret = "HEIC-UNBOUNDED-UDTA-SECRET".toByteArray()
+        val input =
+            HeicTestData.concat(
+                HeifTestSupport.validHeic(),
+                byteArrayOf(0, 0, 0, 0),
+                "udta".toByteArray(Charsets.US_ASCII),
+                secret,
+            )
+
+        val output = HeifTestSupport.sanitizeBothRoutes(input)
+
+        assertEquals(input.size, output.size)
+        assertFalse(output.containsBytes(secret), "unbounded trailing udta survived")
+        assertFalse(rawBoxes(output).any { it.type == "udta" })
+    }
+
+    @Test
     fun `iref keeps references between retained items and drops references touching metadata`() {
         val input = irefHeic()
         val output = HeifTestSupport.sanitizeBothRoutes(input)

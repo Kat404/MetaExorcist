@@ -440,9 +440,9 @@ coverage: fixtures-check
 # never assumed green: an acceptance list that cannot say "not proven" is a wish list. Exit code is
 # non-zero only on a real FAIL, because a declared debt is not a broken build.
 [group('qa')]
-[doc('Map every acceptance criterion to the command that proves it: PASS, FAIL or NO PROBADO with its reason.')]
-qa-acceptance: qa-files
-    @python3 tools/acceptance.py
+[doc('Map every acceptance criterion to the command that proves it: PASS, FAIL or NO PROBADO with its reason. Pass `--include-large` to measure criterion 8 here too.')]
+qa-acceptance *args: qa-files
+    @python3 tools/acceptance.py {{args}}
 
 # Drift guard for the differential oracle's field allowlist
 #
