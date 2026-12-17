@@ -212,3 +212,22 @@ just qa-manifest
   `IsoBmffMoovSanitizer.sanitize` (moov suelto) para no ocultar una pista cuyas muestras no puede
   vaciar; el spool de streaming sigue rechazándose en filesystems no POSIX (tradeoff de seguridad
   documentado). `:data-iso:check :core:check` y `just qa` verdes.
+
+## Pendiente al pausar (2026-12-17)
+
+- **PR #85** (`feat/telem`, HEAD `73ec083`): CI/CodeQL/Dependency/CodeRabbit en verde y `mergeState
+  CLEAN`, pero la última revisión CodeRabbit `6346595599` añade dos hallazgos **major** aún no
+  aplicados:
+  1. **Ambigüedad en la jerarquía del `trak`**: rechazar un `trak` con hijos duplicados/conflictivos
+     (`mdia`/`minf`/`stbl`/`stsd` o tablas) antes de autorizar la excisión; hoy se elige el primero y
+     otra estructura ignorada puede describir muestras que sobreviven.
+  2. **Sample entry con `largesize`**: `IsoBmffTelemetry.sampleEntryTypes` (~líneas 109-110) no lee
+     una entrada `stsd` con `size=1` y `largesize`; usar el parser de cabecera existente para
+     clasificarla y rechazar entradas malformadas; añadir test extended-size + control normal en
+     ambas rutas.
+- Hallazgos menores ya atendidos/documentados: `sanitize` público de `moov` deja visible la pista de
+  telemetría (solo el pasillo de fichero excise), spool atómico POSIX (rechazo en no-POSIX), caché de
+  rangos, cursor/binaria, `verifyMoovSnapshots` traduce IOException y `justfile` es input de
+  `:core:test`.
+- **No mergeado**; reanudar resolviendo los dos majors, correr `:data-iso:check :core:check` y
+  `just qa`, pushear y mergear.
