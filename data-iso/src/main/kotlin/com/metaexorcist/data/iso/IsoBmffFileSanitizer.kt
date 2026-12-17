@@ -35,7 +35,9 @@ import java.nio.file.attribute.PosixFilePermissions
  * temporary file (owner-only permissions created atomically on POSIX, deleted in `finally` and
  * registered with `deleteOnExit`), so both routes produce the same bytes and the heap bound is
  * unchanged. A non-POSIX filesystem is refused rather than falling back to a readable temp file.
- * An abrupt process death can still leave the temp file to the OS temp-directory cleanup.
+ * An abrupt process death can still leave the temp file to the OS temp-directory cleanup. On
+ * Android the app startup sweep removes only its own staging directory, not this JVM temp directory;
+ * the spool files are owner-only and left to the OS cleanup on process death.
  *
  * ## What it does not do
  *
@@ -228,6 +230,7 @@ private class StreamingFilePass(
     ) {
         try {
             val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
+            active.writtenBytes += copied
             sourceOffset += copied
             recordUnboundedMdat(header, boxStart)
         } catch (failure: IOException) {
@@ -285,10 +288,7 @@ private class StreamingFilePass(
     private fun drainSpool(zeroRanges: List<SampleRange>) {
         val active = spool ?: return
         try {
-            active.sink.close()
-            active.file.source().buffer().use { spooled ->
-                SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
-            }
+            active.drainTo(sink, zeroRanges)
             deleteSpoolFile(active.file)
             spool = null
         } catch (failure: IOException) {
@@ -308,7 +308,23 @@ internal class Spool(
     val file: File,
     val sink: BufferedSink,
     val startOffset: Long,
-)
+) {
+    var writtenBytes: Long = 0
+
+    fun drainTo(
+        output: BufferedSink,
+        zeroRanges: List<SampleRange>,
+    ) {
+        try {
+            sink.close()
+            file.source().buffer().use { spooled ->
+                SampleRanges.copy(spooled, output, writtenBytes, startOffset, zeroRanges)
+            }
+        } catch (failure: IOException) {
+            throw spoolFailure(failure)
+        }
+    }
+}
 
 internal fun createSpoolFile(prefix: String = SPOOL_PREFIX): File {
     if ("posix" !in FileSystems.getDefault().supportedFileAttributeViews()) {
@@ -361,12 +377,7 @@ internal fun locateTopLevel(input: IsoBmffSeekableInput): List<LocatedBox> {
     var offset = 0L
     while (offset < input.size) {
         val header = readHeaderAt(input, offset)
-        val total =
-            when {
-                header.extendsToEnd -> input.size - offset
-                header.declaredSize == UNBOUNDED -> input.size - offset
-                else -> header.declaredSize
-            }
+        val total = if (header.extendsToEnd) input.size - offset else header.declaredSize
         boxes.add(LocatedBox(offset, total, header.type, header.extendsToEnd, header.headerSize))
         offset = if (total > input.size - offset) input.size else offset + total
     }

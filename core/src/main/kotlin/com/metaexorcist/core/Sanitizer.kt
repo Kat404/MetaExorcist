@@ -87,17 +87,24 @@ object Sanitizer {
         input: Path,
         destination: Path,
     ): FileFormat {
-        val temporary = destination.resolveSibling("${destination.fileName}.metaexorcist-tmp")
-        Files.deleteIfExists(temporary)
+        val directory = destination.toAbsolutePath().parent
+        var temporary: Path? = null
         return try {
-            val format = sanitizeFileTo(input, temporary)
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+            val staging =
+                Files.createTempFile(
+                    directory,
+                    "${destination.fileName}.metaexorcist-",
+                    ".metaexorcist-tmp",
+                )
+            temporary = staging
+            val format = sanitizeFileTo(input, staging)
+            Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {
-            Files.deleteIfExists(temporary)
+            temporary?.let { Files.deleteIfExists(it) }
             throw failure
         } catch (failure: Throwable) {
-            Files.deleteIfExists(temporary)
+            temporary?.let { Files.deleteIfExists(it) }
             throw SanitizationException.ReadFailed(failure)
         }
     }

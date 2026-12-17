@@ -117,12 +117,13 @@ def telemetry_table_spans(buf):
 
 
 def criterion_2_no_raw_gps():
-    """La salida no debe llevar GPS: en las fotos, con exiftool, que es el oráculo real.
+    """La salida no debe llevar GPS: en JPEG y HEIC, con exiftool, que es el oráculo real.
 
     El criterio depende del motor de imágenes (F1-05), que existe desde el 2026-12-09, y su prueba
     ES la puerta de imágenes: `just qa-image` sanitiza cada fixture, cuenta con `exiftool` los
-    campos GPS que quedan, comprueba que la orientación se conserva y que la salida decodifica.
-    Un `grep -c GPS` no valdría: el IFD GPS guarda racionales numéricos y nunca la palabra.
+    campos GPS de JPEG y de HEIC (y Make/Model/XMP en HEIC), comprueba que la orientación JPEG se
+    conserva y que la salida decodifica. Un `grep -c GPS` no valdría: el IFD GPS guarda racionales
+    numéricos y nunca la palabra.
     """
     gate = subprocess.run(
         ["just", "qa-image"],
@@ -133,7 +134,10 @@ def criterion_2_no_raw_gps():
     if gate.returncode != 0:
         failures = [line.strip() for line in gate.stdout.splitlines() if "✗" in line]
         return False, "; ".join(failures)[:200] or "la puerta de imágenes falla"
-    return True, "la puerta de imágenes está verde: 0 campos GPS en las fotos"
+    return (
+        True,
+        "la puerta de imágenes está verde: 0 campos GPS/identidad/XMP en JPEG y HEIC",
+    )
 
 
 def criterion_4_moov_never_grows():
@@ -306,7 +310,7 @@ MATRIX = [
     ),
     (
         "2",
-        "el archivo de salida no contiene GPS en crudo",
+        "el archivo de salida no contiene GPS en crudo (JPEG y HEIC)",
         "V1",
         criterion_2_no_raw_gps,
     ),

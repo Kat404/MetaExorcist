@@ -1,5 +1,6 @@
 package com.metaexorcist.data.iso
 
+import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.buffer
@@ -44,7 +45,17 @@ object IsoHeifFileSanitizer {
         if (metaBox.extendsToEnd) {
             heifParseFail("HEIC '$TYPE_META' declares size 0; its original length cannot be preserved")
         }
-        val original = IsoBmffBox.read(input.openAt(metaBox.offset, metaBox.totalSize).buffer())
+        val originalBytes =
+            try {
+                input.openAt(metaBox.offset, metaBox.totalSize).buffer().use { it.readByteArray() }
+            } catch (failure: IOException) {
+                heifParseFail(
+                    "Could not read '$TYPE_META' at offset ${metaBox.offset}: " +
+                        (failure.message ?: failure::class.java.simpleName),
+                )
+            }
+        val original = IsoBmffBox.read(Buffer().write(originalBytes))
+        val snapshot = HeifMetaSnapshot(metaBox.offset, metaBox.totalSize, originalBytes)
         val sanitized = HeifMetaSanitizer.sanitize(original)
         val ranges = SampleRanges.merge(sanitized.mdatRanges)
         val mdatSpans =
@@ -59,7 +70,29 @@ object IsoHeifFileSanitizer {
                 copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
             }
         }
+        verifyMetaSnapshot(input, snapshot)
         return true
+    }
+
+    private fun verifyMetaSnapshot(
+        input: IsoBmffSeekableInput,
+        snapshot: HeifMetaSnapshot,
+    ) {
+        val current =
+            try {
+                input.openAt(snapshot.offset, snapshot.totalSize).buffer().use { it.readByteArray() }
+            } catch (failure: IOException) {
+                heifParseFail(
+                    "Could not re-read '$TYPE_META' at offset ${snapshot.offset}: " +
+                        (failure.message ?: failure::class.java.simpleName),
+                )
+            }
+        if (!current.contentEquals(snapshot.originalBytes)) {
+            heifParseFail(
+                "Seekable input changed its '$TYPE_META' at offset ${snapshot.offset} while sanitizing; " +
+                    "refusing stale metadata ranges",
+            )
+        }
     }
 
     private class StreamingHeifPass(
@@ -208,3 +241,9 @@ object IsoHeifFileSanitizer {
         }
     }
 }
+
+private data class HeifMetaSnapshot(
+    val offset: Long,
+    val totalSize: Long,
+    val originalBytes: ByteArray,
+)

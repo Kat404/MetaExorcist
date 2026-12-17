@@ -20,15 +20,12 @@ internal object HeifMetadataRanges {
         val metadataIdatRanges = mutableListOf<SampleRange>()
         val retainedMdatRanges = mutableListOf<SampleRange>()
         val retainedIdatRanges = mutableListOf<SampleRange>()
-        var idatChanged = false
         for (entry in parsed.iloc.items) {
             val item = entry.item
             if (item.itemId in metadataIds) {
-                val (mdatPart, idatPart) =
-                    metadataRanges(item, parsed.iloc.lengthSize, parsed.idatBox?.payload, zeroedIdat)
+                val (mdatPart, idatPart) = metadataRanges(item, parsed.iloc.lengthSize, parsed.idatBox?.payload)
                 metadataMdatRanges += mdatPart
                 metadataIdatRanges += idatPart
-                if (idatPart.isNotEmpty()) idatChanged = true
             } else if (item.constructionMethod == CONSTRUCTION_FILE || item.constructionMethod == CONSTRUCTION_IDAT) {
                 val (mdatPart, idatPart) = retainedRanges(item)
                 retainedMdatRanges += mdatPart
@@ -37,7 +34,16 @@ internal object HeifMetadataRanges {
         }
         refuseOverlap(metadataMdatRanges, retainedMdatRanges, "mdat")
         refuseOverlap(metadataIdatRanges, retainedIdatRanges, TYPE_IDAT)
-        return HeifRangeResult(SampleRanges.merge(metadataMdatRanges), idatChanged)
+        val mergedIdat = SampleRanges.merge(metadataIdatRanges)
+        if (mergedIdat.isNotEmpty()) {
+            val target = zeroedIdat ?: heifParseFail("HEIC metadata item bytes need an 'idat' payload to zero")
+            for (range in mergedIdat) {
+                if (range.start < range.endExclusive) {
+                    target.fill(0, range.start.toInt(), range.endExclusive.toInt())
+                }
+            }
+        }
+        return HeifRangeResult(SampleRanges.merge(metadataMdatRanges), mergedIdat.isNotEmpty())
     }
 
     fun validateMdatRanges(
@@ -61,7 +67,6 @@ internal object HeifMetadataRanges {
         item: HeifItemLocation,
         lengthSize: Int,
         idatPayload: ByteArray?,
-        zeroedIdat: ByteArray?,
     ): Pair<List<SampleRange>, List<SampleRange>> {
         if (item.dataReferenceIndex != 0) {
             heifParseFail(
@@ -84,7 +89,6 @@ internal object HeifMetadataRanges {
                             "HEIC metadata item ${item.itemId} uses construction method 1 but " +
                                 "'meta' has no '$TYPE_IDAT'",
                         )
-                val target = checkNotNull(zeroedIdat)
                 val ranges =
                     item.extents.map { extent ->
                         val start = checkedAdd(item.baseOffset, extent.offset, item.itemId)
@@ -95,7 +99,6 @@ internal object HeifMetadataRanges {
                                     "'$TYPE_IDAT' payload of ${idat.size} bytes",
                             )
                         }
-                        if (extent.length > 0) target.fill(0, start.toInt(), end.toInt())
                         SampleRange(start, end)
                     }
                 emptyList<SampleRange>() to ranges

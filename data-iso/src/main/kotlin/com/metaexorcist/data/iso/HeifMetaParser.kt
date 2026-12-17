@@ -8,7 +8,12 @@ internal data class HeifItemInfo(
     val contentType: String?,
 ) {
     val isMetadata: Boolean
-        get() = itemType == "Exif" || (itemType == "mime" && contentType == "application/rdf+xml")
+        get() =
+            itemType == "Exif" ||
+                (
+                    itemType == "mime" &&
+                        contentType?.trim()?.equals("application/rdf+xml", ignoreCase = true) == true
+                )
 }
 
 internal data class HeifExtent(
@@ -31,6 +36,7 @@ internal data class ParsedIlocItem(
 
 internal data class ParsedIloc(
     val box: IsoBmffBox,
+    val version: Int,
     val lengthSize: Int,
     val items: List<ParsedIlocItem>,
 )
@@ -59,6 +65,28 @@ internal data class ParsedHeifMeta(
     val iloc: ParsedIloc,
     val iref: ParsedIref?,
 )
+
+private fun validateExtentLength(
+    itemId: Long,
+    length: Long,
+) {
+    if (length == 0L) {
+        heifParseFail(
+            "Box 'iloc' item $itemId has a zero-length extent; implied source lengths are not supported",
+        )
+    }
+}
+
+private fun validateConstructionMethod(
+    itemId: Long,
+    method: Int,
+) {
+    if (method != 0 && method != 1) {
+        heifParseFail(
+            "Box 'iloc' item $itemId uses unsupported construction method $method; only 0 and 1 are supported",
+        )
+    }
+}
 
 private fun validateExtentBudget(
     itemId: Long,
@@ -236,12 +264,13 @@ internal object HeifMetaParser {
         validateSize(lengthSize, "length_size")
         validateSize(baseOffsetSize, "base_offset_size")
         if (version in 1..VERSION_ILOC_MAX) validateSize(indexSize, "index_size")
-        val itemCount = reader.u16()
+        val itemCount = if (version == VERSION_ILOC_MAX) reader.u32Count("items") else reader.u16()
         val items = mutableListOf<ParsedIlocItem>()
         repeat(itemCount) {
             val start = reader.position
             val itemId = if (version == VERSION_ILOC_MAX) reader.u32() else reader.u16().toLong()
             val method = if (version in 1..VERSION_ILOC_MAX) reader.u16() and NIBBLE_MASK else 0
+            validateConstructionMethod(itemId, method)
             val dataReferenceIndex = reader.u16()
             val baseOffset = reader.readSized(baseOffsetSize, "base_offset")
             val extentCount = reader.u16()
@@ -252,6 +281,7 @@ internal object HeifMetaParser {
                 if (version in 1..VERSION_ILOC_MAX && indexSize > 0) reader.readSized(indexSize, "extent_index")
                 val offset = reader.readSized(offsetSize, "extent_offset")
                 val length = reader.readSized(lengthSize, "extent_length")
+                validateExtentLength(itemId, length)
                 extents += HeifExtent(offset, length)
             }
             val raw = payload.copyOfRange(start, reader.position)
@@ -262,7 +292,7 @@ internal object HeifMetaParser {
         }
         val ids = items.map { it.item.itemId }
         if (ids.toSet().size != ids.size) heifParseFail("Box '$TYPE_ILOC' declares duplicate item IDs")
-        return ParsedIloc(box, lengthSize, items)
+        return ParsedIloc(box, version, lengthSize, items)
     }
 
     private fun validateSize(
@@ -288,7 +318,7 @@ internal object HeifMetaParser {
             children.map { child ->
                 val body = HeifByteReader(child.payload, "$TYPE_IREF/${child.type}")
                 val from = if (version == 0) body.u16().toLong() else body.u32()
-                val count = if (version == 0) body.u16() else body.u32Count("references")
+                val count = body.u16()
                 val idWidth = if (version == 0) 2 else SIZE_FIELD_4
                 if (count > body.remaining() / idWidth) {
                     heifParseFail(

@@ -107,8 +107,8 @@ internal fun parseIlocItems(payload: ByteArray): List<TestIlocItem> {
     val lengthSize = payload[4].toInt() and 0x0F
     val baseOffsetSize = (payload[5].toInt() and 0xFF) ushr 4
     val indexSize = if (version in 1..2) payload[5].toInt() and 0x0F else 0
-    val count = u16(payload, 6)
-    var at = 8
+    val count = if (version == 2) u32(payload, 6).toInt() else u16(payload, 6)
+    var at = if (version == 2) 10 else 8
     val items = mutableListOf<TestIlocItem>()
     repeat(count) {
         val itemId =
@@ -165,12 +165,15 @@ internal fun parseIrefRefs(payload: ByteArray): List<TestRef> {
     val width = if (version == 0) 2 else 4
     return rawBoxes(payload, 4, payload.size).map { box ->
         val body = box.payload(payload)
-
-        fun field(index: Int): Long =
-            if (width == 2) u16(body, index * 2).toLong() else u32(body, index * 4)
-        val from = field(0)
-        val count = field(1).toInt()
-        val to = List(count) { field(2 + it) }
+        val from = if (width == 2) u16(body, 0).toLong() else u32(body, 0)
+        val countOffset = if (width == 2) 2 else 4
+        val count = u16(body, countOffset)
+        val idsStart = countOffset + 2
+        val to =
+            List(count) { index ->
+                val at = idsStart + index * width
+                if (width == 2) u16(body, at).toLong() else u32(body, at)
+            }
         TestRef(box.type, from, to)
     }
 }
@@ -296,7 +299,7 @@ internal object HeicTestData {
         body.writeByte((layout.offsetSize shl 4) or layout.lengthSize)
         val indexNibble = if (layout.version in 1..2) layout.indexSize else 0
         body.writeByte((layout.baseOffsetSize shl 4) or indexNibble)
-        body.writeShort(entries.size)
+        if (layout.version == 2) body.writeInt(entries.size) else body.writeShort(entries.size)
         for (entry in entries) {
             if (layout.version == 2) body.writeInt(entry.itemId.toInt()) else body.writeShort(entry.itemId.toInt())
             if (layout.version in 1..2) body.writeShort(entry.method and 0x0F)
@@ -334,12 +337,12 @@ internal object HeicTestData {
             val refBody = Buffer()
             if (version == 0) {
                 refBody.writeShort(ref.from.toInt())
-                refBody.writeShort(ref.to.size)
-                ref.to.forEach { refBody.writeShort(it.toInt()) }
             } else {
                 refBody.writeInt(ref.from.toInt())
-                refBody.writeInt(ref.to.size)
-                ref.to.forEach { refBody.writeInt(it.toInt()) }
+            }
+            refBody.writeShort(ref.to.size)
+            ref.to.forEach {
+                if (version == 0) refBody.writeShort(it.toInt()) else refBody.writeInt(it.toInt())
             }
             body.write(box(ref.type, refBody.readByteArray()))
         }

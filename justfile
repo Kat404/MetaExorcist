@@ -482,28 +482,31 @@ qa-oracle-fields: qa-files
       echo "  Without that the gate can leak residue or block noise without saying so."; exit 1; \
     fi
 
-# The image half of the product: a gate
+# The image half of the product: a gate for JPEG and HEIC
 #
-# The engine sanitizes JPEG now, so this layer can finally answer the question it was built for:
-# does the picture that comes out still carry the location?
+# The engine sanitizes JPEG and HEIC now, so this layer can answer the question it was built for:
+# does the picture that comes out still carry the location or the camera identity?
 #
 # `exiftool` is the oracle and `grep -c "GPS"` is not: the GPS IFD holds numeric rationals and
 # never the word, so a grep would have passed on the untouched original too. Measured 2026-10-16.
 #
-# Three things are checked on every fixture: the GPS is gone, the orientation survived, and the file
-# still decodes. The last one is the one a byte-compare cannot give: a photo that no decoder can
-# read is not a sanitized photo, it is a broken one.
+# For JPEG: the GPS is gone, the orientation survived and the file still decodes. For HEIC:
+# exiftool sees no Make/Model/GPS/XMP and `heif-dec` still decodes the photo.
 [group('qa')]
-[doc('Gate for the JPEG half: sanitizes every JPEG fixture and fails if the GPS survives.')]
+[doc('Gate for JPEG and HEIC: sanitizes every photo fixture and fails if identity or GPS survives.')]
 qa-image: fixtures-check
     @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
     PROBE=core/src/test/kotlin/com/metaexorcist/core/QaImageProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-image-probe.kt "$PROBE"; \
-    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' 2>&1) || { \
+    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' --tests 'com.metaexorcist.core.QaHeicProbe' 2>&1) || { \
       echo "$out" | rg -C3 'FAILED|^e:' || echo "$out" | tail -12; exit 1; }; \
     if [ -z "$(ls "$QA_DIR"/clean-*.jpg 2>/dev/null)" ]; then \
-      echo "✗ the probe produced no images in $QA_DIR — the verdict would be empty, not clean"; \
+      echo "✗ the probe produced no JPEG images in $QA_DIR — the verdict would be empty, not clean"; \
+      echo "$out" | tail -12; exit 1; \
+    fi; \
+    if [ -z "$(ls "$QA_DIR"/clean-*.heic 2>/dev/null)" ]; then \
+      echo "✗ the probe produced no HEIC images in $QA_DIR — the verdict would be empty, not clean"; \
       echo "$out" | tail -12; exit 1; \
     fi; \
     fail=0; \
@@ -530,8 +533,24 @@ qa-image: fixtures-check
         printf '     ✗ the output does not decode\n'; fail=1; \
       else printf '     ✓ the output decodes\n'; fi; \
     done; \
+    for orig in "$QA_DIR"/orig-*.heic; do \
+      [ -e "$orig" ] || continue; \
+      name=$(basename "$orig" | sed 's/^orig-//'); \
+      clean="$QA_DIR/clean-$name"; \
+      printf '  ── %s\n' "$name"; \
+      before=$("$EXIFTOOL" -s -G1 -Make -Model -Software -DateTimeOriginal -GPS:all -XMP:all "$orig" 2>/dev/null | wc -l); \
+      after=$("$EXIFTOOL" -s -G1 -Make -Model -Software -DateTimeOriginal -GPS:all -XMP:all "$clean" 2>/dev/null | wc -l); \
+      if [ "$before" -eq 0 ]; then printf '     ✗ the original carries no identity/GPS/XMP — the fixture proves nothing\n'; fail=1; fi; \
+      if [ "$after" -ne 0 ]; then printf '     ✗ %s identity/GPS/XMP fields survive in the output\n' "$after"; fail=1; \
+      else printf '     ✓ %s identity/GPS/XMP fields before, 0 after\n' "$before"; fi; \
+      decoded="$QA_DIR/decoded-${name%.heic}.y4m"; \
+      if ! heif-dec -q 50 -o "$decoded" "$clean" >/dev/null 2>&1; then \
+        printf '     ✗ the output does not decode\n'; fail=1; \
+      else printf '     ✓ the output decodes\n'; fi; \
+      rm -f "$decoded"; \
+    done; \
     if [ $fail -ne 0 ]; then echo "  · the image engine let metadata through"; exit 1; fi; \
-    echo "  ✓ the photos come out without GPS, with the orientation set and decoding"
+    echo "  ✓ the photos come out without GPS/identity, JPEG orientation set and decoding"
 
 # The app asks the system for NOTHING
 #

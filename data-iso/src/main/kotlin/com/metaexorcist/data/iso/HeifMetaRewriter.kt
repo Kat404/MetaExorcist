@@ -7,6 +7,7 @@ internal object HeifMetaRewriter {
     private const val TYPE_FREE = "free"
     private const val FULL_BOX_BYTES = 4
     private const val ILOC_COUNT_OFFSET = 6
+    private const val ILOC_VERSION_V2 = 2
     private const val MIN_FREE_BOX_SIZE = 8L
     private const val LARGESIZE_MARKER = 1L
 
@@ -65,7 +66,7 @@ internal object HeifMetaRewriter {
             Buffer()
                 .apply {
                     write(parsed.ilocBox.payload, 0, ILOC_COUNT_OFFSET)
-                    writeShort(kept.size)
+                    if (parsed.iloc.version == ILOC_VERSION_V2) writeInt(kept.size) else writeShort(kept.size)
                     kept.forEach { write(it.raw) }
                 }.readByteArray()
         return rebuildBox(parsed.ilocBox, payload)
@@ -122,7 +123,7 @@ internal object HeifMetaRewriter {
                     to.forEach { writeShort(it.toInt()) }
                 } else {
                     writeInt(from.toInt())
-                    writeInt(to.size)
+                    writeShort(to.size)
                     to.forEach { writeInt(it.toInt()) }
                 }
             }.readByteArray()

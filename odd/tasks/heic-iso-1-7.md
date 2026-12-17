@@ -96,6 +96,15 @@ AGENTS.md
 Risk: item 1 (datos del usuario: bytes de la foto y offsets de items deben quedar intactos; metadata
 cero) y item 6 (parser de estructura HEIF nueva con cobertura de pruebas; malformados rechazados).
 
+## Limitación aceptada — spool temporal
+
+Los motores de streaming (ISO-BMFF y HEIC) guardan el tramo no reproducible en un temporal del
+directorio temporal de la JVM con permisos POSIX de propietario, lo borran en `finally` y lo
+registran con `deleteOnExit`. Si el proceso muere de golpe puede quedar uno para la limpieza del
+sistema operativo; el barrido de inicio de la app (`Staging.cleanOrphans`) solo limpia su staging
+propio, no el directorio temporal de la JVM. Se acepta como limitación documentada en este lote de
+correcciones; ampliar el barrido a ese directorio queda como decisión separada del owner.
+
 ## Checks aplicables
 
 ```bash
@@ -156,3 +165,48 @@ just qa-acceptance
   (leído de `Containerfile.ci`) o reconstruirla desde el checkout; `CiContractTest` actualizado y
   verde. Evidencia local final: `just doctor` (heif 1.23.7), `just fixtures` (MANIFEST
   `heif-enc 1.23.7`), `just qa` y `just qa-acceptance` verdes, `ruff`/`format`/`ty` verdes.
+
+- **L6** — 2026-12-17, lote de correcciones de la revisión de CodeRabbit (PR #92, rama
+  `feat/iso-1-7-heic`, sin commit desde el subagente):
+  1. `iref` v1: `reference_count` se lee/escribe como `u16` en ambas versiones, con IDs de 32 bits en
+     v1; probado con items >65535 y `count=1`.
+  2. `iloc` v2: `item_count` se lee/escribe como 32 bits comprobado; v0/v1 siguen en 16 bits;
+     probado con `item_count=1` en 32 bits.
+  3. XMP `mime`: `content_type` se compara con `trim()` e `ignoreCase`; test con
+     ` Application/RDF+XML ` y `content_encoding=gzip`.
+  4. Extents con `length=0` (implícitos) se rechazan en `iloc` para cualquier item; tests de
+     metadata en `idat` y item retenido actualizados/añadidos.
+  5. `idat`: todos los rangos de metadata se recogen y validan (contención y solapamiento) antes de
+     fusionar y rellenar una sola vez; test de extents solapados y de buffer de ceros intacto cuando
+     el recolector rechaza.
+  6. Cualquier item con `construction_method` distinto de 0/1 se rechaza en el parser; test de item
+     retenido con método 2; las referencias entre items retenidos se conservan (test de `iref`
+     existente).
+  7. Ruta seekable: snapshot de los bytes de `meta` antes de copiar y relectura posterior; un cambio
+     en vuelo (mismo tamaño) lanza `IsoBmffParseException`; test con `MutatingInput`.
+  8. Spool: `Spool` registra `writtenBytes` y `drainTo` reproduce esa longitud exacta (no
+     `File.length()`), propagando el fallo si el spool termina antes; test `IsoBmffSpoolTest`.
+  9. Top-level: `size==0` sigue siendo `extendsToEnd`; `largesize==Long.MAX_VALUE` se rechaza en el
+     lector de cabecera y `locateTopLevel` ya no lo confunde con ilimitado; tests de paridad con
+     `mdat` de tamaño 0 preservado, `mdat` finito sobredimensionado y `largesize` máximo.
+  10. `CiContractTest`: caso adicional con SDK 24.0 y libheif 1.23.6 que exige reconstruir la imagen
+      desde el checkout; el test de selección se extrajo a un harness pequeño.
+  11. `just qa-image`: añade `QaHeicProbe`, comprueba con exiftool que el HEIC limpio no lleva
+      Make/Model/GPS/XMP y con `heif-dec` que decodifica; `tools/acceptance.py` informa JPEG y HEIC.
+  12. `Sanitizer.sanitizeFile`: staging único por invocación en el directorio destino
+      (`Files.createTempFile`), con test de que la ruta fija antigua no se toca y no quedan
+      temporales; tests de `SanitizeFileRouteTest` y `FragmentRefusalProbesTest` ajustados.
+  13. Documentada la limitación aceptada del spool temporal en `AGENTS.md`, en el KDoc del motor y
+      en la sección anterior.
+  **Evidencia observada**: RED en `IsoHeifCorrectionTest`, `IsoHeifRouteCorrectionTest`,
+  `IsoHeifRegressionProbesTest` y `SanitizeFileRouteTest` antes de implementar; el caso nuevo de
+  `CiContractTest` ya estaba verde porque el selector de L5 ya comparaba `libheif` (queda como
+  regresión). Después: `just test-one` de `IsoHeifCorrectionTest`, `IsoHeifRouteCorrectionTest`,
+  `IsoHeifRegressionProbesTest`, `IsoBmffSpoolTest`, `SanitizeFileRouteTest`,
+  `FragmentRefusalProbesTest`, `CiContractTest` y `QaHeicProbe` ✅; `just check` ✅; `just qa` ✅;
+  `just qa-acceptance` ✅ (7 PASS · 0 FAIL · 1 NO PROBADO); `ruff check tools/ &&
+  ruff format --check tools/ && ty check tools/` ✅; `just qa-image` ✅ (incluye
+  `heic-metadata.heic`: 13 campos de identidad/GPS/XMP antes, 0 después, decodifica). El API público
+  no cambió: `just check` valida la ABI y `data-iso/api/data-iso.api` / `core/api/core.api` siguen
+  sin diff, así que `just api` no hizo falta en este lote. `IsoBmffSpoolTest` se añadió con el seam
+  nuevo `Spool.writtenBytes`/`drainTo` (no existe RED previo posible sin ese seam).

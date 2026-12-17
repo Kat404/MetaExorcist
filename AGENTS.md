@@ -25,6 +25,12 @@ length. The real fixture is `heic-metadata.heic`, generated with `heif-enc` and 
 `tools/heic-fixtures.py`; `IsoHeifSanitizerTest` measures both routes on the same bytes, including
 `mdat` before `meta`.
 
+**Accepted limitation — spool temp files.** The streaming routes spool to the JVM temp directory
+with owner-only POSIX permissions and delete in `finally`/`deleteOnExit`. An abrupt process death can
+leave one for the OS temp cleanup, and the Android startup sweep (`Staging.cleanOrphans`) removes
+only the app's own staging directory, not the JVM temp directory. This is recorded as an accepted
+limitation in `odd/tasks/heic-iso-1-7.md`.
+
 **The architectural fact that decides everything else:** `:data-iso` is a **separate** JVM module, not
 a package inside `:app` (decision D3b). That is why the suite runs without the Android SDK. When the
 suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
@@ -143,7 +149,7 @@ full `[doc]`.
 | `just qa-metadata` | `exiftool` view of the output: which identity fields disappeared. |
 | `just qa-oracle` | **Differential oracle `mat2 -s`**, field by field. The gate that finds holes. |
 | `just qa-sei` | Hole meter: does the GPS inside an SEI of `mdat` survive? Reports, does not fail. |
-| `just qa-image` | Hole meter for the JPEG half: do the V1 fixtures still carry their GPS? |
+| `just qa-image` | Gate for JPEG and HEIC: fails if GPS, camera identity or XMP survives. |
 | `just qa-acceptance` | The matrix of the 8 criteria: `PASS`, `FAIL` or `NO PROBADO` with its reason. |
 | `just qa-oracle-fields` | Fails if mat2 reports a field the allowlist does not classify. |
 | `just qa-manifest` | **Fails if the app's manifest declares a permission.** Zero runtime permissions, checked. |
@@ -214,8 +220,9 @@ Each layer answers a different question. A green one says nothing about the othe
    executes is a comment, and a permission asked for by accident is the same kind of failure as
    metadata that survives.
 
-`qa-sei` and `qa-image` are not layers: they are **meters of known holes**, and that is why they
-report instead of failing. The gates are `qa-oracle` and `qa-acceptance`.
+`qa-sei` is not a layer: it is a **meter of a known hole**, and that is why it reports instead of
+failing. `qa-image` is a gate over JPEG and HEIC: it fails if GPS, camera identity or XMP survives.
+The gates are `qa-oracle`, `qa-image` and `qa-acceptance`.
 
 **RDD is disabled** (globally). No recipe invokes it as a gate. Turning it back on is the owner's
 decision, not a repair an agent makes.

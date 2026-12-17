@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 
 /** Independent verifier probes for the fMP4/no-moov refusal fix. */
@@ -33,6 +34,15 @@ class FragmentRefusalProbesTest {
             .writeInt(0)
             .write(brand.toByteArray())
             .readByteArray()
+
+    private fun assertNoTemporary(directory: Path) {
+        Files.list(directory).use { files ->
+            assertFalse(
+                files.anyMatch { it.fileName.toString().contains(".metaexorcist-") },
+                "a staging file survived in $directory",
+            )
+        }
+    }
 
     @Test
     fun `no moov is refused by both facade routes and old engine routes still copy byte for byte`() {
@@ -62,7 +72,7 @@ class FragmentRefusalProbesTest {
                 }
             assertTrue(failure2 is SanitizationException.FormatNotYetSupported)
             assertFalse(Files.exists(dest))
-            assertFalse(Files.exists(dir.resolve("out.mp4.metaexorcist-tmp")))
+            assertNoTemporary(dir)
             assertArrayEquals(noMoov, Files.readAllBytes(input))
         } finally {
             dir.toFile().deleteRecursively()
@@ -111,7 +121,7 @@ class FragmentRefusalProbesTest {
                     }
                 assertTrue(failure2 is SanitizationException.FormatNotYetSupported, label)
                 assertFalse(Files.exists(dest), label)
-                assertFalse(Files.exists(dir.resolve("out.mp4.metaexorcist-tmp")), label)
+                assertNoTemporary(dir)
                 assertArrayEquals(bytes, Files.readAllBytes(input), label)
             } finally {
                 dir.toFile().deleteRecursively()
