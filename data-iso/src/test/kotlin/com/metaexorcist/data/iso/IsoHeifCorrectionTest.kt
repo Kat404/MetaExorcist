@@ -163,6 +163,122 @@ class IsoHeifCorrectionTest {
     }
 
     @Test
+    fun `XMP mime content type with parameters is still metadata`() {
+        for (contentType in listOf("application/rdf+xml; charset=utf-8", " Application/XMP+XML ")) {
+            val xmp = "XMP-PARAM-SECRET".toByteArray()
+            val payload = HeicTestData.concat(HeifTestSupport.imageBytes, xmp)
+            val input =
+                HeifTestSupport.metaThenMdat(mdatPayload = payload) { offset ->
+                    listOf(
+                        HeicTestData.hdlr(),
+                        HeicTestData.iloc(
+                            version = 0,
+                            entries =
+                                listOf(
+                                    TestIlocItem(
+                                        1,
+                                        0,
+                                        extents =
+                                            listOf(
+                                                TestExtent(
+                                                    offset = offset,
+                                                    length = HeifTestSupport.imageBytes.size.toLong(),
+                                                ),
+                                            ),
+                                    ),
+                                    TestIlocItem(
+                                        2,
+                                        0,
+                                        extents =
+                                            listOf(
+                                                TestExtent(
+                                                    offset = offset + HeifTestSupport.imageBytes.size,
+                                                    length = xmp.size.toLong(),
+                                                ),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                        HeicTestData.iinf(
+                            listOf(
+                                HeicTestData.infe(1, "hvc1", hidden = true),
+                                HeicTestData.infe(
+                                    2,
+                                    "mime",
+                                    hidden = true,
+                                    mime = TestMime(contentType, "gzip"),
+                                ),
+                            ),
+                        ),
+                    )
+                }
+
+            val output = HeifTestSupport.sanitizeBothRoutes(input)
+            val outMdat = rawBoxes(output).single { it.type == "mdat" }.payload(output)
+            assertTrue(
+                outMdat.copyOfRange(HeifTestSupport.imageBytes.size, outMdat.size).all { it == 0.toByte() },
+                "$contentType: the XMP item bytes must be zeroed",
+            )
+            val outMeta = rawBoxes(output).single { it.type == "meta" }
+            val outIloc = outMeta.metaChildren(output).single { it.type == "iloc" }.payload(output)
+            assertEquals(listOf(1L), parseIlocItems(outIloc).map { it.itemId }, contentType)
+        }
+    }
+
+    @Test
+    fun `an unrecognized mime item is refused instead of reported clean`() {
+        val extra = "TEXT-METADATA-SECRET".toByteArray()
+        val payload = HeicTestData.concat(HeifTestSupport.imageBytes, extra)
+        val input =
+            HeifTestSupport.metaThenMdat(mdatPayload = payload) { offset ->
+                listOf(
+                    HeicTestData.hdlr(),
+                    HeicTestData.iloc(
+                        version = 0,
+                        entries =
+                            listOf(
+                                TestIlocItem(
+                                    1,
+                                    0,
+                                    extents =
+                                        listOf(
+                                            TestExtent(
+                                                offset = offset,
+                                                length = HeifTestSupport.imageBytes.size.toLong(),
+                                            ),
+                                        ),
+                                ),
+                                TestIlocItem(
+                                    2,
+                                    0,
+                                    extents =
+                                        listOf(
+                                            TestExtent(
+                                                offset = offset + HeifTestSupport.imageBytes.size,
+                                                length = extra.size.toLong(),
+                                            ),
+                                        ),
+                                ),
+                            ),
+                    ),
+                    HeicTestData.iinf(
+                        listOf(
+                            HeicTestData.infe(1, "hvc1", hidden = true),
+                            HeicTestData.infe(
+                                2,
+                                "mime",
+                                hidden = true,
+                                mime = TestMime("text/plain", null),
+                            ),
+                        ),
+                    ),
+                )
+            }
+
+        HeifTestSupport.assertRejectedBothRoutes(input, "mime")
+    }
+
+    @Test
     fun `retained item with a zero-length extent is refused`() {
         val input =
             HeifTestSupport.mutatedHeic { children, offset ->

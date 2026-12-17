@@ -7,13 +7,22 @@ internal data class HeifItemInfo(
     val itemType: String,
     val contentType: String?,
 ) {
+    private val mediaType: String?
+        get() = contentType?.substringBefore(';')?.trim()?.lowercase()
+
     val isMetadata: Boolean
         get() =
             itemType == "Exif" ||
-                (
-                    itemType == "mime" &&
-                        contentType?.trim()?.equals("application/rdf+xml", ignoreCase = true) == true
-                )
+                (itemType == "mime" && mediaType in XMP_MEDIA_TYPES)
+
+    /** A `mime` item whose content type this sanitizer does not recognize: refuse rather than leak it. */
+    val isUnrecognizedMime: Boolean
+        get() = itemType == "mime" && !isMetadata
+
+    private companion object {
+        /** XMP MIME spellings seen in the wild; parameters such as `; charset=utf-8` are stripped. */
+        val XMP_MEDIA_TYPES = setOf("application/rdf+xml", "application/xmp+xml")
+    }
 }
 
 internal data class HeifExtent(
