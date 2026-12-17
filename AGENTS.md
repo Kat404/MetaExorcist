@@ -32,8 +32,9 @@ only the app's own staging directory, not the JVM temp directory. This is record
 limitation in `odd/tasks/heic-iso-1-7.md`.
 
 **The architectural fact that decides everything else:** `:data-iso` is a **separate** JVM module, not
-a package inside `:app` (decision D3b). That is why the suite runs without the Android SDK. When the
-suite goes red, the parser is wrong — the machine is not missing anything. `:app` **exists since
+a package inside `:app` (decision D3b). That is why the `:core`/`:data-iso` suites run without the
+Android SDK, and when they go red the parser is wrong — the machine is not missing anything.
+`:app` **exists since
 2026-12-10** (`odd/tasks/app-module.md`): it is a real Android module with the SAF screen, the
 per-batch modal, copy/replacement modes and recovery (A2a–A6, 2026-12-14). `just build` compiles
 it and `just test` includes `:app:testDebugUnitTest`, so **`just test`, `just qa-fast`, `just build`
@@ -200,7 +201,7 @@ Each layer answers a different question. A green one says nothing about the othe
    | Module | Instructions | Branches |
    |---|---|---|
    | `:core` | 89 % | 80 % |
-   | `:data-iso` | 95 % | 84 % |
+   | `:data-iso` | 90 % | 81 % |
 
    This used to only open the `:data-iso` report, so the figure that was quoted was **the engine's,
    not the project's**. If you read a coverage percentage anywhere, look at which module it is: there

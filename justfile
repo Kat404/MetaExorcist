@@ -207,17 +207,14 @@ clean-fixtures:
 
 # ===== Tests =====
 
-# The JVM test suite for :core and :data-iso
+# The JVM test suite for :core, :data-iso and the app's unit tests
 #
-# Both modules are pure Kotlin/JVM by design (decision D3b), so the suite runs with
-# no Android SDK at all. That is what kept the entire ISO-BMFF engine testable
-# while the SDK was unavailable, and it is why a red suite here means the parser
-# is wrong, not that the machine is missing something.
-#
-# Both modules are listed because a new one whose tests the gate never runs is a
-# module with no tests at all, as far as the gate is concerned.
+# :core and :data-iso are pure Kotlin/JVM by design (decision D3b), so their suites
+# run with no Android SDK at all; :app is an Android module and testDebugUnitTest
+# needs the SDK. All three are listed because a module whose tests the gate never
+# runs is a module with no tests at all, as far as the gate is concerned.
 [group('test')]
-[doc('Run the :core and :data-iso JVM suites, plus the unit tests of the app. Needs the fixtures; no Android SDK required.')]
+[doc('Run the :core and :data-iso JVM suites, plus the unit tests of the app. Needs the fixtures and the Android SDK for :app.')]
 test: fixtures-check
     @bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest --console=plain
 
