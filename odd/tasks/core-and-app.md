@@ -145,7 +145,7 @@ tools/**
 | `N4` | Criterio 8: fixture de 1 GB y pico de memoria medido | S5 | inline | ✅ **Hecho 2026-10-16** — 1.06 GiB con heap de 64 MB, 350 frames idénticos. Criterio 8 en PASS |
 | `A1` | Módulo `:app`: plugin de Android, manifest, sin permisos | S6 | inline | ✅ **Hecho 2026-12-10** — el módulo está en el árbol, compila un APK de 3.2 MB y el manifest declara **cero** permisos, con puerta que lo ejecuta → [`app-module.md`](./app-module.md) |
 | `A1b` | El **vocabulario** de la app en español, verificado **sin teléfono**, y las pruebas de la app dentro de la puerta | S4 | inline | ✅ **Hecho 2026-12-12** — `UserMessage`, 6 tests, y `:app:testDebugUnitTest` entra en `just test` |
-| `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ⬜ |
+| `A2` | Acceso por SAF y **los dos modos de guardado**, con el original intacto en modo copia | S3, S6, S7 | inline | ✅ **Hecho 2026-12-14** — cubierto por `A2a` (SAF/pantalla), `A3`/`A5` (tanda/cancelar) y `A4`/`A6` (replacement/no escribible); mergeado en `main` vía PRs #80, #81 y #83 |
 | `A2a` | **SAF y la pantalla mínima** (issue #20 parte 2): selector, progreso, resultado y llamada a `:core`, sin teléfono | S1, S3, S4, S6, S7 | inline | ✅ **Hecho 2026-12-14** — `MainActivity`, pruebas JVM de la app, `just qa` verde → [`app-saf-screen.md`](./app-saf-screen.md) |
 | `A3` | Modal de confirmación **por tanda**, con omisión persistente en ajustes | S8, S9 | inline | ✅ **Hecho 2026-12-14** — `BatchFlow`, modal única, omisión solo copia → [`app-batch-consent.md`](./app-batch-consent.md) |
 | `A4` | El replacement solo sobre el destino elegido, nunca barriendo carpeta | S10 | inline | ✅ **Hecho 2026-12-14** — selector de modos, `replaceBatch` sin carpeta/barrido → [`app-replacement.md`](./app-replacement.md) |
@@ -161,22 +161,27 @@ V1 sin A2 es una biblioteca, A2 sin V1 es una pantalla vacía.
 
 ## Próximo paso
 
-El motor ISO-BMFF está terminado, y el motor de JPEG también. El módulo `:app` también: está en el
-árbol, se construye, y la imagen de la CI lo compila. Esto ya no es una capa más: es el camino que
-falta.
+El motor ISO-BMFF está terminado, el motor de JPEG también, el módulo `:app` está en el árbol y
+compila, y la vertical de `:app` (`A1`–`A6`) y TELEM (`T1`) han quedado mergeadas en `main` (PRs
+#76, #80, #81, #83 y #85). La fila `A2` está cubierta por `A2a` + `A3`/`A5` + `A4`/`A6`; los
+criterios de #20 verificables sin teléfono están medidos y los que exigen teléfono/emulador siguen en
+#21.
 
-1. **`A2`** — SAF con los **dos modos** (copia por defecto, replacement opcional), con el original
-   intacto en modo copia. Es la unidad que trae la pantalla y el SAF, y la primera que puede quitar
-   una interfaz de verdad. **A2 sin `A1` sería una pantalla vacía**, por eso el orden importa.
-2. **`A3`** → **`A4`** — modal **por tanda** con omisión persistente en ajustes, y el replacement
-   limitado al destino elegido.
-3. Después, en este orden: **`T1`** (telemetría, el único sitio donde somos superiores) e
-   **`ISO-1.7`** (HEIC, vertical 3).
+Sigue abierto, sin nueva unidad elegida todavía:
+
+1. **#21** — verificación en dispositivo (JPEG/V1, SAF real, errores en logcat); requiere
+   teléfono/emulador.
+2. **#29** — llevar el criterio 8 (1 GiB con heap de 64 MB) a CI nocturno o `workflow_dispatch`.
+3. **#28** — preparar la release 0.1.0 (versionado, workflow, APK+SHA256, notas) y **#30** —
+   metadatos de F-Droid al llegar a 1.0.
+4. **#48** — revisar qué deuda de tooling queda viva; **`ISO-1.7`** (HEIC, vertical 3) es la
+   siguiente pieza de motor si se retoma el roadmap.
 
 **Lo que ya no está pendiente, para que no se vuelva a proponer:** `V1` (hecha el 2026-10-14), `N4`
-—el criterio 8, medido con 1.06 GiB y heap de 64 MB el 2026-10-16— y `J1`–`J3` (2026-10-16 y
-2026-12-09; el criterio 2 es PASS desde el 2026-12-09, y la puerta de imágenes lo mide con
-`exiftool`). `A1` también: el 2026-12-10, en [`app-module.md`](./app-module.md).
+—el criterio 8, medido con 1.06 GiB y heap de 64 MB el 2026-10-16—, `J1`–`J3` (2026-10-16 y
+2026-12-09), `A1` (2026-12-10), `A2a`–`A6` (2026-12-14) y `T1` TELEM (2026-12-15, mergeado
+2026-12-17). El criterio 2 es PASS desde el 2026-12-09 y la puerta de imágenes lo mide con
+`exiftool`.
 
 **Lo que NO se va a hacer, y por qué, para que no se reabra el debate cada semana:**
 
@@ -411,3 +416,10 @@ a la pregunta que `valueOf` no respondía bien.
   tablas `stbl` y paridad de las dos rutas (spool temporal en streaming si `mdat` precede a `moov`).
 
 - **L12** — 2026-12-15, TELEM (PR #85) cerró los bloqueadores de la verificación independiente antes de pedir revisión a CodeRabbit: `stsz`/`stz2` ausente se rechaza, `stsz` constante absurdo no provoca `OutOfMemoryError`, dos `moov` con telemetría se rechazan igual en ambas rutas y `qa-oracle-fields`/`qa-acceptance` quedan verdes con la fixture `telemetry-gpmd.mp4`. Evidencia en [`telem-excise.md`](./telem-excise.md) §Correcciones.
+
+- **L13** — 2026-12-17, cierre de la entrega de `:app` y del motor: PR #85 (TELEM) mergeado en
+  `main` (`c50d11b`) y PR #86 (SDK 24) mergeado en `main` (`8d269b4`), con CI/CodeQL/analyze/gate
+  verdes y la imagen GHCR publicada con SDK 24.0. La fila `A2` queda cubierta por `A2a` + `A3`/`A5`
+  + `A4`/`A6`; los criterios de #20 verificables sin teléfono (`:app:assembleDebug`, `aapt dump
+  permissions` sin permisos y original intacto en modo copia con pruebas JVM) están medidos, y los
+  que exigen teléfono/emulador siguen en #21.

@@ -197,13 +197,21 @@ estricto de Android CLI habría que fijarlo como artefacto aparte.
   (sin script del checkout), caché de Gradle montada de solo lectura y copiada dentro de la imagen, y
   backup/restauración de paquetes incompletos preexistentes en `cleanup`.
 
-## Estado al pausar (2026-12-17)
+- **L6** — 2026-12-17, PR #86 mergeado en `main` (`8d269b4`) tras pushear el doc de progreso local
+  `543542c`; CI/CodeQL/Dependency review/analyze/gate verdes en `543542c`. `Publish the QA image` de
+  `main` (`49957415303`) terminó en success y publicó
+  `ghcr.io/Kat404/MetaExorcist@sha256:4e2cb36d9a5c3185505c1927945112e11afeecd806ad8c37870a2d1ca64291ef`;
+  el log del build confirma `SDK instalado: Pkg.Revision=24.0`. La CI de `main` (`8d269b4`) quedó
+  verde; en ese run el selector vio todavía la imagen publicada 22.0 (carrera con el workflow de
+  publicación) y usó el fallback documentado construyendo la imagen del checkout. CodeQL de `main`
+  al día y ramas `feat/*` eliminadas.
 
-- **PR #86** (`feat/android-sdk-24`, HEAD `936a0bb`): CI/CodeQL/Dependency review en verde,
-  CodeRabbit SKIPPED en el último commit y `mergeState CLEAN`. La revisión 6346383037 (namespace
-  `gradle-gate-` separado de CodeQL) quedó corregida en `936a0bb`; `CiContractTest` la prueba.
-- **Pendiente de mergear** cuando se reanude la sesión. No hay builds pendientes.
-- Host: SDK 24.0 instalado (`platform-tools` 37.0.3), imagen Podman antigua eliminada y ramas
-  locales/remotas podadas a `main`, `feat/telem`, `feat/android-sdk-24`.
-- Nota: los fixtures generados actuales son los de `feat/telem` (incluyen `telemetry-gpmd.mp4`);
-  antes de correr `just qa` en esta rama basada en `main`, regenerar con `just clean-fixtures && just fixtures`.
+## Estado final (2026-12-17)
+
+- **PR #86** (`feat/android-sdk-24`): **mergeado** en `main` (`8d269b4`); rama local y remota
+  eliminada. No hay builds pendientes.
+- Imagen GHCR publicada con SDK `Pkg.Revision=24.0` y digest
+  `sha256:4e2cb36d9a5c3185505c1927945112e11afeecd806ad8c37870a2d1ca64291ef`.
+- Host: SDK 24.0 instalado (`platform-tools` 37.0.3); solo queda la rama `main`.
+- Nota: los fixtures generados en `main` incluyen `telemetry-gpmd.mp4`; si se limpian, regenerar con
+  `just clean-fixtures && just fixtures`.
