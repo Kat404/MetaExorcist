@@ -45,10 +45,11 @@ object IsoHeifFileSanitizer {
         if (metaBox.extendsToEnd) {
             heifParseFail("HEIC '$TYPE_META' declares size 0; its original length cannot be preserved")
         }
-        if (metaBox.totalSize > MAX_IN_MEMORY_BOX_BYTES) {
+        val metaPayload = metaBox.totalSize - metaBox.headerSize
+        if (metaPayload > MAX_IN_MEMORY_BOX_BYTES) {
             heifParseFail(
-                "HEIC '$TYPE_META' declares ${metaBox.totalSize} bytes, more than any reader holds " +
-                    "in memory (limit $MAX_IN_MEMORY_BOX_BYTES bytes)",
+                "Malformed box: box '$TYPE_META' declares $metaPayload bytes of payload, " +
+                    "more than any reader holds in memory (limit $MAX_IN_MEMORY_BOX_BYTES bytes)",
             )
         }
         val originalBytes =
