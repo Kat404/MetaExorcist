@@ -40,6 +40,11 @@ class QaLargeWorkflowContractTest {
         assertTrue(workflow.contains("steps.image.outputs.image"), "the resolved digest is not used")
         assertTrue(workflow.contains("just qa-large"), "the job does not run just qa-large")
         assertTrue(workflow.contains("timeout-minutes:"), "the job has no time budget")
+        assertTrue(workflow.contains(":/src:ro"), "the repository is not mounted read-only")
+        assertTrue(
+            workflow.contains("/work/repo"),
+            "the job does not copy the read-only checkout to a writable container path",
+        )
     }
 
     @Test

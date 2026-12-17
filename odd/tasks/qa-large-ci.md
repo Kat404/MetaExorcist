@@ -126,6 +126,17 @@ estrellas.
   de #29; se mantiene en el mismo PR porque el owner lo pidió explícitamente en S1 (y CodeRabbit no
   es juez; `request_changes_workflow`/`fail_commit_status` están desactivados).
 
+## Primer run real de `qa-large.yml` (2026-12-17)
+
+- `gh workflow run qa-large.yml --ref main` → run `49966127445`: el paso `Run just qa-large` falló
+  con `PermissionError: [Errno 13] Permission denied: '/repo/build'`. Causa: el contenedor corre
+  como `builder` (UID 1000) y el checkout del runner pertenece a otro UID; el bind mount read-write
+  de `/repo` no era escribible por el contenedor.
+- **Corrección**: la misma estrategia probada de `ci-fresh.sh`: montar el checkout read-only en
+  `/src`, copiarlo dentro del contenedor a `/work/repo`, ejecutar allí `just qa-large` y copiar
+  solo `result.txt`/`framemd5-*.txt` a `$RUNNER_TEMP/qa-large-result` (directorio 777) para el
+  artefacto. El contrato pinea `:/src:ro` y `/work/repo`.
+
 ## Log
 
 - **L1** — 2026-12-17, el owner pidió investigar los `skipping` de CodeRabbit y seguir
@@ -156,3 +167,8 @@ estrellas.
   re-ejecutados en secuencia (`CiContractTest`, `QaLargeWorkflowContractTest`, `qa-large`,
   `ruff`/`format`/`ty`) verdes; se pushea el commit de corrección y se espera CI para mergear y
   lanzar el `workflow_dispatch` de `qa-large`.
+
+- **L6** — 2026-12-17, PR #88 mergeado (`3364064`) y `workflow_dispatch` lanzado; el primer run
+  real (`49966127445`) falló por `/repo` no escribible desde el contenedor (UID runner ≠ builder).
+  Corregido en rama `fix/qa-large-container-run`: `/src` read-only + copia a `/work/repo` + salida
+  a `$RUNNER_TEMP/qa-large-result`; contrato actualizado y pendiente PR/re-dispatch.
