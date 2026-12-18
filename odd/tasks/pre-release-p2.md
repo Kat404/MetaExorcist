@@ -6,11 +6,15 @@
 
 ## Specs / alcance de este lote
 
-- **S1 (CORRECTNESS-03)** · `IsoBmffMoovPadder.pad` rechaza un `moov` con `largesize` con
-  `IsoBmffParseException` (no `IllegalArgumentException`), con test de fachada (`MalformedFile`).
-- **S2 (CORRECTNESS-04)** · Si borrar el temporal de `Sanitizer.sanitizeFile` falla, el error
-  original de dominio sigue saliendo (no un `IOException`/`SecurityException` crudo); test con
-  directorio no escribible.
+- **S1 (CORRECTNESS-03 + B1 PR #94)** · Un `moov` legal con forma `largesize` de 64 bits (incluso
+  uno diminuto) se preserva con esa forma al rellenar; solo falla con `IsoBmffParseException` si el
+  relleno real no cabe en memoria; el mensaje nunca miente sobre el tamaño. Test de fachada: el
+  `moov` de 16 bytes en forma 64-bit se sanea y conserva; uno realmente sobredimensionado sigue
+  siendo `MalformedFile` con el motivo real.
+- **S2 (CORRECTNESS-04 + A2/A3 PR #94)** · Si borrar el temporal de `Sanitizer.sanitizeFile` falla,
+  el error de dominio que sale lleva el fallo de limpieza como `suppressed` (en ambas ramas), no un
+  `IOException`/`SecurityException` crudo; seam interno de limpieza y tests a través de
+  `sanitizeFile` con `AccessDeniedException`, sin temporales sin borrar.
 - **S3 (DEBT-04)** · Eliminar `UnsupportedMediaException` (muerta) y actualizar `core.api`.
 - **S4 (DEBT-03/06/08)** · Quitar `androidx-core-ktx` sin usar; consolidar la traducción de fallos
   de la app en `UserMessage`; elevar `STRUCTURAL` a una sola definición en el justfile.
@@ -74,3 +78,17 @@
   79 % ramas, `:data-iso` 90 % / 81 % (coincide con `AGENTS.md`); `just qa` ✅; `just
   qa-acceptance` → `6 PASS · 0 FAIL · 2 NO PROBADO`. Rama `fix/pre-release-p2-hardening` publicada
   como PR y CodeRabbit triggeado con autorización explícita del owner.
+
+- **L4** — 2026-12-17, auditoría externa en PR #94 (2 blockers, 6 advisories) verificada y
+  corregida: B1 `IsoBmffMoovPadder` preserva la forma `largesize` legal y solo falla si el relleno
+  no cabe en memoria; B2 `UserMessage.failed` clasifica `SecurityException`/`IllegalArgumentException`/
+  `UnsupportedOperationException` como dominio (`ReadFailed`) sin loguearlos, con tests en
+  `UserMessageTest`; A2/A3 `sanitizeFile` tiene un seam interno de limpieza, los tests cubren la
+  wiring por `sanitizeFile` (ambas ramas) con `AccessDeniedException` suprimida en la excepción que
+  escapa y limpian sus temporales; A4 `WorkflowPinningContractTest` exige SHA40 en todos los
+  workflows; A5 `deleteStagingQuietly` es miembro privado de `Sanitizer`; A6 `ruff`/`ty` pasan a nota
+  en `doctor` (no rompen un host que solo quiere `just test`). **A1**: decisión registrada — no se
+  fija digest de `archlinux:latest` porque Arch es rolling y los bytes del toolchain los fijan los
+  paquetes pineados/verificados en el build; la base queda documentada en `Containerfile.ci` y aquí.
+  **A6.1**: el comentario de `publish-image.yml` ya declara que la imagen lleva el caché warm (~4 GB)
+  y se publica en cada push a `main`; coste conocido, no medido en este host (sin imagen local).

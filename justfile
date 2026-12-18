@@ -81,8 +81,8 @@ doctor:
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
     echo "── Gate tools ──"; \
     if command -v python3 >/dev/null; then ok python3 "$(python3 --version 2>&1)"; else missing python3 "tools/*.py need it (fixtures, acceptance, coverage, qa-manifest)"; fi; \
-    if command -v ruff >/dev/null; then ok ruff "$(ruff --version)"; else missing ruff "qa-tools lints tools/ with it"; fi; \
-    if command -v ty >/dev/null; then ok ty "$(ty --version 2>&1 | head -1)"; else missing ty "qa-tools type-checks tools/ with it"; fi; \
+    if command -v ruff >/dev/null; then ok ruff "$(ruff --version)"; else note ruff "qa-tools lints tools/ with it (only needed for qa/ci)"; fi; \
+    if command -v ty >/dev/null; then ok ty "$(ty --version 2>&1 | head -1)"; else note ty "qa-tools type-checks tools/ with it (only needed for qa/ci)"; fi; \
     if command -v podman >/dev/null; then ok podman "$(podman --version)"; else note podman "only needed for just ci* recipes"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
     sdk=""; mgr=""; pointer=""; \
