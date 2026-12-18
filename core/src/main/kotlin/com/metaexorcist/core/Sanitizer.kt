@@ -40,9 +40,6 @@ import java.nio.file.StandardOpenOption
  * `meta` before copying `mdat`, exactly as the ISO-BMFF route does for `moov`.
  */
 object Sanitizer {
-    /** Enough bytes to name any format; more than this is the engine's problem, not the door's. */
-    private const val SNIFF_BYTES = 64L
-
     /**
      * Reads [input], strips what it recognises, and writes the result to [output].
      *
@@ -86,6 +83,16 @@ object Sanitizer {
     fun sanitizeFile(
         input: Path,
         destination: Path,
+    ): FileFormat = sanitizeFile(input, destination) { Files.deleteIfExists(it) }
+
+    /**
+     * The test seam of [sanitizeFile]: lets a test simulate a cleanup that fails without a read-only
+     * race, while production always passes [Files.deleteIfExists].
+     */
+    internal fun sanitizeFile(
+        input: Path,
+        destination: Path,
+        deleteStaging: (Path) -> Boolean,
     ): FileFormat {
         val directory = destination.toAbsolutePath().parent
         var temporary: Path? = null
@@ -101,11 +108,26 @@ object Sanitizer {
             Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING)
             format
         } catch (failure: SanitizationException) {
-            deleteStagingQuietly(temporary, failure)
+            deleteStagingQuietly(temporary, failure, deleteStaging)
             throw failure
         } catch (failure: Throwable) {
-            deleteStagingQuietly(temporary, failure)
-            throw SanitizationException.ReadFailed(failure)
+            val domain = SanitizationException.ReadFailed(failure)
+            deleteStagingQuietly(temporary, domain, deleteStaging)
+            throw domain
+        }
+    }
+
+    /** Best-effort cleanup: a failing delete must never mask the failure being reported. */
+    private fun deleteStagingQuietly(
+        staging: Path?,
+        failure: Throwable,
+        deleteStaging: (Path) -> Boolean,
+    ) {
+        if (staging == null) return
+        try {
+            deleteStaging(staging)
+        } catch (cleanup: Throwable) {
+            failure.addSuppressed(cleanup)
         }
     }
 
@@ -241,43 +263,33 @@ object Sanitizer {
         } catch (failure: Throwable) {
             throw SanitizationException.ReadFailed(failure)
         }
-
-    /**
-     * The first bytes of [source] **without consuming them**, because the engine reads the same
-     * source straight after and there is no rewind on a `Source`.
-     *
-     * Peeking rather than reading is what keeps the two from fighting over the same bytes; reading
-     * here and handing the engine a source that has already lost its header is the kind of bug that
-     * passes a test on a file small enough to fit in the buffer.
-     */
-    private fun readHead(source: BufferedSource): ByteArray {
-        val peek = source.peek()
-        val head = Buffer()
-        try {
-            while (head.size < SNIFF_BYTES) {
-                val read = peek.read(head, SNIFF_BYTES - head.size)
-                if (read < 0) break
-            }
-        } catch (failure: Throwable) {
-            throw SanitizationException.ReadFailed(failure)
-        }
-        return head.readByteArray()
-    }
-
-    private fun unsupportedMessage(): String =
-        "This file's format could not be recognised from its first bytes, so nothing was changed. " +
-            "MetaExorcist reads JPEG, MP4/MOV and HEIC."
 }
 
-/** Best-effort cleanup: a failing delete must never mask the domain failure being reported. */
-internal fun deleteStagingQuietly(
-    staging: Path?,
-    failure: Throwable,
-) {
-    if (staging == null) return
+/** Enough bytes to name any format; more than this is the engine's problem, not the door's. */
+private const val SNIFF_BYTES = 64L
+
+/**
+ * The first bytes of [source] **without consuming them**, because the engine reads the same
+ * source straight after and there is no rewind on a `Source`.
+ *
+ * Peeking rather than reading is what keeps the two from fighting over the same bytes; reading
+ * here and handing the engine a source that has already lost its header is the kind of bug that
+ * passes a test on a file small enough to fit in the buffer.
+ */
+private fun readHead(source: BufferedSource): ByteArray {
+    val peek = source.peek()
+    val head = Buffer()
     try {
-        Files.deleteIfExists(staging)
-    } catch (cleanup: Throwable) {
-        failure.addSuppressed(cleanup)
+        while (head.size < SNIFF_BYTES) {
+            val read = peek.read(head, SNIFF_BYTES - head.size)
+            if (read < 0) break
+        }
+    } catch (failure: Throwable) {
+        throw SanitizationException.ReadFailed(failure)
     }
+    return head.readByteArray()
 }
+
+private fun unsupportedMessage(): String =
+    "This file's format could not be recognised from its first bytes, so nothing was changed. " +
+        "MetaExorcist reads JPEG, MP4/MOV and HEIC."

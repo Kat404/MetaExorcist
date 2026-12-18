@@ -100,12 +100,20 @@ class IsoBmffMoovPadderTest {
         }
 
         @Test
-        fun `refuses a moov using a 64-bit largesize with the parse exception`() {
-            val box = IsoBmffBox(size = 1, type = "moov", largesize = 16L, payload = ByteArray(0))
+        fun `preserves a legal 64-bit largesize moov while padding`() {
+            val keep = wireOf("mvhd", ByteArray(20))
+            val originalPayload = concat(keep, wireOf("udta", ByteArray(40)))
+            val original =
+                IsoBmffBox(size = 1, type = "moov", largesize = 16L + originalPayload.size, payload = originalPayload)
+            val sanitizedPayload = keep
+            val sanitized =
+                IsoBmffBox(size = 1, type = "moov", largesize = 16L + sanitizedPayload.size, payload = sanitizedPayload)
 
-            val failure = assertThrows<IsoBmffParseException> { IsoBmffMoovPadder.pad(box, box) }
+            val result = IsoBmffMoovPadder.pad(original, sanitized)
 
-            assertTrue(failure.message!!.contains("largesize"), failure.message)
+            assertEquals(1L, result.size, "the largesize marker form must survive")
+            assertEquals(original.largesize, result.largesize)
+            assertEquals(listOf("mvhd", "free"), childrenOf(result).map { it.type })
         }
 
         @Test

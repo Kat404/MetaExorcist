@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Comparator
 
 // Bytes of an ISO base media box header: four of size and four of type.
 //
@@ -150,7 +152,30 @@ class SanitizerTest {
     }
 
     @Test
-    fun `a moov with a 64-bit largesize is a malformed file`() {
+    fun `a genuinely oversized moov is still a malformed file with a true message`() {
+        val declared = 20 * 1024 * 1024 + HEADER_SIZE
+        val input =
+            Buffer()
+                .writeInt(16)
+                .write("ftyp".toByteArray(Charsets.US_ASCII))
+                .write(ByteArray(8))
+                .writeInt(declared)
+                .write("moov".toByteArray(Charsets.US_ASCII))
+                .readByteArray()
+
+        val failure =
+            assertThrows(SanitizationException.MalformedFile::class.java) {
+                Sanitizer.sanitize(Buffer().write(input), Buffer())
+            }
+
+        assertTrue(
+            failure.message.orEmpty().contains("more than any reader holds"),
+            "the refusal must state the real reason: ${failure.message}",
+        )
+    }
+
+    @Test
+    fun `a legal moov with a 64-bit largesize is sanitized and keeps its form`() {
         val input =
             Buffer()
                 .writeInt(16)
@@ -160,13 +185,12 @@ class SanitizerTest {
                 .write("moov".toByteArray(Charsets.US_ASCII))
                 .writeLong(16L)
                 .readByteArray()
+        val out = Buffer()
 
-        val failure =
-            assertThrows(SanitizationException::class.java) {
-                Sanitizer.sanitize(Buffer().write(input), Buffer())
-            }
+        val format = Sanitizer.sanitize(Buffer().write(input), out)
 
-        assertTrue(failure is SanitizationException.MalformedFile, failure.toString())
+        assertEquals(FileFormat.ISO_BMFF, format)
+        assertTrue(input.contentEquals(out.readByteArray()), "the 64-bit form must round-trip")
     }
 
     @Test
@@ -245,19 +269,54 @@ class SanitizerTest {
         assertEquals(listOf("broken.mp4"), leftovers.map { it.fileName.toString() })
     }
 
+    private fun cleanupAfterTest(dir: Path) {
+        Files.walk(dir).use { paths ->
+            paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+        }
+    }
+
     @Test
-    fun `a storage cleanup that fails is suppressed instead of masking the domain failure`() {
+    fun `a failing cleanup is suppressed on the domain failure thrown by sanitizeFile`() {
         val dir = Files.createTempDirectory("metaexorcist")
-        val nonEmpty = Files.createDirectory(dir.resolve("staging"))
-        Files.writeString(nonEmpty.resolve("keep"), "x")
-        val failure = SanitizationException.ReadFailed(IOException("original failure"))
+        try {
+            val input = dir.resolve("bad.jpg")
+            Files.write(input, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
+            val held = AccessDeniedException("held by provider")
 
-        deleteStagingQuietly(nonEmpty, failure)
+            val failure =
+                assertThrows(SanitizationException.MalformedFile::class.java) {
+                    Sanitizer.sanitizeFile(input, dir.resolve("out.jpg")) { throw held }
+                }
 
-        assertTrue(
-            failure.suppressed.isNotEmpty(),
-            "the cleanup failure must be attached as suppressed instead of escaping",
-        )
+            assertTrue(
+                failure.suppressed.contains(held),
+                "the cleanup failure must be suppressed on the exception that escapes",
+            )
+        } finally {
+            cleanupAfterTest(dir)
+        }
+    }
+
+    @Test
+    fun `a failing cleanup is suppressed on the ReadFailed created for a plumbing failure`() {
+        val dir = Files.createTempDirectory("metaexorcist")
+        try {
+            val destination = Files.createDirectory(dir.resolve("destination"))
+            Files.writeString(destination.resolve("keep"), "x")
+            val held = AccessDeniedException("held by provider")
+
+            val failure =
+                assertThrows(SanitizationException.ReadFailed::class.java) {
+                    Sanitizer.sanitizeFile(SyntheticFixtures.path("gps-ifd0.jpg").toPath(), destination) { throw held }
+                }
+
+            assertTrue(
+                failure.suppressed.contains(held),
+                "the cleanup failure must be suppressed on the ReadFailed that escapes",
+            )
+        } finally {
+            cleanupAfterTest(dir)
+        }
     }
 
     @Test
