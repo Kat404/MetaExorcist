@@ -420,13 +420,14 @@ qa-sei: qa-files
 # `tools/`. Observed, not foreseen.
 #
 # All three have to answer clean. A finding here is a finding in the tools that measure everything
-# else, so it is a gate and not a note.
+# else, so it is a gate and not a note. Their own unit tests run here too.
 [group('qa')]
-[doc('Lint of tools/ with ruff and ty: style, format and types. Fails on a finding.')]
+[doc('Lint of tools/ with ruff and ty plus the gate-script unit tests. Fails on a finding.')]
 qa-tools:
     @ruff check tools/
     @ruff format --check tools/
     @ty check tools/
+    @python3 -m unittest discover -s tools -p 'test_*.py'
 
 # Coverage of every module, per class and total
 #

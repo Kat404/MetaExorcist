@@ -35,6 +35,11 @@ private const val TYPE_STZ2 = "stz2"
 private const val TYPE_STSC = "stsc"
 private const val TYPE_STCO = "stco"
 private const val TYPE_CO64 = "co64"
+private const val SHIFT_3_BYTES = 24
+private const val SHIFT_2_BYTES = 16
+private const val SHIFT_1_BYTE = 8
+private const val LAST_BYTE_OFFSET = 3
+private const val BYTE_MASK_LONG = 0xFFL
 
 private val TABLE_TYPES = setOf(TYPE_STSZ, TYPE_STZ2, TYPE_STSC, TYPE_STCO, TYPE_CO64)
 
@@ -388,7 +393,10 @@ internal object IsoBmffSampleTables {
             if (offset < 0 || offset + UINT32_BYTES > payload.size) {
                 fail("Sample table payload is truncated at byte $offset")
             }
-            return payload.copyOfRange(offset, offset + UINT32_BYTES).toBigEndianLong()
+            return ((payload[offset].toLong() and BYTE_MASK_LONG) shl SHIFT_3_BYTES) or
+                ((payload[offset + 1].toLong() and BYTE_MASK_LONG) shl SHIFT_2_BYTES) or
+                ((payload[offset + 2].toLong() and BYTE_MASK_LONG) shl SHIFT_1_BYTE) or
+                (payload[offset + LAST_BYTE_OFFSET].toLong() and BYTE_MASK_LONG)
         }
 
         fun fail(message: String): Nothing = throw IsoBmffParseException(message)
