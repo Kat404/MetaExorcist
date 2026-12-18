@@ -46,7 +46,12 @@ class ReplaceFile(
                 try {
                     openOutput()
                 } catch (failure: Throwable) {
-                    if (failure is IOException || failure is SecurityException || failure is IllegalArgumentException) {
+                    if (
+                        failure is IOException ||
+                        failure is SecurityException ||
+                        failure is IllegalArgumentException ||
+                        failure is UnsupportedOperationException
+                    ) {
                         return CleanResult.Skipped(UserMessage.notWritable())
                     }
                     return UserMessage.failed(failure, log)

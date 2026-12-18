@@ -48,11 +48,21 @@ object UserMessage {
         return CleanResult.Failed(of(reported), domain)
     }
 
-    /** A close can fail with an I/O error after the engine succeeded; that is still a broken pipe. */
+    /**
+     * Normalizes plumbing and provider refusals into the domain; only real bugs stay outside it.
+     *
+     * A close can fail with an I/O error after the engine succeeded, and SAF providers raise
+     * `SecurityException`, `IllegalArgumentException` or `UnsupportedOperationException` when they
+     * refuse a URI or an operation: those are the file/provider talking, not a bug in this app.
+     */
     private fun normalize(failure: Throwable): Throwable =
         when (failure) {
             is SanitizationException -> failure
-            is IOException -> SanitizationException.ReadFailed(failure)
+            is IOException,
+            is SecurityException,
+            is IllegalArgumentException,
+            is UnsupportedOperationException,
+            -> SanitizationException.ReadFailed(failure)
             else -> failure
         }
 
