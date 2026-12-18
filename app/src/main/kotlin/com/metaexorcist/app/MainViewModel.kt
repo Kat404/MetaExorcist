@@ -13,8 +13,6 @@ import com.metaexorcist.core.SanitizationException
 import okio.buffer
 import okio.sink
 import okio.source
-import java.io.File
-import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -324,42 +322,35 @@ class MainViewModel(
         }
         recovery.clear(creationId)
         existing += actualName
-        val temporary =
-            try {
-                Staging.newFile(stagingDir)
-            } catch (failure: Throwable) {
-                return finishFailure(
-                    outputUri,
-                    actualName,
-                    recoveryId,
-                    existing,
-                    unexpected(failure),
-                )
-            }
-        try {
-            val cleaned =
-                cleaner.run(
-                    openInput = {
-                        resolver.openInputStream(inputUri)?.source()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open input: $inputUri"),
-                            )
-                    },
-                    openOutput = { temporary.sink().buffer() },
-                )
-            if (cleaned is CleanResult.Failed) {
-                return finishFailure(outputUri, actualName, recoveryId, existing, cleaned)
-            }
-            if (!copyToDocument(outputUri, temporary)) {
-                val failure =
-                    UserMessage.failed(SanitizationException.ReadFailed(IOException("Could not write output")))
-                return finishFailure(outputUri, actualName, recoveryId, existing, failure)
-            }
-            recovery.clear(recoveryId)
-            return OutputOutcome(actualName, cleaned)
-        } finally {
-            temporary.delete()
+        if (cancelled) {
+            return finishFailure(outputUri, actualName, recoveryId, existing, cancelledResult())
         }
+        val cleaned =
+            cleaner.run(
+                openInput = {
+                    resolver.openInputStream(inputUri)?.source()
+                        ?: throw SanitizationException.ReadFailed(
+                            IllegalStateException("Could not open input: $inputUri"),
+                        )
+                },
+                openOutput = {
+                    if (cancelled) {
+                        throw SanitizationException.ReadFailed(IllegalStateException("Cancelled"))
+                    }
+                    resolver.openOutputStream(outputUri)?.sink()?.buffer()
+                        ?: throw SanitizationException.ReadFailed(
+                            IllegalStateException("Could not open output: $outputUri"),
+                        )
+                },
+            )
+        if (cleaned is CleanResult.Failed) {
+            return finishFailure(outputUri, actualName, recoveryId, existing, cleaned)
+        }
+        if (cancelled) {
+            return finishFailure(outputUri, actualName, recoveryId, existing, cancelledResult())
+        }
+        recovery.clear(recoveryId)
+        return OutputOutcome(actualName, cleaned)
     }
 
     private fun finishFailure(
@@ -385,20 +376,6 @@ class MainViewModel(
             ),
         )
     }
-
-    private fun copyToDocument(
-        outputUri: Uri,
-        temporary: File,
-    ): Boolean =
-        try {
-            val sink = resolver.openOutputStream(outputUri)?.sink() ?: return false
-            sink.buffer().use { output ->
-                temporary.source().use { source -> output.writeAll(source) }
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
 
     private fun cancelledResult(): CleanResult.Failed =
         UserMessage.failed(SanitizationException.ReadFailed(IllegalStateException("Cancelled")))

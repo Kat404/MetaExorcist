@@ -248,7 +248,7 @@ def criterion_1_byte_exact_roundtrip():
         text=True,
         check=False,
     )
-    failed = "FAILED" in proc.stdout
+    failed = proc.returncode != 0 or "FAILED" in proc.stdout
     passed = proc.stdout.count("PASSED")
     return (not failed and passed > 0), f"{passed} round-trip tests passed"
 
@@ -278,7 +278,7 @@ def criterion_7_seekable_matches_non_seekable():
         text=True,
         check=False,
     )
-    failed = "FAILED" in proc.stdout
+    failed = proc.returncode != 0 or "FAILED" in proc.stdout
     passed = proc.stdout.count("PASSED")
     if failed or passed == 0:
         detail = [line.strip() for line in proc.stdout.splitlines() if "FAILED" in line]
