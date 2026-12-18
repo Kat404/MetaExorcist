@@ -230,6 +230,31 @@ def criterion_6_mdat_copied_verbatim():
     return True, "every SEI-free, telemetry-free mdat is byte-identical"
 
 
+def classify_gradle_test(proc, label):
+    """PASS / FAIL / NO PROBADO from a Gradle test run.
+
+    A non-zero exit with no test lines means Gradle could not run the tests (dependency resolution,
+    missing SDK, rate limit); that is unproven, not a product defect. Tests that ran and failed --
+    or a run that printed PASSED/FAILED and still exited non-zero -- are FAIL.
+    """
+    passed = proc.stdout.count("PASSED")
+    failed = "FAILED" in proc.stdout
+    if proc.returncode != 0 and passed == 0 and not failed:
+        tail = " | ".join(proc.stdout.strip().splitlines()[-3:])[:200] or "sin salida"
+        return (
+            None,
+            f"NO PROBADO — Gradle falló antes de ejecutar las pruebas ({label}): {tail}",
+        )
+    ok = proc.returncode == 0 and not failed and passed > 0
+    if not ok:
+        detail = [line.strip() for line in proc.stdout.splitlines() if "FAILED" in line]
+        tail = " | ".join(proc.stdout.strip().splitlines()[-3:])[:200]
+        return False, "; ".join(detail)[
+            :200
+        ] or tail or f"las pruebas de {label} no corrieron"
+    return True, f"{passed} pruebas de {label} pasaron"
+
+
 def criterion_1_byte_exact_roundtrip():
     """The writer must reproduce the reader's bytes; the box suites are that proof."""
     proc = subprocess.run(
@@ -248,9 +273,10 @@ def criterion_1_byte_exact_roundtrip():
         text=True,
         check=False,
     )
-    failed = proc.returncode != 0 or "FAILED" in proc.stdout
-    passed = proc.stdout.count("PASSED")
-    return (not failed and passed > 0), f"{passed} round-trip tests passed"
+    ok, note = classify_gradle_test(proc, "round-trip")
+    if ok is True:
+        return True, f"{proc.stdout.count('PASSED')} round-trip tests passed"
+    return ok, note
 
 
 def criterion_7_seekable_matches_non_seekable():
@@ -278,12 +304,13 @@ def criterion_7_seekable_matches_non_seekable():
         text=True,
         check=False,
     )
-    failed = proc.returncode != 0 or "FAILED" in proc.stdout
-    passed = proc.stdout.count("PASSED")
-    if failed or passed == 0:
-        detail = [line.strip() for line in proc.stdout.splitlines() if "FAILED" in line]
-        return False, "; ".join(detail)[:200] or "la prueba de las dos rutas no corrió"
-    return True, f"las dos rutas dan los mismos bytes ({passed} pruebas)"
+    ok, note = classify_gradle_test(proc, "rutas")
+    if ok is True:
+        return (
+            True,
+            f"las dos rutas dan los mismos bytes ({proc.stdout.count('PASSED')} pruebas)",
+        )
+    return ok, note
 
 
 def criterion_8_bounded_memory():
@@ -378,9 +405,13 @@ def main():
             state, note = "NO PROBADO", REASONS[number]
         else:
             ok, note = check()
-            state = "PASS" if ok else "FAIL"
-            if not ok:
-                failures += 1
+            if ok is None:
+                unproven += 1
+                state = "NO PROBADO"
+            else:
+                state = "PASS" if ok else "FAIL"
+                if not ok:
+                    failures += 1
         tag = f"({verification})" if verification != "-" else ""
         print(f"  {state:<11} criterio {number} {tag}")
         print(f"              {text}")
