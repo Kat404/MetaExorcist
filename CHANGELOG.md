@@ -62,6 +62,10 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   metadata replacement refuses a stale trailing span, backup-policy files are `:core:test` inputs,
   and `just test-one` matches the class name boundary.
 
+- Pre-release P2 batch 2: copy mode keeps staging → copy (a failed clean never leaves a partial
+  destination) and checks cancellation before the provider write, with the transaction extracted
+  to the testable `CopyFile`; property tests cover `sanitizeFile` and HEIC/MP4-branded structured
+  inputs; `acceptance.py` distinguishes unproven Gradle failures from test failures.
 - Pre-release P2 batch: a legal `moov` with 64-bit `largesize` keeps that form instead of being
   refused as malformed (a genuinely oversized one still fails with the real reason), provider and
   permission failures are domain failures again without bug logging, a failed staging cleanup is

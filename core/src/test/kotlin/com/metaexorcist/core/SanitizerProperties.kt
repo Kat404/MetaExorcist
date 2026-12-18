@@ -5,6 +5,7 @@ import net.jqwik.api.Property
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
+import java.nio.file.Files
 
 /**
  * Properties over the door the app opens, with input nobody asked for.
@@ -28,14 +29,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
  * the seed is pinned in this class.
  */
 class SanitizerProperties {
-    /** The only exception the door is allowed to let out. */
+    /** The only exceptions the door is allowed to let out: the four closed cases, explicitly. */
     private fun assertDomainException(
         thrown: Throwable,
         what: String,
     ) {
-        assertInstanceOf(
-            SanitizationException::class.java,
-            thrown,
+        val domain =
+            when (thrown) {
+                is SanitizationException.UnsupportedFormat,
+                is SanitizationException.FormatNotYetSupported,
+                is SanitizationException.MalformedFile,
+                is SanitizationException.ReadFailed,
+                -> true
+                else -> false
+            }
+        assertTrue(
+            domain,
             "$what dejó escapar ${thrown::class.java.name}: ${thrown.message}",
         )
     }
@@ -69,6 +78,84 @@ class SanitizerProperties {
             }.exceptionOrNull()
         if (thrown != null) {
             assertDomainException(thrown, "la puerta con una foto")
+        }
+    }
+
+    private fun ftypFile(
+        brand: String,
+        payload: ByteArray,
+    ): ByteArray {
+        val out =
+            Buffer().apply {
+                writeInt(16)
+                write("ftyp".toByteArray(Charsets.US_ASCII))
+                write(brand.toByteArray(Charsets.US_ASCII))
+                write(ByteArray(4))
+            }
+        if (payload.isEmpty()) return out.readByteArray()
+        val types = listOf("moov", "mdat", "free", "trak")
+        var at = 0
+        var boxes = 1 + (payload[0].toInt() and 0xFF) % 3
+        while (boxes > 0 && at < payload.size) {
+            val selector = payload[at].toInt() and 0xFF
+            val slice = minOf(payload.size - at, 1 + selector % 24)
+            val body = payload.copyOfRange(at, at + slice)
+            // Sometimes lie about the declared size so truncation and oversize paths are fuzzed too.
+            val declared = 8 + body.size + if (selector % 8 == 0) 16 else 0
+            out.writeInt(declared)
+            out.write(types[selector % types.size].toByteArray(Charsets.US_ASCII))
+            out.write(body)
+            at += slice
+            boxes--
+        }
+        return out.readByteArray()
+    }
+
+    @Property(tries = 300)
+    fun `an HEIC-branded random file never escapes the domain vocabulary through the facade`(
+        @ForAll bytes: ByteArray,
+    ) {
+        val thrown =
+            runCatching {
+                Sanitizer.sanitize(Buffer().write(ftypFile("heic", bytes)), Buffer())
+            }.exceptionOrNull()
+        if (thrown != null) {
+            assertDomainException(thrown, "la fachada HEIC")
+        }
+    }
+
+    @Property(tries = 300)
+    fun `an MP4-branded random file never escapes the domain vocabulary through the facade`(
+        @ForAll bytes: ByteArray,
+    ) {
+        val thrown =
+            runCatching {
+                Sanitizer.sanitize(Buffer().write(ftypFile("isom", bytes)), Buffer())
+            }.exceptionOrNull()
+        if (thrown != null) {
+            assertDomainException(thrown, "la fachada MP4")
+        }
+    }
+
+    @Property(tries = 100)
+    fun `random bytes through sanitizeFile never escape the domain vocabulary`(
+        @ForAll bytes: ByteArray,
+    ) {
+        val dir = Files.createTempDirectory("metaexorcist-prop")
+        try {
+            val input = dir.resolve("in.bin")
+            Files.write(input, bytes)
+            val thrown =
+                runCatching {
+                    Sanitizer.sanitizeFile(input, dir.resolve("out.bin"))
+                }.exceptionOrNull()
+            if (thrown != null) {
+                assertDomainException(thrown, "la puerta de fichero")
+            }
+        } finally {
+            Files.walk(dir).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
         }
     }
 
