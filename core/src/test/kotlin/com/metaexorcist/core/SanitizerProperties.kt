@@ -29,14 +29,22 @@ import java.nio.file.Files
  * the seed is pinned in this class.
  */
 class SanitizerProperties {
-    /** The only exception the door is allowed to let out. */
+    /** The only exceptions the door is allowed to let out: the four closed cases, explicitly. */
     private fun assertDomainException(
         thrown: Throwable,
         what: String,
     ) {
-        assertInstanceOf(
-            SanitizationException::class.java,
-            thrown,
+        val domain =
+            when (thrown) {
+                is SanitizationException.UnsupportedFormat,
+                is SanitizationException.FormatNotYetSupported,
+                is SanitizationException.MalformedFile,
+                is SanitizationException.ReadFailed,
+                -> true
+                else -> false
+            }
+        assertTrue(
+            domain,
             "$what dejó escapar ${thrown::class.java.name}: ${thrown.message}",
         )
     }
@@ -76,15 +84,32 @@ class SanitizerProperties {
     private fun ftypFile(
         brand: String,
         payload: ByteArray,
-    ): ByteArray =
-        Buffer()
-            .apply {
-                writeInt(16 + payload.size)
+    ): ByteArray {
+        val out =
+            Buffer().apply {
+                writeInt(16)
                 write("ftyp".toByteArray(Charsets.US_ASCII))
                 write(brand.toByteArray(Charsets.US_ASCII))
                 write(ByteArray(4))
-                write(payload)
-            }.readByteArray()
+            }
+        if (payload.isEmpty()) return out.readByteArray()
+        val types = listOf("moov", "mdat", "free", "trak")
+        var at = 0
+        var boxes = 1 + (payload[0].toInt() and 0xFF) % 3
+        while (boxes > 0 && at < payload.size) {
+            val selector = payload[at].toInt() and 0xFF
+            val slice = minOf(payload.size - at, 1 + selector % 24)
+            val body = payload.copyOfRange(at, at + slice)
+            // Sometimes lie about the declared size so truncation and oversize paths are fuzzed too.
+            val declared = 8 + body.size + if (selector % 8 == 0) 16 else 0
+            out.writeInt(declared)
+            out.write(types[selector % types.size].toByteArray(Charsets.US_ASCII))
+            out.write(body)
+            at += slice
+            boxes--
+        }
+        return out.readByteArray()
+    }
 
     @Property(tries = 300)
     fun `an HEIC-branded random file never escapes the domain vocabulary through the facade`(
