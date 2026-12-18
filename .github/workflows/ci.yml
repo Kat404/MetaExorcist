@@ -41,7 +41,7 @@ jobs:
       # v5 is the first major with Node 24. v4 points to Node 20, which GitHub has deprecated: the run
       # warns about it on every execution, and a warning that shows up in every run is noise that
       # teaches to ignore warnings.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The runner's Gradle cache. The key carries the wrapper and the version catalog: if either of
       # the two changes, the dependencies do too. It is mounted strictly read-only in the image
@@ -49,7 +49,7 @@ jobs:
       # namespace is separate from CodeQL's `gradle-` cache: a checkout-built fallback image can
       # supply the warmed home, and that state must never be restored by CodeQL's runner-side build.
       - name: Gradle cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.gradle
           key: gradle-gate-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
@@ -119,11 +119,13 @@ jobs:
       # the build —which runs with `--no-daemon` and leaves nobody behind— and the image carries a copy
       # inside, which is what the gate uses.
       - name: The whole gate, from a clean clone
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
           podman run --rm \
             --userns=keep-id \
             -v "$(pwd)":/src:ro \
             -w / \
             -e HOME=/tmp \
-            "${{ steps.image.outputs.image }}" \
+            "$IMAGE" \
             bash /src/tools/ci-fresh.sh

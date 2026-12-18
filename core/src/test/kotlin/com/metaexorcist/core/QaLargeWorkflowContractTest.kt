@@ -51,7 +51,10 @@ class QaLargeWorkflowContractTest {
     fun `the large-file job checks disk, writes the run summary and uploads the result`() {
         assertTrue(workflow.contains("df "), "the job does not check free disk")
         assertTrue(workflow.contains("GITHUB_STEP_SUMMARY"), "the job does not publish a run summary")
-        assertTrue(workflow.contains("actions/upload-artifact@v7"), "the job does not upload an artifact")
+        assertTrue(
+            Regex("actions/upload-artifact@[0-9a-f]{40}").containsMatchIn(workflow),
+            "the job does not upload an artifact pinned by commit SHA",
+        )
         assertTrue(workflow.contains("qa-large.log"), "the qa-large log is not persisted")
         assertTrue(
             workflow.contains("build/qa-large/result.txt"),

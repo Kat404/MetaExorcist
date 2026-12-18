@@ -4,7 +4,6 @@ import com.metaexorcist.core.FileFormat
 import com.metaexorcist.core.SanitizationException
 import okio.Sink
 import okio.Source
-import java.io.IOException
 
 /** What the screen shows when a cleaning pass ends. */
 sealed interface CleanResult {
@@ -58,10 +57,7 @@ class CleanFile(
                 }
             }
         } catch (failure: Throwable) {
-            val reported = normalize(failure)
-            val domain = UserMessage.isDomain(reported)
-            if (!domain) log(reported)
-            CleanResult.Failed(UserMessage.of(reported), domain)
+            UserMessage.failed(failure, log)
         }
 
     /** Opening a stream is plumbing: anything that is not already a domain failure is a read failure. */
@@ -72,13 +68,5 @@ class CleanFile(
             throw failure
         } catch (failure: Throwable) {
             throw SanitizationException.ReadFailed(failure)
-        }
-
-    /** A close can fail with an I/O error after the engine succeeded; that is still a broken pipe. */
-    private fun normalize(failure: Throwable): Throwable =
-        when (failure) {
-            is SanitizationException -> failure
-            is IOException -> SanitizationException.ReadFailed(failure)
-            else -> failure
         }
 }

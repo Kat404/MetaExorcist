@@ -31,6 +31,8 @@
 # Construir:  just ci-build      Correr:  just ci      Clon limpio:  just ci-fresh
 # Rebuild limpio:  just ci-clean
 
+# Arch is rolling and has no stable base tag; the image pins the toolchain bytes by package version
+# below and verifies those versions during the build.
 FROM docker.io/library/archlinux:latest
 
 # Las versiones de ffmpeg, exiftool y libheif se fijan porque Arch es rolling: sin esto, una

@@ -90,6 +90,38 @@ class UserMessageTest {
     }
 
     @Test
+    fun `provider and permission failures are domain failures and are not logged as bugs`() {
+        val logged = mutableListOf<Throwable>()
+        val failures =
+            listOf(
+                SanitizationException.MalformedFile(IllegalStateException("bad")),
+                java.io.IOException("io"),
+                SecurityException("revoked URI"),
+                IllegalArgumentException("bad URI"),
+                UnsupportedOperationException("provider refused"),
+            )
+
+        for (failure in failures) {
+            val result = UserMessage.failed(failure) { logged += it }
+
+            assertTrue(result.domain, "${failure::class.simpleName} must be a domain failure")
+            assertTrue(result.message.isNotBlank(), "the user needs a message for ${failure::class.simpleName}")
+        }
+        assertTrue(logged.isEmpty(), "provider/domain failures must not be logged as app bugs: $logged")
+    }
+
+    @Test
+    fun `a genuine bug is still logged and shows the unexpected message`() {
+        val logged = mutableListOf<Throwable>()
+
+        val result = UserMessage.failed(IllegalStateException("bug in our code")) { logged += it }
+
+        assertFalse(result.domain, "an IllegalStateException is not a domain failure")
+        assertEquals(1, logged.size, "a genuine bug must be logged")
+        assertTrue(result.message.contains("no esperábamos"), "message: ${result.message}")
+    }
+
+    @Test
     fun `a success says what was cleaned`() {
         assertTrue(
             UserMessage.of(FileFormat.JPEG).contains("foto"),

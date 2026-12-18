@@ -24,6 +24,11 @@
 > | Distribución | `metaexorcist.com` | `github.com/Kat404/MetaExorcist`, **público** desde el 2026-12 |
 > | CI | imagen Alpine | imagen **Arch**, y el gate **también** corre en GitHub Actions |
 > | Lint | detekt y ktlint «NO aplicados» | aplicados en los dos módulos, con la misma configuración |
+| B3/B4 Compose y Material 3 | «Kotlin + Compose Compiler plugin», Material 3 Expressive | No hay Compose ni Material en `:app` (solo `activity-ktx` y vistas Android); las filas B3/B4 son decisión registrada, no implementación actual |
+| D5/D6 errores y progreso | `sealed SanitizationError` y `Flow<SanitizationProgress>` | `SanitizationException` sellado y texto de progreso; el modelo de D5/D6 no existe tal cual |
+| E3/E5 harness de tests | Robolectric y Konsist | Sin Robolectric ni Konsist; tests JVM de app y verificación instrumentada pendiente en #21 |
+| G3 idiomas | `values/` inglés + `values-es/` | Sin `res/values`; textos en español en `UserMessage`/`MainActivity` |
+| F6 reporte | Tap-to-reveal | Decisión F6 tomada; el informe antes/después no está implementado |
 
 ---
 

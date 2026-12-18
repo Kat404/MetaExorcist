@@ -2,6 +2,7 @@ package com.metaexorcist.app
 
 import com.metaexorcist.core.FileFormat
 import com.metaexorcist.core.SanitizationException
+import java.io.IOException
 
 /**
  * What the user is told, in the user's language.
@@ -31,6 +32,38 @@ object UserMessage {
             is SanitizationException.MalformedFile -> MALFORMED
             is SanitizationException.ReadFailed -> READ_FAILED
             else -> UNEXPECTED
+        }
+
+    /**
+     * Turns any failure into the app's result: normalize I/O into the domain, classify it, log the
+     * ones that are bugs, and return the message plus the domain flag.
+     */
+    fun failed(
+        failure: Throwable,
+        log: (Throwable) -> Unit = {},
+    ): CleanResult.Failed {
+        val reported = normalize(failure)
+        val domain = isDomain(reported)
+        if (!domain) log(reported)
+        return CleanResult.Failed(of(reported), domain)
+    }
+
+    /**
+     * Normalizes plumbing and provider refusals into the domain; only real bugs stay outside it.
+     *
+     * A close can fail with an I/O error after the engine succeeded, and SAF providers raise
+     * `SecurityException`, `IllegalArgumentException` or `UnsupportedOperationException` when they
+     * refuse a URI or an operation: those are the file/provider talking, not a bug in this app.
+     */
+    private fun normalize(failure: Throwable): Throwable =
+        when (failure) {
+            is SanitizationException -> failure
+            is IOException,
+            is SecurityException,
+            is IllegalArgumentException,
+            is UnsupportedOperationException,
+            -> SanitizationException.ReadFailed(failure)
+            else -> failure
         }
 
     /** The message for a replacement the provider refused to let us write (S11). */

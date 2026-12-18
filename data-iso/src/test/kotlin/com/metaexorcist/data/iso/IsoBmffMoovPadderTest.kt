@@ -100,6 +100,23 @@ class IsoBmffMoovPadderTest {
         }
 
         @Test
+        fun `preserves a legal 64-bit largesize moov while padding`() {
+            val keep = wireOf("mvhd", ByteArray(20))
+            val originalPayload = concat(keep, wireOf("udta", ByteArray(40)))
+            val original =
+                IsoBmffBox(size = 1, type = "moov", largesize = 16L + originalPayload.size, payload = originalPayload)
+            val sanitizedPayload = keep
+            val sanitized =
+                IsoBmffBox(size = 1, type = "moov", largesize = 16L + sanitizedPayload.size, payload = sanitizedPayload)
+
+            val result = IsoBmffMoovPadder.pad(original, sanitized)
+
+            assertEquals(1L, result.size, "the largesize marker form must survive")
+            assertEquals(original.largesize, result.largesize)
+            assertEquals(listOf("mvhd", "free"), childrenOf(result).map { it.type })
+        }
+
+        @Test
         fun `emits an empty free box when the deficit is exactly its own header`() {
             val keep = wireOf("mvhd", ByteArray(20))
             val original = moovOf(keep, wireOf("udta", ByteArray(0)))

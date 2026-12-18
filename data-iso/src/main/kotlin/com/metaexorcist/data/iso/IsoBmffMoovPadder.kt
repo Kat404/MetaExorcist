@@ -36,9 +36,10 @@ import okio.Buffer
  *   writing a `moov` that no longer matches its own declared size — both are worse than failing.
  * - A sanitized box **longer** than the original. Removal and zeroing can only shorten `moov`, so
  *   this means the two boxes are not a sanitize of each other, and padding cannot make that fit.
- * - A 64-bit `largesize` `moov`. A `moov` large enough to need one exceeds 4 GB, which this design
- *   cannot hold in memory in the first place; refusing says so instead of emitting a header that
- *   would not survive the round trip.
+ *
+ * A `moov` written in the 64-bit `largesize` form (legal even for tiny boxes) keeps that form on
+ * the way out; the real length comes from [IsoBmffBox.declaredSize], never from the `size == 1`
+ * marker.
  *
  * ## Bound
  *
@@ -51,6 +52,9 @@ object IsoBmffMoovPadder {
 
     /** The box reserved by the format for bytes that carry nothing. */
     private const val TYPE_FREE = "free"
+
+    /** The `size` marker that defers to the 64-bit `largesize` field; local as `IsoBmffBox` keeps its private. */
+    private const val LARGESIZE_MARKER = 1L
 
     /**
      * Returns [sanitized] restored to [original]'s declared size, with one `free` box carrying the
@@ -67,14 +71,13 @@ object IsoBmffMoovPadder {
     ): IsoBmffBox {
         require(original.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be padded, got '${original.type}'" }
         require(sanitized.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be padded, got '${sanitized.type}'" }
-        require(original.largesize == null && sanitized.largesize == null) {
-            "A 'moov' using a 64-bit largesize exceeds 4 GB and cannot be held in memory to be padded"
-        }
 
-        val deficit = original.size - sanitized.size
+        val originalTotal = original.largesize ?: original.size
+        val sanitizedTotal = sanitized.largesize ?: sanitized.size
+        val deficit = originalTotal - sanitizedTotal
         if (deficit < 0) {
             throw IsoBmffParseException(
-                "Sanitized '$TYPE_MOOV' is ${-deficit} bytes longer than the original ${original.size} " +
+                "Sanitized '$TYPE_MOOV' is ${-deficit} bytes longer than the original $originalTotal " +
                     "byte one, so it cannot be padded back to fit",
             )
         }
@@ -85,12 +88,11 @@ object IsoBmffMoovPadder {
                     "${IsoBmffBox.HEADER_SIZE}-byte header a '$TYPE_FREE' box needs to fill the gap",
             )
         }
-
         val padding =
             IsoBmffBox(
                 size = deficit,
                 type = TYPE_FREE,
-                payload = ByteArray((deficit - IsoBmffBox.HEADER_SIZE).toInt()),
+                payload = ByteArray(paddingPayloadSize(deficit)),
             )
         // The scope is declared so a `size == 0` box here is refused rather than swallowing `padding`.
         val children =
@@ -99,6 +101,25 @@ object IsoBmffMoovPadder {
                 boundedBy = sanitized.payload.size.toLong(),
             ) + padding
         val payload = Buffer().apply { IsoBmffBoxSequence.writeAll(children, this) }.readByteArray()
-        return IsoBmffBox(size = original.size, type = TYPE_MOOV, payload = payload)
+        return if (original.largesize != null) {
+            IsoBmffBox(
+                size = LARGESIZE_MARKER,
+                type = TYPE_MOOV,
+                largesize = originalTotal,
+                payload = payload,
+            )
+        } else {
+            IsoBmffBox(size = originalTotal, type = TYPE_MOOV, payload = payload)
+        }
+    }
+
+    private fun paddingPayloadSize(deficit: Long): Int {
+        val paddingBytes = deficit - IsoBmffBox.HEADER_SIZE
+        if (paddingBytes > Int.MAX_VALUE) {
+            throw IsoBmffParseException(
+                "A '$TYPE_MOOV' padding of $deficit bytes is too large to hold in memory",
+            )
+        }
+        return paddingBytes.toInt()
     }
 }

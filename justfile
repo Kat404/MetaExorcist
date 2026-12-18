@@ -18,6 +18,10 @@ export QA_DIR := justfile_directory() / "build" / "qa"
 # reason that has nothing to do with the code.
 export FIXTURES := "data-iso/src/test/resources/generated"
 
+# Structural mat2 fields the format mandates (brands, timescale, track ID, dimensions); shared by
+# `qa-oracle` and `qa-oracle-fields` so a rename cannot drift between the two recipes.
+export STRUCTURAL := "^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$"
+
 # Show all available recipes
 default:
     @just --list --unsorted
@@ -61,6 +65,7 @@ doctor:
     @fail=0; \
     ok() { printf '  ✓ %-10s %s\n' "$1" "$2"; }; \
     missing() { printf '  ✗ %-10s MISSING — %s\n' "$1" "$2"; fail=1; }; \
+    note() { printf '  · %-10s %s\n' "$1" "$2"; }; \
     echo "── JDK y Gradle ──"; \
     if command -v java >/dev/null; then ok java "$(java -version 2>&1 | head -1)"; else missing java "install jdk21-openjdk"; fi; \
     if [ -x ./gradlew ]; then ok gradlew "wrapper present"; else missing gradlew "./gradlew is missing"; fi; \
@@ -74,6 +79,11 @@ doctor:
     elif command -v exiftool >/dev/null; then ok exiftool "$(exiftool -ver)"; \
     else missing exiftool "it is NOT in the PATH on this machine; it is at /usr/bin/vendor_perl/exiftool"; fi; \
     if command -v mat2 >/dev/null; then ok mat2 "$(mat2 --version)"; else missing mat2 "qa-oracle needs it; without it there is no differential oracle"; fi; \
+    echo "── Gate tools ──"; \
+    if command -v python3 >/dev/null; then ok python3 "$(python3 --version 2>&1)"; else missing python3 "tools/*.py need it (fixtures, acceptance, coverage, qa-manifest)"; fi; \
+    if command -v ruff >/dev/null; then ok ruff "$(ruff --version)"; else note ruff "qa-tools lints tools/ with it (only needed for qa/ci)"; fi; \
+    if command -v ty >/dev/null; then ok ty "$(ty --version 2>&1 | head -1)"; else note ty "qa-tools type-checks tools/ with it (only needed for qa/ci)"; fi; \
+    if command -v podman >/dev/null; then ok podman "$(podman --version)"; else note podman "only needed for just ci* recipes"; fi; \
     echo "── Android SDK (:app needs it; :core and :data-iso still do not) ──"; \
     sdk=""; mgr=""; pointer=""; \
     pointer=$(sed -n -E 's/^[[:space:]]*sdk\.dir([[:space:]]*[=:][[:space:]]*|[[:space:]]+)//p' local.properties 2>/dev/null | tail -1 || true); \
@@ -143,10 +153,10 @@ fixtures:
 [group('environment')]
 [doc('Fail loudly when the generated fixtures are missing. Fast; a dependency of `test`.')]
 fixtures-check:
-    @if [ ! -d "$FIXTURES" ] || [ -z "$(ls -A $FIXTURES 2>/dev/null)" ]; then \
+    @if [ ! -d "$FIXTURES" ] || [ -z "$(ls -A "$FIXTURES" 2>/dev/null)" ]; then \
       echo "✗ fixtures missing — run 'just fixtures'"; exit 1; \
     fi; \
-    printf '  ✓ %s fixtures present\n' "$(ls $FIXTURES | wc -l)"
+    printf '  ✓ %s fixtures present\n' "$(ls "$FIXTURES" | wc -l)"
 
 # ===== Build & Check =====
 
@@ -202,7 +212,7 @@ clean:
 [doc('Delete the generated fixtures. `just test` fails afterwards until `just fixtures` regenera them.')]
 clean-fixtures:
     @echo "⚠  deleting the generated fixtures..."
-    @rm -rf $FIXTURES
+    @rm -rf "$FIXTURES"
     @echo "  'just test' now fails loudly until 'just fixtures' regenera them."
 
 # ===== Tests =====
@@ -276,7 +286,8 @@ qa-files: fixtures-check
     PROBE=core/src/test/kotlin/com/metaexorcist/core/QaProbe.kt; \
     trap 'rm -f "$PROBE"' EXIT; \
     cp tools/qa-probe.kt "$PROBE"; \
-    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaProbe' 2>&1); \
+    out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaProbe' 2>&1) \
+      || { echo "$out"; exit 1; }; \
     if echo "$out" | rg -q 'FAILED'; then echo "$out" | rg -C3 'FAILED|^e:'; exit 1; fi; \
     if [ -z "$(ls "$QA_DIR"/clean-*.mp4 2>/dev/null)" ]; then \
       echo "✗ the probe produced no files in $QA_DIR — the verdict would be empty, not clean"; \
@@ -297,17 +308,17 @@ qa-files: fixtures-check
 [doc('Compare framemd5 of orig-* vs clean-*: the decoded media must be bit-identical.')]
 qa-playback: qa-files
     @fail=0; \
-    for clean in $QA_DIR/clean-*.mp4; do \
+    for clean in "$QA_DIR"/clean-*.mp4; do \
       [ -e "$clean" ] || continue; \
       orig=${clean/clean-/orig-}; \
-      [ -e "$orig" ] || { printf '  ? %s sin original de referencia\n' "$(basename $clean)"; continue; }; \
+      [ -e "$orig" ] || { printf '  ? %s sin original de referencia\n' "$(basename "$clean")"; continue; }; \
       a=$(ffmpeg -v error -i "$orig"  -f framemd5 - 2>/dev/null | rg -v '^#|^$' | md5sum | cut -d' ' -f1); \
       b=$(ffmpeg -v error -i "$clean" -f framemd5 - 2>/dev/null | rg -v '^#|^$' | md5sum | cut -d' ' -f1); \
       err=$(ffmpeg -v error -i "$clean" -f null - 2>&1 | head -1); \
       if [ -n "$a" ] && [ "$a" = "$b" ] && [ -z "$err" ]; then \
-        printf '  ✓ %-24s frames identical to the original (%s)\n' "$(basename $clean)" "${b:0:12}"; \
+        printf '  ✓ %-24s frames identical to the original (%s)\n' "$(basename "$clean")" "${b:0:12}"; \
       else \
-        printf '  ✗ %-24s %s\n' "$(basename $clean)" "${err:-the frames differ: the media changed}"; fail=1; \
+        printf '  ✗ %-24s %s\n' "$(basename "$clean")" "${err:-the frames differ: the media changed}"; fail=1; \
       fi; \
     done; exit $fail
 
@@ -320,9 +331,9 @@ qa-playback: qa-files
 [doc('exiftool view of every clean-* file: which identity fields are gone.')]
 qa-metadata: qa-files
     @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
-    for clean in $QA_DIR/clean-*.mp4; do \
+    for clean in "$QA_DIR"/clean-*.mp4; do \
       [ -e "$clean" ] || continue; \
-      printf '  ── %s\n' "$(basename $clean)"; \
+      printf '  ── %s\n' "$(basename "$clean")"; \
       out=$($EXIFTOOL -s -G1 -Make -Model -CreateDate -Title -Comment -GPS:all "$clean" 2>/dev/null); \
       if [ -z "$out" ]; then echo "     (exiftool no reporta campos de identidad)"; else echo "$out" | sed 's/^/     /'; fi; \
     done
@@ -356,24 +367,23 @@ qa-oracle: qa-files
     mat2 --check-dependencies | rg -q 'Exiftool:[[:space:]]+yes' \
       || { echo "  ✗ mat2 without the Exiftool backend: its verdict covers less than it appears to"; exit 1; }; \
     res=0; \
-    STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
-    for clean in $QA_DIR/clean-*.mp4; do \
+    for clean in "$QA_DIR"/clean-*.mp4; do \
       [ -e "$clean" ] || continue; \
       orig=${clean/clean-/orig-}; \
       [ -e "$orig" ] || continue; \
       before=$(mat2 -s "$orig"  2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
       after=$(mat2 -s "$clean" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
       left=$(comm -12 <(echo "$before") <(echo "$after") | rg -v "$STRUCTURAL" || true); \
-      if [ -z "$left" ]; then printf '  ✓ %-24s sin campo identificativo\n' "$(basename $clean)"; \
-      else printf '  ✗ %-24s still exposes: %s\n' "$(basename $clean)" "$(echo $left | tr '\n' ' ')"; res=1; fi; \
+      if [ -z "$left" ]; then printf '  ✓ %-24s sin campo identificativo\n' "$(basename "$clean")"; \
+      else printf '  ✗ %-24s still exposes: %s\n' "$(basename "$clean")" "$(echo "$left" | tr '\n' ' ')"; res=1; fi; \
     done; exit $res
 
 # The SEI gap: a declared hole, with a ceiling
 #
 # The GPS inside a SEI of `mdat` survives, because the SEI sanitizer is written and tested but not
-# wired: wiring it needs a sample table that does not exist and a two-pass file sanitizer that
-# depends on ISO-1.8, which is not built either. On 2026-12-09 that was decided, with the evidence
-# in `odd/tasks/iso-1-9-sei.md`.
+# wired: wiring it needs a sample table that does not exist and a two-pass file sanitizer;
+# ISO-1.8 (seekable) exists since 2026-12-11, but the SEI decision of 2026-12-09 stands (evidence
+# in `odd/tasks/iso-1-9-sei.md`).
 #
 # So the hole is declared, not hidden. This layer measures it per file and FAILS if it grows: the
 # output may never carry more GPS than the input did. A layer that only reports is a report; this one
@@ -430,7 +440,8 @@ qa-tools:
 [group('qa')]
 [doc('Instruction and branch coverage of every module, with the module named. Needs the fixtures.')]
 coverage: fixtures-check
-    @bash tools/gw :core:test :data-iso:test :core:koverXmlReport :data-iso:koverXmlReport --rerun-tasks --console=plain >/dev/null
+    @out=$(bash tools/gw :core:test :data-iso:test :core:koverXmlReport :data-iso:koverXmlReport --rerun-tasks --console=plain 2>&1) \
+      || { echo "$out" | tail -60; exit 1; }
     @bash tools/gw :core:koverVerify :data-iso:koverVerify --console=plain
     @python3 tools/coverage.py
 
@@ -462,18 +473,17 @@ qa-acceptance *args: qa-files
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
-    @STRUCTURAL='^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$'; \
-    EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat)$'; \
+    @EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat)$'; \
     unclassified=0; \
     for orig in "$QA_DIR"/orig-*.mp4; do \
       [ -e "$orig" ] || continue; \
       fields=$(mat2 -s "$orig" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
       rest=$(echo "$fields" | rg -v "$STRUCTURAL" | rg -v "$EXPECTED" || true); \
       if [ -n "$rest" ]; then \
-        printf '  ✗ %-24s fields not classified: %s\n' "$(basename $orig)" "$(echo $rest | tr '\n' ' ')"; \
+        printf '  ✗ %-24s fields not classified: %s\n' "$(basename "$orig")" "$(echo "$rest" | tr '\n' ' ')"; \
         unclassified=1; \
       else \
-        printf '  ✓ %-24s inventario clasificado\n' "$(basename $orig)"; \
+        printf '  ✓ %-24s inventario clasificado\n' "$(basename "$orig")"; \
       fi; \
     done; \
     if [ $unclassified -ne 0 ]; then \

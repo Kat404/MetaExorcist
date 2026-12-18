@@ -22,12 +22,10 @@ jqwik = "1.10.2"
 # Kotlin share a classloader. Declaring both plugins in the root `plugins { }` with `apply false` and
 # applying them per module without a version is what puts them there. See odd/tasks/app-blocker.md.
 agp = "8.13.2"
-androidx-core-ktx = "1.17.0"
 androidx-activity = "1.11.0"
 
 [libraries]
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
-androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core-ktx" }
 androidx-activity = { module = "androidx.activity:activity-ktx", version.ref = "androidx-activity" }
 okio = { module = "com.squareup.okio:okio-jvm", version.ref = "okio" }
 jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }

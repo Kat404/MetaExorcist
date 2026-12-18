@@ -289,8 +289,7 @@ class MainViewModel(
             try {
                 resolver.getType(inputUri) ?: FALLBACK_MIME
             } catch (failure: Throwable) {
-                val translated = asDomain(failure)
-                return OutputOutcome(requestedName, CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)))
+                return OutputOutcome(requestedName, unexpected(failure))
             }
         if (cancelled) return OutputOutcome(requestedName, cancelledResult())
         val creationId = "creating:" + System.nanoTime()
@@ -306,15 +305,13 @@ class MainViewModel(
                 DocumentsContract.createDocument(resolver, parent, mime, requestedName)
             } catch (failure: Throwable) {
                 recovery.clear(creationId)
-                val translated = asDomain(failure)
-                return OutputOutcome(requestedName, CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)))
+                return OutputOutcome(requestedName, unexpected(failure))
             } ?: run {
                 recovery.clear(creationId)
                 return OutputOutcome(
                     requestedName,
-                    CleanResult.Failed(
-                        UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Could not create $requestedName"))),
-                        domain = true,
+                    UserMessage.failed(
+                        SanitizationException.ReadFailed(IllegalStateException("Could not create $requestedName")),
                     ),
                 )
             }
@@ -331,13 +328,12 @@ class MainViewModel(
             try {
                 Staging.newFile(stagingDir)
             } catch (failure: Throwable) {
-                val translated = asDomain(failure)
                 return finishFailure(
                     outputUri,
                     actualName,
                     recoveryId,
                     existing,
-                    CleanResult.Failed(UserMessage.of(translated), UserMessage.isDomain(translated)),
+                    unexpected(failure),
                 )
             }
         try {
@@ -355,14 +351,9 @@ class MainViewModel(
                 return finishFailure(outputUri, actualName, recoveryId, existing, cleaned)
             }
             if (!copyToDocument(outputUri, temporary)) {
-                val message = UserMessage.of(SanitizationException.ReadFailed(IOException("Could not write output")))
-                return finishFailure(
-                    outputUri,
-                    actualName,
-                    recoveryId,
-                    existing,
-                    CleanResult.Failed(message, domain = true),
-                )
+                val failure =
+                    UserMessage.failed(SanitizationException.ReadFailed(IOException("Could not write output")))
+                return finishFailure(outputUri, actualName, recoveryId, existing, failure)
             }
             recovery.clear(recoveryId)
             return OutputOutcome(actualName, cleaned)
@@ -410,10 +401,7 @@ class MainViewModel(
         }
 
     private fun cancelledResult(): CleanResult.Failed =
-        CleanResult.Failed(
-            UserMessage.of(SanitizationException.ReadFailed(IllegalStateException("Cancelled"))),
-            domain = true,
-        )
+        UserMessage.failed(SanitizationException.ReadFailed(IllegalStateException("Cancelled")))
 
     private fun recordFailure(): CleanResult.Failed =
         CleanResult.Failed(
@@ -421,8 +409,8 @@ class MainViewModel(
             domain = true,
         )
 
-    private fun asDomain(failure: Throwable): Throwable =
-        if (failure is SanitizationException) failure else SanitizationException.ReadFailed(failure)
+    private fun unexpected(failure: Throwable): CleanResult.Failed =
+        UserMessage.failed(failure) { Log.e(TAG, "Unexpected file operation failure", it) }
 
     private fun existingNames(
         treeUri: Uri,

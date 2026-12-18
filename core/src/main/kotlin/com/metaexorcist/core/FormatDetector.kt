@@ -161,8 +161,3 @@ object FormatDetector {
     ): String? =
         if (offset + length > size) null else copyOfRange(offset, offset + length).toString(Charsets.ISO_8859_1)
 }
-
-/** Raised when a file is not one of the families this tool knows. The app turns this into a message. */
-class UnsupportedMediaException(
-    message: String,
-) : RuntimeException(message)
