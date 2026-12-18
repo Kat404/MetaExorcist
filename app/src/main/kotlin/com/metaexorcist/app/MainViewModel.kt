@@ -10,9 +10,11 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import com.metaexorcist.core.SanitizationException
+import okio.Source
 import okio.buffer
 import okio.sink
 import okio.source
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -57,6 +59,14 @@ class MainViewModel(
     private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
     private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
     private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
+    private val copyFile =
+        CopyFile(
+            cleaner = cleaner,
+            recovery = recovery,
+            newStagingFile = { Staging.newFile(stagingDir) },
+            isCancelled = { cancelled },
+            log = { Log.e(TAG, "Unexpected file operation failure", it) },
+        )
 
     @Volatile
     private var recoveryNotice: String? = recovery.initialNotice()
@@ -271,114 +281,12 @@ class MainViewModel(
         if (!cancelled) publish(MainState.Done(BatchSummary.of(items)))
     }
 
-    private data class OutputOutcome(
-        val outputName: String,
-        val result: CleanResult,
-    )
-
     private fun cleanInto(
         parent: Uri,
         inputUri: Uri,
         requestedName: String,
         existing: MutableSet<String>,
-    ): OutputOutcome {
-        if (cancelled) return OutputOutcome(requestedName, cancelledResult())
-        val mime =
-            try {
-                resolver.getType(inputUri) ?: FALLBACK_MIME
-            } catch (failure: Throwable) {
-                return OutputOutcome(requestedName, unexpected(failure))
-            }
-        if (cancelled) return OutputOutcome(requestedName, cancelledResult())
-        val creationId = "creating:" + System.nanoTime()
-        if (!recovery.markPending(creationId, requestedName)) {
-            return OutputOutcome(requestedName, recordFailure())
-        }
-        if (cancelled) {
-            recovery.clear(creationId)
-            return OutputOutcome(requestedName, cancelledResult())
-        }
-        val outputUri =
-            try {
-                DocumentsContract.createDocument(resolver, parent, mime, requestedName)
-            } catch (failure: Throwable) {
-                recovery.clear(creationId)
-                return OutputOutcome(requestedName, unexpected(failure))
-            } ?: run {
-                recovery.clear(creationId)
-                return OutputOutcome(
-                    requestedName,
-                    UserMessage.failed(
-                        SanitizationException.ReadFailed(IllegalStateException("Could not create $requestedName")),
-                    ),
-                )
-            }
-        val actualName = displayName(outputUri).takeIf { it.isNotBlank() } ?: requestedName
-        val recoveryId = outputUri.toString()
-        val recorded = recovery.markPending(recoveryId, actualName)
-        if (!recorded) {
-            existing += actualName
-            return finishFailure(outputUri, actualName, recoveryId, existing, recordFailure(), creationId)
-        }
-        recovery.clear(creationId)
-        existing += actualName
-        if (cancelled) {
-            return finishFailure(outputUri, actualName, recoveryId, existing, cancelledResult())
-        }
-        val cleaned =
-            cleaner.run(
-                openInput = {
-                    resolver.openInputStream(inputUri)?.source()
-                        ?: throw SanitizationException.ReadFailed(
-                            IllegalStateException("Could not open input: $inputUri"),
-                        )
-                },
-                openOutput = {
-                    if (cancelled) {
-                        throw SanitizationException.ReadFailed(IllegalStateException("Cancelled"))
-                    }
-                    resolver.openOutputStream(outputUri)?.sink()?.buffer()
-                        ?: throw SanitizationException.ReadFailed(
-                            IllegalStateException("Could not open output: $outputUri"),
-                        )
-                },
-            )
-        if (cleaned is CleanResult.Failed) {
-            return finishFailure(outputUri, actualName, recoveryId, existing, cleaned)
-        }
-        if (cancelled) {
-            return finishFailure(outputUri, actualName, recoveryId, existing, cancelledResult())
-        }
-        recovery.clear(recoveryId)
-        return OutputOutcome(actualName, cleaned)
-    }
-
-    private fun finishFailure(
-        outputUri: Uri,
-        actualName: String,
-        recoveryId: String,
-        existing: MutableSet<String>,
-        failure: CleanResult.Failed,
-        provisionalId: String? = null,
-    ): OutputOutcome {
-        val deleted = runCatching { DocumentsContract.deleteDocument(resolver, outputUri) }.getOrDefault(false)
-        if (deleted) {
-            recovery.clear(recoveryId)
-            provisionalId?.let { recovery.clear(it) }
-            existing -= actualName
-            return OutputOutcome(actualName, failure)
-        }
-        return OutputOutcome(
-            actualName,
-            CleanResult.Failed(
-                "${failure.message}\nNo se ha podido borrar el archivo de salida sin resultado: $actualName.",
-                failure.domain,
-            ),
-        )
-    }
-
-    private fun cancelledResult(): CleanResult.Failed =
-        UserMessage.failed(SanitizationException.ReadFailed(IllegalStateException("Cancelled")))
+    ): CopyFile.Outcome = copyFile.run(inputUri.toString(), requestedName, existing, ResolverCopyGateway(parent, inputUri))
 
     private fun recordFailure(): CleanResult.Failed =
         CleanResult.Failed(
@@ -386,8 +294,39 @@ class MainViewModel(
             domain = true,
         )
 
-    private fun unexpected(failure: Throwable): CleanResult.Failed =
-        UserMessage.failed(failure) { Log.e(TAG, "Unexpected file operation failure", it) }
+    /** SAF adapter for [CopyFile]: every provider call stays here, not in the transaction. */
+    private inner class ResolverCopyGateway(
+        private val parent: Uri,
+        private val inputUri: Uri,
+    ) : CopyGateway {
+        override fun mimeType(inputId: String): String? = resolver.getType(inputUri)
+
+        override fun createOutput(
+            mime: String,
+            name: String,
+        ): String? = DocumentsContract.createDocument(resolver, parent, mime, name)?.toString()
+
+        override fun openInput(inputId: String): Source? = resolver.openInputStream(inputUri)?.source()
+
+        override fun writeOutput(
+            outputId: String,
+            staging: File,
+        ): Boolean =
+            try {
+                val sink = resolver.openOutputStream(Uri.parse(outputId))?.sink() ?: return false
+                sink.buffer().use { output ->
+                    staging.source().use { source -> output.writeAll(source) }
+                }
+                true
+            } catch (_: Throwable) {
+                false
+            }
+
+        override fun deleteOutput(outputId: String): Boolean =
+            runCatching { DocumentsContract.deleteDocument(resolver, Uri.parse(outputId)) }.getOrDefault(false)
+
+        override fun displayName(outputId: String): String = this@MainViewModel.displayName(Uri.parse(outputId))
+    }
 
     private fun existingNames(
         treeUri: Uri,
@@ -454,7 +393,6 @@ class MainViewModel(
 
     private companion object {
         const val TAG = "MetaExorcist"
-        const val FALLBACK_MIME = "application/octet-stream"
         const val CLEANING = "Limpiando…"
         const val KEY_PENDING_IDS = "pending-ids"
         const val KEY_PENDING_MODE = "pending-mode"
