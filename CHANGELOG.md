@@ -76,7 +76,7 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 
 - Gate script unit tests (`tools/test_gate_scripts.py`: `qa-manifest`, `acceptance` classification,
   `coverage` totals) run inside `qa-tools`; `TableReader.u32` reads bytes directly without a
-  per-field array copy.
+  per-field array copy (allocation change, not benchmarked).
 
 ### Decided
 - `minSdk = 29` — a single write path, zero runtime permissions.
