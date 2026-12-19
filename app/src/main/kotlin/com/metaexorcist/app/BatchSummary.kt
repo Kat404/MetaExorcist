@@ -34,7 +34,8 @@ object BatchSummary {
                         is CleanResult.Skipped -> result.reason
                     }
                 problem?.let {
-                    val output = item.outputName?.takeIf { name -> name != item.name }?.let { name -> " -> $name" } ?: ""
+                    val output =
+                        item.outputName?.takeIf { name -> name != item.name }?.let { name -> " -> $name" } ?: ""
                     "${index + 1}. ${item.name}$output: $it"
                 }
             }

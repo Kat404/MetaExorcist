@@ -86,7 +86,10 @@ class CleanFileTest {
                     openOutput = { throw IOException("sin permiso de escritura") },
                 )
 
-        assertEquals(CleanResult.Failed(UserMessage.of(SanitizationException.ReadFailed(IOException())), domain = true), result)
+        assertEquals(
+            CleanResult.Failed(UserMessage.of(SanitizationException.ReadFailed(IOException())), domain = true),
+            result,
+        )
         assertTrue(source.closed, "si el Sink no se abre, el Source que sí se abrió se cierra")
         assertTrue(logged.isEmpty(), "una tubería rota es del dominio: no es un fallo nuestro")
     }
@@ -100,7 +103,10 @@ class CleanFileTest {
                     openOutput = { ClosingSink() },
                 )
 
-        assertEquals(CleanResult.Failed(UserMessage.of(SanitizationException.ReadFailed(IOException())), domain = true), result)
+        assertEquals(
+            CleanResult.Failed(UserMessage.of(SanitizationException.ReadFailed(IOException())), domain = true),
+            result,
+        )
         assertFalse(
             (result as CleanResult.Failed).message.contains("IOException"),
             "el usuario no ve el nombre de la excepción",

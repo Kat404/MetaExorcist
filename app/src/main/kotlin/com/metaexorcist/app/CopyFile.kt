@@ -1,7 +1,6 @@
 package com.metaexorcist.app
 
 import com.metaexorcist.core.SanitizationException
-import okio.Sink
 import okio.Source
 import okio.buffer
 import okio.sink
@@ -66,7 +65,7 @@ class CopyFile(
         if (isCancelled()) return Outcome(requestedName, cancelledResult())
         val creationId = "creating:" + System.nanoTime()
         if (!recovery.markPending(creationId, requestedName)) {
-            return Outcome(requestedName, recordFailure())
+            return Outcome(requestedName, RecoveryTracker.recordFailure())
         }
         if (isCancelled()) {
             recovery.clear(creationId)
@@ -148,7 +147,7 @@ class CopyFile(
         creationId: String,
         gateway: CopyGateway,
     ): Outcome {
-        val failure = recordFailure()
+        val failure = RecoveryTracker.recordFailure()
         val deleted = runCatching { gateway.deleteOutput(outputId) }.getOrDefault(false)
         if (deleted) {
             recovery.clear(recoveryId)
@@ -190,12 +189,6 @@ class CopyFile(
 
     private fun cancelledResult(): CleanResult.Failed =
         UserMessage.failed(SanitizationException.ReadFailed(IllegalStateException("Cancelled")))
-
-    private fun recordFailure(): CleanResult.Failed =
-        CleanResult.Failed(
-            "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.",
-            domain = true,
-        )
 
     private companion object {
         const val FALLBACK_MIME = "application/octet-stream"

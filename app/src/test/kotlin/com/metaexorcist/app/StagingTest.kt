@@ -15,18 +15,21 @@ class StagingTest {
         try {
             val now = 1_000_000_000_000L
             val day = 24L * 60L * 60L * 1000L
-            val oldOrphan = File(dir, "${Staging.PREFIX}old${Staging.SUFFIX}").apply {
-                writeText("old")
-                setLastModified(now - day - 1_000L)
-            }
-            val freshOrphan = File(dir, "${Staging.PREFIX}fresh${Staging.SUFFIX}").apply {
-                writeText("fresh")
-                setLastModified(now - 60_000L)
-            }
-            val unrelatedOld = File(dir, "photo.jpg").apply {
-                writeText("keep")
-                setLastModified(now - day - 1_000L)
-            }
+            val oldOrphan =
+                File(dir, "${Staging.PREFIX}old${Staging.SUFFIX}").apply {
+                    writeText("old")
+                    setLastModified(now - day - 1_000L)
+                }
+            val freshOrphan =
+                File(dir, "${Staging.PREFIX}fresh${Staging.SUFFIX}").apply {
+                    writeText("fresh")
+                    setLastModified(now - 60_000L)
+                }
+            val unrelatedOld =
+                File(dir, "photo.jpg").apply {
+                    writeText("keep")
+                    setLastModified(now - day - 1_000L)
+                }
 
             val removed = Staging.cleanOrphans(dir, now)
 

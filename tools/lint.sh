@@ -46,7 +46,7 @@ echo "── detekt ──"
 # y sin tipos hay reglas que no pueden dispararse (medido el 2026-12-11: un `UnnecessarySafeCall` que
 # `detekt` no ve y `detektMain` sí). La `detekt` del plugin está desactivada en los dos módulos, así
 # que esto no corre el mismo código dos veces.
-detekt_out=$(bash tools/gw :core:detektMain :core:detektTest :data-iso:detektMain :data-iso:detektTest --console=plain 2>&1)
+detekt_out=$(bash tools/gw :core:detektMain :core:detektTest :data-iso:detektMain :data-iso:detektTest :app:detekt --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else
@@ -64,7 +64,7 @@ echo ""
 echo "── ktlint ──"
 # Both modules, for the same reason `just test` runs both: a module the lint never reaches
 # is a module nothing ever complains about.
-ktlint_out=$(bash tools/gw :core:ktlintCheck :data-iso:ktlintCheck --console=plain 2>&1)
+ktlint_out=$(bash tools/gw :core:ktlintCheck :data-iso:ktlintCheck :app:ktlintCheck --console=plain 2>&1)
 if [ $? -eq 0 ]; then
     echo "  ✓ sin hallazgos"
 else

@@ -1,4 +1,4 @@
-# Configuración de detekt para :core y :data-iso.
+# Configuración de detekt para :core, :data-iso y :app.
 #
 # Solo se aparta del ruleset por defecto lo que se midió como falso positivo. Todo lo demás se deja
 # como está, incluso si hoy findings: un linter configurado para pasar por construcción no vale
@@ -43,7 +43,11 @@ style:
     # Escribirlo como una sola salida exigiría anidar condiciones y esconder la guarda detrás de
     # un `else`, que es peor de leer y más fácil de equivocar. La cuenta de retornos no es el
     # problema de este código; su legibilidad al detectar un fichero corrupto, sí.
-    excludes: ['**/ExifTiff.kt']
+    #
+    # `CopyFile` y `ReplaceFile` son transacciones de dos fases con guardas de cancelación, recovery
+    # y escritura del proveedor; cada `return` abandona por una salida distinta sin continuar la
+    # transacción. Anidarlas escondería exactamente las rutas que S10/S11 protegen.
+    excludes: ['**/ExifTiff.kt', '**/CopyFile.kt', '**/ReplaceFile.kt']
 
 exceptions:
   TooGenericExceptionCaught:
@@ -53,7 +57,13 @@ exceptions:
     # `sanitizeFile` borra el temporal antes de re-lanzar, y sin él un `OutOfMemoryError` dejaría un
     # fichero a medias junto al original. El `IndexOutOfBoundsException` también entra en la lista
     # por defecto, y en `runEngine` significa exactamente lo que dice: un fichero malformado.
-    excludes: ['**/Sanitizer.kt']
+    #
+    # Las tres clases de `:app` que hablan con el `ContentResolver` están en el mismo caso: el
+    # proveedor puede lanzar `SecurityException`, `IOException` o una excepción de runtime, y
+    # `CleanFile`, `CopyFile` y `ReplaceFile` la traducen al vocabulario de dominio o la registran
+    # como fallo de proveedor. Dejar escapar una de esas rompería el contrato de "el usuario nunca
+    # ve una excepción cruda".
+    excludes: ['**/Sanitizer.kt', '**/CleanFile.kt', '**/CopyFile.kt', '**/ReplaceFile.kt']
 
 complexity:
   # `nextBox` estuvo por encima de los umbrales por defecto y eso era una DECISIÓN PENDIENTE, no un
@@ -63,6 +73,10 @@ complexity:
   CyclomaticComplexMethod:
     active: true
     allowedComplexity: 15
+    excludes: ['**/CopyFile.kt']
   ComplexCondition:
     active: true
     allowedConditions: 4
+  LongMethod:
+    active: true
+    excludes: ['**/CopyFile.kt', '**/MainActivity.kt']

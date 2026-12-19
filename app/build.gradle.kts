@@ -7,6 +7,8 @@ plugins {
     // whether `:app` can be configured at all would fail on a class that is there.
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
 }
 
 android {
@@ -58,4 +60,9 @@ dependencies {
 // was noticed. The two JVM modules say the same thing in their own `tasks.test` block.
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(files("$rootDir/detekt.yml"))
 }
