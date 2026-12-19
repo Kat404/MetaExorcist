@@ -21,7 +21,7 @@ jqwik = "1.10.2"
 # `com.android.build.gradle.BaseExtension` without a guard, and the cast only works when AGP and
 # Kotlin share a classloader. Declaring both plugins in the root `plugins { }` with `apply false` and
 # applying them per module without a version is what puts them there. See odd/tasks/app-blocker.md.
-agp = "8.13.2"
+agp = "9.5.3"
 androidx-activity = "1.11.0"
 
 [libraries]
