@@ -12,6 +12,21 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 
+# Pinned backup contract. The fixture is built from this list and the production constant is
+# asserted against it, so shrinking `BACKUP_DOMAINS` fails here instead of hiding behind a
+# tautology.
+EXPECTED_BACKUP_DOMAINS = (
+    "root",
+    "file",
+    "database",
+    "sharedpref",
+    "external",
+    "device_root",
+    "device_file",
+    "device_database",
+    "device_sharedpref",
+)
+
 
 def load_script(name: str):
     spec = importlib.util.spec_from_file_location(
@@ -50,6 +65,42 @@ class QaManifestTest(unittest.TestCase):
             ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.INTERNET"],
         )
 
+    def test_merged_permissions_reports_uses_and_definitions(self):
+        merged = textwrap.dedent(
+            """\
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <permission android:name="com.example.DEFINED"/>
+                <uses-permission android:name="android.permission.INTERNET"/>
+                <uses-permission-sdk-23 android:name="android.permission.CAMERA"/>
+            </manifest>
+            """
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "AndroidManifest.xml"
+            path.write_text(merged)
+            names = self.mod.merged_permissions(path)
+            clean = Path(tmp) / "clean.xml"
+            clean.write_text(
+                textwrap.dedent(
+                    """\
+                    <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                        <application/>
+                    </manifest>
+                    """
+                )
+            )
+            clean_names = self.mod.merged_permissions(clean)
+
+        self.assertEqual(
+            names,
+            [
+                "com.example.DEFINED",
+                "android.permission.INTERNET",
+                "android.permission.CAMERA",
+            ],
+        )
+        self.assertEqual(clean_names, [])
+
     def test_backup_contract_accepts_complete_rules_and_rejects_a_missing_domain(self):
         manifest = textwrap.dedent(
             """\
@@ -60,7 +111,8 @@ class QaManifestTest(unittest.TestCase):
             </manifest>
             """
         )
-        domains = self.mod.BACKUP_DOMAINS
+        self.assertEqual(self.mod.BACKUP_DOMAINS, EXPECTED_BACKUP_DOMAINS)
+        domains = EXPECTED_BACKUP_DOMAINS
         excludes = "\n".join(f'<exclude domain="{d}" path="."/>' for d in domains)
         rules = textwrap.dedent(
             f"""\
@@ -79,6 +131,8 @@ class QaManifestTest(unittest.TestCase):
             res_xml.mkdir(parents=True)
             (res_xml / "data_extraction_rules.xml").write_text(rules)
             (res_xml / "backup_rules.xml").write_text(legacy)
+            self.addCleanup(setattr, self.mod, "MANIFEST", self.mod.MANIFEST)
+            self.addCleanup(setattr, self.mod, "RES_XML", self.mod.RES_XML)
             self.mod.MANIFEST = app_manifest
             self.mod.RES_XML = res_xml
             self.assertEqual(self.mod.backup_problems(app_manifest), [])
@@ -87,7 +141,7 @@ class QaManifestTest(unittest.TestCase):
             (res_xml / "data_extraction_rules.xml").write_text(broken)
             problems = self.mod.backup_problems(app_manifest)
 
-        self.assertTrue(any(domains[0] in p for p in problems), problems)
+        self.assertEqual(problems, ["data_extraction_rules.xml does not exclude: root"])
 
 
 class AcceptanceClassificationTest(unittest.TestCase):
@@ -107,6 +161,16 @@ class AcceptanceClassificationTest(unittest.TestCase):
         )
         self.assertIsNone(ok)
         self.assertTrue(note.startswith("NO PROBADO"), note)
+
+    def test_a_gradle_run_without_test_lines_is_no_probado_whatever_the_exit_code(self):
+        for returncode in (0, 1):
+            with self.subTest(returncode=returncode):
+                ok, note = self.mod.classify_gradle_test(
+                    self.Proc(returncode, "BUILD SUCCESSFUL\n"),
+                    "round-trip",
+                )
+                self.assertIsNone(ok)
+                self.assertTrue(note.startswith("NO PROBADO"), note)
 
     def test_tests_that_ran_and_failed_are_fail(self):
         ok, note = self.mod.classify_gradle_test(

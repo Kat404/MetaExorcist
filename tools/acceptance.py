@@ -233,17 +233,18 @@ def criterion_6_mdat_copied_verbatim():
 def classify_gradle_test(proc, label):
     """PASS / FAIL / NO PROBADO from a Gradle test run.
 
-    A non-zero exit with no test lines means Gradle could not run the tests (dependency resolution,
-    missing SDK, rate limit); that is unproven, not a product defect. Tests that ran and failed --
-    or a run that printed PASSED/FAILED and still exited non-zero -- are FAIL.
+    A run with no test lines means the tests did not execute: non-zero exit is dependency
+    resolution, missing SDK or a rate limit; exit 0 may be an empty test filter. Either way it is
+    unproven, not a product defect. Tests that ran and failed -- or a run that printed
+    PASSED/FAILED and still exited non-zero -- are FAIL.
     """
     passed = proc.stdout.count("PASSED")
     failed = "FAILED" in proc.stdout
-    if proc.returncode != 0 and passed == 0 and not failed:
+    if passed == 0 and not failed:
         tail = " | ".join(proc.stdout.strip().splitlines()[-3:])[:200] or "sin salida"
         return (
             None,
-            f"NO PROBADO — Gradle falló antes de ejecutar las pruebas ({label}): {tail}",
+            f"NO PROBADO — Gradle no ejecutó pruebas ({label}): {tail}",
         )
     ok = proc.returncode == 0 and not failed and passed > 0
     if not ok:

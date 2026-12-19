@@ -427,7 +427,7 @@ qa-tools:
     @ruff check tools/
     @ruff format --check tools/
     @ty check tools/
-    @python3 -m unittest discover -s tools -p 'test_*.py'
+    @python3 -c 'import sys, unittest; r = unittest.TextTestRunner().run(unittest.TestLoader().discover("tools", pattern="test_*.py")); sys.exit(0 if r.wasSuccessful() and r.testsRun > 0 else 1)'
 
 # Coverage of every module, per class and total
 #
