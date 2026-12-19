@@ -25,7 +25,7 @@
 | `T2` | Tests de scripts de gate + `qa-tools` | S2 | inline | ✅ **Hecho 2026-12-18** — `tools/test_gate_scripts.py` (8 tests), `qa-tools` los ejecuta |
 | `T3` | `TableReader.u32` directo | S3 | inline | ✅ **Hecho 2026-12-18** — sin `copyOfRange` por lectura; tests de telemetría verdes |
 | `T4` | Resto de S4 | S4 | inline | ⏳ diferido (listado en S4) |
-| `T5` | 4R sobre el diff | S5 | inline | ⏳ en curso |
+| `T5` | 4R sobre el diff | S5 | inline | ✅ **Hecho 2026-12-18** — 4R nativas aprobadas; recibo `gentle-ai.review-acknowledged/v1` en el PR #96 |
 
 ## Log
 
@@ -36,4 +36,18 @@
 
 - **L2** — 2026-12-18, evidencia: `python3 -m unittest discover -s tools -p 'test_*.py'` → 8 OK;
   `just test-one IsoBmffTelemetryStructuresTest` ✅; `just test-one IsoBmffTelemetryTest` ✅;
-  `ruff check/format`, `ty check` ✅; pendiente `just check`/`just qa` tras el lote y las 4R.
+  `ruff check/format`, `ty check` ✅; `just check` ✅ y `just qa` ✅ (job `gate` verde en CI
+  `941f645`).
+
+- **L3** — 2026-12-19, correcciones de la auditoría ODD del PR #96:
+  - B1/S2: `tools/test_gate_scripts.py` fija `EXPECTED_BACKUP_DOMAINS`, afirma `BACKUP_DOMAINS`
+    contra esa tupla (probado: quitar `sharedpref` de `qa-manifest.py` rompe el test) y restaura
+    `MANIFEST`/`RES_XML` con `addCleanup`; el mensaje esperado se afirma completo.
+  - A1/A2: tests de `merged_permissions` (usos + definiciones + limpio) y de `classify_gradle_test`
+    sin líneas de prueba con exit 0/1; `acceptance.py` devuelve `NO PROBADO` en ambos.
+  - S3: `qa-tools` falla si la discovery descubre 0 tests (`testsRun > 0`).
+  - S1/A3: `IsoBmffSampleTablesTest` verifica `stco` `0xFFFFFFFF` como `4294967295L`; constantes
+    de `TableReader.u32` con nombre y sin el `3` literal.
+  - A4: `CHANGELOG.md` aclara que el cambio de asignación no está medido.
+  - S4: `T5`/`L2` sincronizados con la evidencia observada; `just qa-tools` → 10 tests OK;
+    `just test-one IsoBmffSampleTablesTest` ✅; `just check` ✅; `just qa` ✅.
