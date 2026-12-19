@@ -10,6 +10,12 @@ import java.nio.file.Paths
  * `just qa-image` can check with exiftool that no identity, GPS or XMP survives and with heif-dec
  * that the photo still decodes.
  *
+ * ## Where this file lives and why
+ *
+ * It is NOT part of the suite. `just qa-image` copies it into the `:core` test source set, runs it,
+ * and deletes it again, exactly as it does for `tools/qa-image-probe.kt`. It lives in `tools/`
+ * rather than inline in the justfile so the Kotlin is versioned and reviewable on its own.
+ *
  * It runs only when QA_DIR is set by the recipe; in the normal suite the assumption skips it.
  */
 class QaHeicProbe {

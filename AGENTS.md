@@ -156,15 +156,15 @@ full `[doc]`.
 | `just qa-oracle-fields` | Fails if mat2 reports a field the allowlist does not classify. |
 | `just qa-manifest` | **Fails if the app's manifest declares a permission.** Zero runtime permissions, checked. |
 | `just coverage` | Coverage of `:core` and `:data-iso` per class and total, with the Kover floor. |
-| `just lint` | detekt + ktlint. **They also run inside `check`**, so `just qa` runs them. |
+| `just lint` | detekt + ktlint of `:core`, `:data-iso` and `:app`. **They also run inside `check`**, so `just qa` runs them. |
 | `just qa-fast` | `test` + `qa-playback`. The pre-commit gate. |
 | `just qa` | The above + `qa-oracle` + `build`. The pre-push gate. |
 | `just qa-all` | Alias of `qa` (which already carries the image gate and the SEI ceiling). |
 | `just qa-large` | Criterion 8: one GiB with a 64 MB heap, and the frames compared. |
 | `just odd` | Checklist and next step from the ODD feature record. |
 | `just codegraph` | Index state. |
-| `just build` | Compiles `:core`, `:data-iso` and `:app`. The Android SDK is needed for the last one. |
-| `just check` | detekt + ktlint of the two JVM modules. `:app` does not take part yet: linting Android sources is its own unit. |
+| `just build` | Builds `:core`, `:data-iso` and `:app`, and runs the app's detekt + ktlint. The Android SDK is needed for `:app`. |
+| `just check` | detekt + ktlint of `:core`, `:data-iso` and `:app` (`:app:detekt` + `:app:ktlintCheck`). |
 | `just api` | Rewrites the committed API dumps. **Review the diff**: it is the record of what the consumers see. |
 | `just clean` | Build artifacts. **Does not touch the fixtures.** |
 | `just clean-fixtures` | Deletes the fixtures; `test` stays red until `just fixtures` runs. |
@@ -302,7 +302,9 @@ That is why the plugin's `detekt` task is **switched off** in both modules (`ena
 the blind half of it.
 
 Today the code is clean under the four: **0 findings**. When that changes, the new finding will be
-seen by a gate that sees.
+seen by a gate that sees. `:app` is linted with its `detekt` task and `ktlintCheck`; `detekt.yml`
+records the reasoned exclusions for the Android/provider classes. Shell and YAML lint still lack
+tools in the host and the CI image, so they are not wired into a gate.
 
 ## Where the dependencies come from, and how they are checked
 
@@ -341,11 +343,13 @@ the pull request.
 
 ## The public API is frozen, and the freeze is executed
 
-`:app` consumes `Sanitizer`, `FileFormat` and `SanitizationException` (plus okio); the committed
-dumps freeze the public surface of `:core` and `:data-iso` (including `ExifTiff` and `IsoBmff*`), so
-any public-signature change is a reviewed contract change even when `:app` does not call it.
-Nothing in the suite can fail over a signature: a signature is not a behaviour, and no test breaks
-when one changes.
+`:app` consumes `Sanitizer`, `FileFormat` and `SanitizationException` (plus okio); `:core` consumes
+the engine facade `IsoBmffFileSanitizer`, `IsoHeifFileSanitizer`, `IsoBmffSeekableInput`,
+`FileSeekableInput` and `IsoBmffParseException`. The committed dumps freeze exactly those surfaces:
+the parsers (`ExifTiff`, `JpegSanitizer`, `IsoBmffBox`, `IsoBmffMoovSanitizer`, ...) are `internal`
+and invisible to consumers. Any public-signature change is a reviewed contract change even when
+`:app` does not call it. Nothing in the suite can fail over a signature: a signature is not a
+behaviour, and no test breaks when one changes.
 
 The Kotlin Gradle Plugin's built-in **ABI validation** is what does it. The committed dumps
 (`core/api/core.api`, `data-iso/api/data-iso.api`) are the record of what the consumers see, and
@@ -356,7 +360,9 @@ read by a human**, because "the API changed" is only news when somebody did not 
 
 Measured on 2026-12-12, with a mutant: adding a parameter with a default to `ExifTiff.valueOf`
 **compiles**, leaves every caller untouched, and puts the gate in red with the diff of the contract
-— the exact change that no test in this repository could ever have caught.
+— the exact change that no test in this repository could ever have caught. `ExifTiff` was later made
+`internal` so that surface no longer exists for consumers; the freeze still covers every type in the
+committed dumps.
 
 ## Verify against others before believing you are fine
 

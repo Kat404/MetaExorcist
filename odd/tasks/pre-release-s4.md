@@ -24,7 +24,7 @@
 | `T1` | Borrar ramas mergeadas locales y remotas | S1 | inline | ✅ **Hecho 2026-12-18** — 3 ramas locales y remotas eliminadas |
 | `T2` | Tests de scripts de gate + `qa-tools` | S2 | inline | ✅ **Hecho 2026-12-18** — `tools/test_gate_scripts.py` (8 tests), `qa-tools` los ejecuta |
 | `T3` | `TableReader.u32` directo | S3 | inline | ✅ **Hecho 2026-12-18** — sin `copyOfRange` por lectura; tests de telemetría verdes |
-| `T4` | Resto de S4 | S4 | inline | ⏳ diferido (listado en S4) |
+| `T4` | Resto de S4 | S4 | inline | ✅ **Hecho 2026-12-19** — cerrado en `odd/tasks/pre-release-s4-deferred.md` (PERF-04/05 siguen diferidos con evidencia) |
 | `T5` | 4R sobre el diff | S5 | inline | ✅ **Hecho 2026-12-18** — 4R nativas aprobadas; recibo `gentle-ai.review-acknowledged/v1` en el PR #96 |
 
 ## Log

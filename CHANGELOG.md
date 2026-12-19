@@ -37,6 +37,11 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - `SECURITY.md` with the reporting policy and the severities.
 
 ### Changed
+- Pre-release S4 deferred: the public API surface is reduced to what `:app`/`:core` consume, the
+  ISO-BMFF/HEIF streaming pass shares its spool logic (fixing HEIF `writtenBytes` bookkeeping),
+  parser allocations/copies are trimmed, the app ViewModel logic is split into pure JVM runners
+  with tests, `:app` detekt/ktlint and a combined fresh CI coverage recipe are wired, and the test
+  fixture helper and transient HEIC probe are shared instead of duplicated.
 - The Android SDK Command-line Tools pin moved from 22.0 (build 15859902) to 24.0 (build 17093898);
   the installer upgrades an old command-line-tools revision, isolates the Android CLI download
   inside the SDK work directory, and the doctor reads the revision from `source.properties`.
