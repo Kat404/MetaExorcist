@@ -33,7 +33,7 @@ import okio.BufferedSource
  * Byte-valued properties are compared by reference by the generated `equals`; compare `payload` and
  * `extendedType` with `contentEquals`.
  */
-data class IsoBmffBox(
+internal data class IsoBmffBox(
     val size: Long,
     val type: String,
     val largesize: Long? = null,

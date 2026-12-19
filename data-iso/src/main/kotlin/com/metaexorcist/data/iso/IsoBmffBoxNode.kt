@@ -16,7 +16,7 @@ package com.metaexorcist.data.iso
  * a box whose header said `0` reports `declaredSize == 0` with [extendsToEnd] set, so "the wire did
  * not state a length" stays distinguishable from "the wire stated zero bytes".
  */
-class IsoBmffBoxNode internal constructor(
+internal class IsoBmffBoxNode(
     /** The four-character box type, as decoded by ISO-8859-1. */
     val type: String,
     /**

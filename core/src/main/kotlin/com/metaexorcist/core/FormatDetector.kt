@@ -55,7 +55,7 @@ enum class FileFormat {
  * It does not validate the file. A header can lie and still be recognised; whether the body parses is
  * the engine's problem and its own error message. Sniffing exists to route, not to certify.
  */
-object FormatDetector {
+internal object FormatDetector {
     /** Enough of a `ftyp` box to read its size, its type and the major brand. */
     private const val MINIMUM_HEADER_BYTES = 12
 

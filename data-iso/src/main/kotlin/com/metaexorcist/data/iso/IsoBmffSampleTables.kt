@@ -86,7 +86,7 @@ private class ConstantSampleSizes(
 }
 
 private class ListedSampleSizes(
-    private val values: List<Long>,
+    private val values: LongArray,
 ) : SampleSizes {
     override val count: Int get() = values.size
 
@@ -128,6 +128,7 @@ internal object IsoBmffSampleTables {
     private const val UINT64_BYTES = 8
     private const val BYTE_MASK = 0xFF
     private const val BYTE_MASK_LONG = 0xFFL
+    private const val SHIFT_4_BYTES = 32
     private const val SHIFT_3_BYTES = 24
     private const val SHIFT_2_BYTES = 16
     private const val SHIFT_1_BYTE = 8
@@ -210,7 +211,7 @@ internal object IsoBmffSampleTables {
         val count = reader.count(8, TYPE_STSZ)
         if (sampleSize != 0L) return ConstantSampleSizes(count, sampleSize)
         reader.require(STSZ_TABLE_OFFSET + count.toLong() * UINT32_BYTES, TYPE_STSZ)
-        val values = List(count) { index -> reader.u32(STSZ_TABLE_OFFSET + index * UINT32_BYTES) }
+        val values = LongArray(count) { index -> reader.u32(STSZ_TABLE_OFFSET + index * UINT32_BYTES) }
         return ListedSampleSizes(values)
     }
 
@@ -224,7 +225,7 @@ internal object IsoBmffSampleTables {
         val count = reader.count(8, TYPE_STZ2)
         val entryBytes = (count.toLong() * fieldSize.toLong() + (BITS_PER_BYTE - 1)) / BITS_PER_BYTE
         reader.require(STZ2_ENTRIES_OFFSET + entryBytes, TYPE_STZ2)
-        val values = List(count) { index -> compactSize(box.payload, index, fieldSize) }
+        val values = LongArray(count) { index -> compactSize(box.payload, index, fieldSize) }
         return ListedSampleSizes(values)
     }
 
@@ -249,16 +250,16 @@ internal object IsoBmffSampleTables {
     private fun chunkOffsets(
         box: IsoBmffBox,
         type: String,
-    ): List<Long> {
+    ): LongArray {
         val reader = TableReader(box.payload)
         reader.require(OFFSETS_PAYLOAD_MIN.toLong(), type)
         val count = reader.count(COUNT_OFFSET, type)
         val width = if (type == TYPE_CO64) UINT64_BYTES else UINT32_BYTES
         reader.require(OFFSETS_START + count.toLong() * width, type)
-        return List(count) { index ->
+        return LongArray(count) { index ->
             val at = OFFSETS_START + index * width
             if (type == TYPE_CO64) {
-                val value = box.payload.copyOfRange(at, at + UINT64_BYTES).toBigEndianLong()
+                val value = reader.u64(at)
                 if (value < 0) reader.fail("Box '$TYPE_CO64' declares a chunk offset above 2^63-1")
                 value
             } else {
@@ -333,7 +334,7 @@ internal object IsoBmffSampleTables {
 
     private fun walk(
         sizes: SampleSizes,
-        chunkOffsets: List<Long>,
+        chunkOffsets: LongArray,
         perChunk: IntArray,
     ): List<SampleRange> {
         val mappedSamples = perChunk.sumOf { it.toLong() }
@@ -398,6 +399,15 @@ internal object IsoBmffSampleTables {
                 ((payload[offset + FIRST_BYTE_OFFSET].toLong() and BYTE_MASK_LONG) shl SHIFT_2_BYTES) or
                 ((payload[offset + SECOND_BYTE_OFFSET].toLong() and BYTE_MASK_LONG) shl SHIFT_1_BYTE) or
                 (payload[offset + THIRD_BYTE_OFFSET].toLong() and BYTE_MASK_LONG)
+        }
+
+        fun u64(offset: Int): Long {
+            if (offset < 0 || offset + UINT64_BYTES > payload.size) {
+                fail("Sample table payload is truncated at byte $offset")
+            }
+            val high = u32(offset)
+            val low = u32(offset + UINT32_BYTES)
+            return (high shl SHIFT_4_BYTES) or low
         }
 
         fun fail(message: String): Nothing = throw IsoBmffParseException(message)

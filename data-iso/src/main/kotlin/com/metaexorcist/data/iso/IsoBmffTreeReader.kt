@@ -32,7 +32,7 @@ import java.io.EOFException
  * negative length or an out-of-range index escape as a runtime exception; mapping that technical
  * failure onto the domain's `SanitizationError` is the use case's job, not this layer's.
  */
-class IsoBmffTreeReader(
+internal class IsoBmffTreeReader(
     private val source: BufferedSource,
     private val maxDepth: Int = DEFAULT_MAX_DEPTH,
 ) {

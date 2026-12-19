@@ -167,28 +167,26 @@ private class StreamingFilePass(
     private val source: BufferedSource,
     private val sink: BufferedSink,
 ) {
+    private val copier = StreamingCopyState(source, sink, SPOOL_PREFIX, TOP_LEVEL_METADATA_TYPES)
     private var sanitizedMoov = false
     private var fragmented = false
     private var moovCount = 0
     private val telemetryRanges = mutableListOf<SampleRange>()
     private var mergedTelemetryRanges: List<SampleRange> = emptyList()
-    private val mdatSpans = mutableListOf<SampleRange>()
-    private var sourceOffset = 0L
-    private var spool: Spool? = null
 
     fun run(): Boolean {
         try {
             while (!source.exhausted()) processNextBox()
-            drainSpool(mergedTelemetryRanges)
-            SampleRanges.validate(mergedTelemetryRanges, mdatSpans)
+            copier.drainSpool(mergedTelemetryRanges)
+            SampleRanges.validate(mergedTelemetryRanges, copier.mdatSpans)
             return sanitizedMoov && !fragmented
         } finally {
-            closeSpool()
+            copier.closeSpool()
         }
     }
 
     private fun processNextBox() {
-        val boxStart = sourceOffset
+        val boxStart = copier.sourceOffset
         val header = peekHeader(source)
         if (header.type == TYPE_MOOF) fragmented = true
         if (header.type == TYPE_MOOV) {
@@ -201,14 +199,14 @@ private class StreamingFilePass(
     private fun readAndWriteMoov(header: IsoBmffHeader) {
         if (header.extendsToEnd) refuseMoovToEnd()
         val original = IsoBmffBox.read(source)
-        sourceOffset += header.declaredSize
+        copier.sourceOffset += header.declaredSize
         moovCount++
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
         if (moovCount > 1 && telemetryRanges.isNotEmpty()) refuseMultipleMoovsWithTelemetry()
         mergedTelemetryRanges = SampleRanges.merge(telemetryRanges)
         sanitizedMoov = true
-        if (spool != null) drainSpool(mergedTelemetryRanges)
+        copier.drainSpool(mergedTelemetryRanges)
         IsoBmffBox.write(result.moov, sink)
     }
 
@@ -217,129 +215,9 @@ private class StreamingFilePass(
         boxStart: Long,
     ) {
         val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
-        if (header.type in TOP_LEVEL_METADATA_TYPES) {
-            replaceTopLevelMetadata(header)
-            return
-        }
-        if (header.type == TYPE_MDAT && !header.extendsToEnd) {
-            mdatSpans.add(SampleRange(boxStart + header.headerSize, boxStart + header.declaredSize))
-        }
-        val activeSpool = spool
-        when {
-            activeSpool != null -> copyToSpool(activeSpool, header, boxStart, totalBytes)
-            header.type == TYPE_MDAT && !sanitizedMoov -> startSpool(header, boxStart, totalBytes)
-            else -> copyToSink(header, boxStart, totalBytes)
-        }
-    }
-
-    /**
-     * Rewrites a top-level `meta`, `udta` or `uuid` into a same-length zeroed `free` box.
-     *
-     * The bytes have to leave the file, but the number of bytes must not change: every box after it
-     * keeps its offset, so `stco`/`co64` keep pointing at the same samples. While a spool is active
-     * the zeroed replacement is written to the spool instead of the sink.
-     */
-    private fun replaceTopLevelMetadata(header: IsoBmffHeader) {
-        val active = spool
-        val out = active?.sink ?: sink
-        val written =
-            try {
-                if (header.extendsToEnd) {
-                    copyUnboundedMetadataAsZeroedFree(source, out, header)
-                } else {
-                    discardSource(source, header.declaredSize, header.type)
-                    writeZeroedFree(header.declaredSize, out)
-                    header.declaredSize
-                }
-            } catch (failure: IOException) {
-                throw IsoBmffParseException(
-                    "Top-level metadata replacement failed: " +
-                        (failure.message ?: failure::class.java.simpleName),
-                )
-            }
-        if (active != null) active.writtenBytes += written
-        sourceOffset += written
-    }
-
-    private fun copyToSpool(
-        active: Spool,
-        header: IsoBmffHeader,
-        boxStart: Long,
-        totalBytes: Long,
-    ) {
-        try {
-            val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
-            active.writtenBytes += copied
-            sourceOffset += copied
-            recordUnboundedMdat(header, boxStart)
-        } catch (failure: IOException) {
-            throw spoolFailure(failure)
-        }
-    }
-
-    private fun startSpool(
-        header: IsoBmffHeader,
-        boxStart: Long,
-        totalBytes: Long,
-    ) {
-        val file =
-            try {
-                createSpoolFile()
-            } catch (failure: IOException) {
-                throw spoolFailure(failure)
-            }
-        val active =
-            try {
-                Spool(file, file.sink().buffer(), boxStart)
-            } catch (failure: IOException) {
-                deleteSpoolFile(file)
-                throw spoolFailure(failure)
-            }
-        spool = active
-        copyToSpool(active, header, boxStart, totalBytes)
-    }
-
-    private fun copyToSink(
-        header: IsoBmffHeader,
-        boxStart: Long,
-        totalBytes: Long,
-    ) {
-        val ranges =
-            if (header.type == TYPE_MDAT && sanitizedMoov) {
-                mergedTelemetryRanges
-            } else {
-                emptyList()
-            }
-        val copied = SampleRanges.copy(source, sink, totalBytes, boxStart, ranges)
-        sourceOffset += copied
-        recordUnboundedMdat(header, boxStart)
-    }
-
-    private fun recordUnboundedMdat(
-        header: IsoBmffHeader,
-        boxStart: Long,
-    ) {
-        if (header.type == TYPE_MDAT && header.extendsToEnd) {
-            mdatSpans.add(SampleRange(boxStart + header.headerSize, sourceOffset))
-        }
-    }
-
-    private fun drainSpool(zeroRanges: List<SampleRange>) {
-        val active = spool ?: return
-        try {
-            active.drainTo(sink, zeroRanges)
-            deleteSpoolFile(active.file)
-            spool = null
-        } catch (failure: IOException) {
-            throw spoolFailure(failure)
-        }
-    }
-
-    private fun closeSpool() {
-        val active = spool ?: return
-        runCatching { active.sink.close() }
-        deleteSpoolFile(active.file)
-        spool = null
+        val zeroRanges =
+            if (header.type == TYPE_MDAT && sanitizedMoov) mergedTelemetryRanges else emptyList()
+        copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, sanitizedMoov)
     }
 }
 

@@ -71,12 +71,12 @@ internal data class SanitizedMoov(
  * Malformed structures raise [IsoBmffParseException], the module's technical failure. Mapping that
  * onto a user-facing `SanitizationError` is the use case's job, never this layer's.
  */
-object IsoBmffMoovSanitizer {
+internal object IsoBmffMoovSanitizer {
     /** The one box this object accepts. */
     private const val TYPE_MOOV = "moov"
 
     /** The track container checked against TELEM before it is recursed into. */
-    private const val TYPE_TRAK = "trak"
+    internal const val TYPE_TRAK = "trak"
 
     /** The box that replaces an excised telemetry track without moving any later byte. */
     private const val TYPE_FREE = "free"
@@ -97,7 +97,7 @@ object IsoBmffMoovSanitizer {
     private const val VERSION_1_WIDTH = 8
 
     /** The sample description box: a version/flags header followed by the sample entries themselves. */
-    private const val TYPE_STSD = "stsd"
+    internal const val TYPE_STSD = "stsd"
 
     /** Width of the big-endian `size` field every box header starts with. */
     private const val SIZE_FIELD_LENGTH = 4
@@ -153,10 +153,10 @@ object IsoBmffMoovSanitizer {
      * `uuid` is included because XMP in MP4/MOV travels in a `uuid` box (Adobe's XMP UUID); leaving
      * it inside `moov` copied the identity metadata verbatim while the facade still reported clean.
      */
-    private val REMOVED_TYPES = setOf("meta", "udta", "uuid")
+    internal val REMOVED_TYPES = setOf("meta", "udta", "uuid")
 
     /** Boxes whose first fields are the recording timestamps. */
-    private val TIMESTAMP_TYPES = setOf("mvhd", "tkhd", "mdhd")
+    internal val TIMESTAMP_TYPES = setOf("mvhd", "tkhd", "mdhd")
 
     /**
      * Returns a rebuilt `moov` with every [REMOVED_TYPES] box gone from it at any depth and every
@@ -189,19 +189,15 @@ object IsoBmffMoovSanitizer {
         // reader would give them.
         val telemetryRanges = mutableListOf<SampleRange>()
         val retainedTracks = mutableListOf<IsoBmffBox>()
-        val rebuilt =
-            rebuild(
-                moov,
-                payloadOf(
-                    sanitizeChildren(
-                        moov.payload,
-                        depth = 2,
-                        telemetryRanges,
-                        retainedTracks,
-                        exciseTelemetry,
-                    ),
-                ),
+        val children =
+            sanitizeChildren(
+                moov.payload,
+                depth = 2,
+                telemetryRanges,
+                retainedTracks,
+                exciseTelemetry,
             )
+        val rebuilt = if (children.changed) rebuild(moov, payloadOf(children.boxes)) else moov
         if (exciseTelemetry) refuseRetainedOverlap(telemetryRanges, retainedTracks)
         return SanitizedMoov(rebuilt, telemetryRanges)
     }
@@ -218,16 +214,16 @@ object IsoBmffMoovSanitizer {
      * escaped was a `StackOverflowError` — an `Error`, not an exception — which the facade caught as
      * `Throwable` and reported as a *read* failure.
      */
-    private fun sanitizeChildren(
+    internal fun sanitizeChildren(
         payload: ByteArray,
         depth: Int,
         telemetryRanges: MutableList<SampleRange>,
         retainedTracks: MutableList<IsoBmffBox>,
         exciseTelemetry: Boolean,
-    ): List<IsoBmffBox> {
+    ): SanitizedChildren {
         // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
         // container that sits exactly at the limit with no children is a file the reader accepts too.
-        if (payload.isEmpty()) return emptyList()
+        if (payload.isEmpty()) return SanitizedChildren(emptyList(), changed = false)
         if (depth > IsoBmffTreeReader.DEFAULT_MAX_DEPTH) {
             throw IsoBmffParseException(
                 "Boxes inside '$TYPE_MOOV' nest deeper than the " +
@@ -235,6 +231,7 @@ object IsoBmffMoovSanitizer {
             )
         }
         val kept = mutableListOf<IsoBmffBox>()
+        var changed = false
         for (child in IsoBmffBoxSequence.readAll(Buffer().write(payload), boundedBy = payload.size.toLong())) {
             if (child.size == SIZE_TO_END) {
                 throw IsoBmffParseException(
@@ -242,40 +239,21 @@ object IsoBmffMoovSanitizer {
                         "sibling after it; a structure that ambiguous cannot be rewritten safely",
                 )
             }
-            if (exciseTelemetry && child.type == TYPE_TRAK) {
-                if (IsoBmffTelemetry.isTelemetryTrack(child)) {
-                    telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
-                    kept.add(zeroedFree(child))
-                    continue
-                }
-                retainedTracks.add(child)
-            }
-            when {
-                child.type in REMOVED_TYPES -> Unit
-                child.type in TIMESTAMP_TYPES -> kept.add(rebuild(child, zeroTimestamps(child)))
-                child.type == TYPE_STSD -> kept.add(rebuild(child, blankEncoderNames(child)))
-                child.type in IsoBmffTreeReader.CONTAINER_TYPES ->
-                    kept.add(
-                        rebuild(
-                            child,
-                            payloadOf(
-                                sanitizeChildren(
-                                    child.payload,
-                                    depth + 1,
-                                    telemetryRanges,
-                                    retainedTracks,
-                                    exciseTelemetry,
-                                ),
-                            ),
-                        ),
-                    )
-                else -> kept.add(child)
-            }
+            val result =
+                sanitizeChild(
+                    child,
+                    depth,
+                    telemetryRanges,
+                    retainedTracks,
+                    exciseTelemetry,
+                )
+            result.box?.let(kept::add)
+            if (result.changed) changed = true
         }
-        return kept
+        return SanitizedChildren(kept, changed)
     }
 
-    private fun refuseRetainedOverlap(
+    internal fun refuseRetainedOverlap(
         telemetryRanges: List<SampleRange>,
         retainedTracks: List<IsoBmffBox>,
     ) {
@@ -290,7 +268,7 @@ object IsoBmffMoovSanitizer {
      * Replacing a telemetry `trak` in place keeps `moov`'s length and every later byte where it was;
      * zeroing the payload wipes the track name, handler and sample tables that used to live there.
      */
-    private fun zeroedFree(original: IsoBmffBox): IsoBmffBox =
+    internal fun zeroedFree(original: IsoBmffBox): IsoBmffBox =
         rebuild(original.copy(type = TYPE_FREE, extendedType = null), ByteArray(original.payload.size))
 
     /**
@@ -325,7 +303,7 @@ object IsoBmffMoovSanitizer {
      * The copy matters: the input box is immutable and shared, and zeroing in place would corrupt it
      * for whatever else is holding it.
      */
-    private fun zeroTimestamps(box: IsoBmffBox): ByteArray {
+    internal fun zeroTimestamps(box: IsoBmffBox): ByteArray {
         val timestampsEnd = TIMESTAMP_OFFSET + 2 * versionWidth(box.type, box.payload)
         if (box.payload.size < timestampsEnd) {
             throw IsoBmffParseException(
@@ -333,6 +311,8 @@ object IsoBmffMoovSanitizer {
                     "at least $timestampsEnd to hold both timestamps",
             )
         }
+        val alreadyZero = (TIMESTAMP_OFFSET until timestampsEnd).all { box.payload[it] == 0.toByte() }
+        if (alreadyZero) return box.payload
         return box.payload.copyOf().apply { fill(0, TIMESTAMP_OFFSET, timestampsEnd) }
     }
 
@@ -352,24 +332,29 @@ object IsoBmffMoovSanitizer {
      * An entry whose declared size does not fit the payload ends the walk rather than throwing: a
      * truncated `stsd` should still get the entries that are readable cleaned, not fail outright.
      */
-    private fun blankEncoderNames(stsd: IsoBmffBox): ByteArray {
-        val payload = stsd.payload.copyOf()
+    internal fun blankEncoderNames(stsd: IsoBmffBox): ByteArray {
+        val original = stsd.payload
+        val ranges = mutableListOf<IntRange>()
         var offset = STSD_ENTRIES_OFFSET
-        while (offset + IsoBmffBox.HEADER_SIZE <= payload.size) {
-            val size = payload.copyOfRange(offset, offset + SIZE_FIELD_LENGTH).toBigEndianLong()
-            if (size < IsoBmffBox.HEADER_SIZE || size > payload.size - offset) break
+        while (offset + IsoBmffBox.HEADER_SIZE <= original.size) {
+            val size = sizeAt(original, offset)
+            if (size < IsoBmffBox.HEADER_SIZE || size > original.size - offset) break
             val typeAt = offset + SIZE_FIELD_LENGTH
-            val type = payload.copyOfRange(typeAt, typeAt + TYPE_FIELD_LENGTH).toString(Charsets.ISO_8859_1)
+            val type = original.copyOfRange(typeAt, typeAt + TYPE_FIELD_LENGTH).toString(Charsets.ISO_8859_1)
             if (type in VISUAL_SAMPLE_ENTRY_TYPES && size >= MIN_SAMPLE_ENTRY_SIZE) {
                 val start = offset + IsoBmffBox.HEADER_SIZE + SAMPLE_ENTRY_FIXED_FIELDS
-                payload.fill(0, start, start + COMPRESSOR_NAME_LENGTH)
+                val range = start until start + COMPRESSOR_NAME_LENGTH
+                if (range.any { original[it] != 0.toByte() }) ranges += range
             }
             offset += size.toInt()
         }
+        if (ranges.isEmpty()) return original
+        val payload = original.copyOf()
+        for (range in ranges) payload.fill(0, range.first, range.last + 1)
         return payload
     }
 
-    private fun payloadOf(boxes: List<IsoBmffBox>): ByteArray =
+    internal fun payloadOf(boxes: List<IsoBmffBox>): ByteArray =
         Buffer().apply { IsoBmffBoxSequence.writeAll(boxes, this) }.readByteArray()
 
     /**
@@ -377,7 +362,7 @@ object IsoBmffMoovSanitizer {
      * form it was read with: a box that arrived with a 64-bit `largesize` must not leave as a 32-bit
      * one, or the file it goes back into changes shape in a way nobody asked for.
      */
-    private fun rebuild(
+    internal fun rebuild(
         original: IsoBmffBox,
         payload: ByteArray,
     ): IsoBmffBox {
@@ -400,3 +385,88 @@ object IsoBmffMoovSanitizer {
         }
     }
 }
+
+internal data class SanitizedChildren(
+    val boxes: List<IsoBmffBox>,
+    val changed: Boolean,
+)
+
+private data class ChildResult(
+    val box: IsoBmffBox?,
+    val changed: Boolean,
+)
+
+private fun sanitizeChild(
+    child: IsoBmffBox,
+    depth: Int,
+    telemetryRanges: MutableList<SampleRange>,
+    retainedTracks: MutableList<IsoBmffBox>,
+    exciseTelemetry: Boolean,
+): ChildResult {
+    if (exciseTelemetry && child.type == IsoBmffMoovSanitizer.TYPE_TRAK) {
+        if (IsoBmffTelemetry.isTelemetryTrack(child)) {
+            telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
+            return ChildResult(IsoBmffMoovSanitizer.zeroedFree(child), changed = true)
+        }
+        retainedTracks.add(child)
+    }
+    return when {
+        child.type in IsoBmffMoovSanitizer.REMOVED_TYPES -> ChildResult(null, changed = true)
+        child.type in IsoBmffMoovSanitizer.TIMESTAMP_TYPES -> timestampResult(child)
+        child.type == IsoBmffMoovSanitizer.TYPE_STSD -> stsdResult(child)
+        child.type in IsoBmffTreeReader.CONTAINER_TYPES -> {
+            val nested =
+                IsoBmffMoovSanitizer.sanitizeChildren(
+                    child.payload,
+                    depth + 1,
+                    telemetryRanges,
+                    retainedTracks,
+                    exciseTelemetry,
+                )
+            if (nested.changed) {
+                ChildResult(
+                    IsoBmffMoovSanitizer.rebuild(child, IsoBmffMoovSanitizer.payloadOf(nested.boxes)),
+                    changed = true,
+                )
+            } else {
+                ChildResult(child, changed = false)
+            }
+        }
+        else -> ChildResult(child, changed = false)
+    }
+}
+
+private fun timestampResult(child: IsoBmffBox): ChildResult {
+    val updated = IsoBmffMoovSanitizer.zeroTimestamps(child)
+    return if (updated.contentEquals(child.payload)) {
+        ChildResult(child, changed = false)
+    } else {
+        ChildResult(IsoBmffMoovSanitizer.rebuild(child, updated), changed = true)
+    }
+}
+
+private fun stsdResult(child: IsoBmffBox): ChildResult {
+    val updated = IsoBmffMoovSanitizer.blankEncoderNames(child)
+    return if (updated.contentEquals(child.payload)) {
+        ChildResult(child, changed = false)
+    } else {
+        ChildResult(IsoBmffMoovSanitizer.rebuild(child, updated), changed = true)
+    }
+}
+
+private const val BYTE_MASK_LONG = 0xFFL
+private const val SHIFT_3_BYTES = 24
+private const val SHIFT_2_BYTES = 16
+private const val SHIFT_1_BYTE = 8
+private const val FIRST_BYTE_OFFSET = 1
+private const val SECOND_BYTE_OFFSET = 2
+private const val THIRD_BYTE_OFFSET = 3
+
+private fun sizeAt(
+    payload: ByteArray,
+    offset: Int,
+): Long =
+    ((payload[offset].toLong() and BYTE_MASK_LONG) shl SHIFT_3_BYTES) or
+        ((payload[offset + FIRST_BYTE_OFFSET].toLong() and BYTE_MASK_LONG) shl SHIFT_2_BYTES) or
+        ((payload[offset + SECOND_BYTE_OFFSET].toLong() and BYTE_MASK_LONG) shl SHIFT_1_BYTE) or
+        (payload[offset + THIRD_BYTE_OFFSET].toLong() and BYTE_MASK_LONG)

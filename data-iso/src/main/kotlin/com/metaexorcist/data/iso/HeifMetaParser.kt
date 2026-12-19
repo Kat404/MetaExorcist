@@ -366,7 +366,9 @@ internal object HeifMetaParser {
         end: Int = bytes.size,
     ): List<IsoBmffBox> {
         if (start == end) return emptyList()
-        val slice = bytes.copyOfRange(start, end)
-        return IsoBmffBoxSequence.readAll(Buffer().write(slice), boundedBy = slice.size.toLong())
+        return IsoBmffBoxSequence.readAll(
+            Buffer().write(bytes, start, end - start),
+            boundedBy = (end - start).toLong(),
+        )
     }
 }

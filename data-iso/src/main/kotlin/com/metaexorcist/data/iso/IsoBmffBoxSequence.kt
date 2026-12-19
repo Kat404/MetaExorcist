@@ -30,7 +30,7 @@ import okio.BufferedSource
  * stream, so such a box swallows whatever follows it and is necessarily the last one; reading a run
  * in which one is not last is a malformed file, not a case this object resolves.
  */
-object IsoBmffBoxSequence {
+internal object IsoBmffBoxSequence {
     /**
      * Reads every box in [source], in order, until the stream is exhausted.
      *

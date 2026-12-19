@@ -46,7 +46,7 @@ import okio.Buffer
  * Both boxes are already in memory, so this pass adds one `ByteArray` of the padding size and
  * nothing proportional to `mdat`. It never touches `mdat` and never reads the file.
  */
-object IsoBmffMoovPadder {
+internal object IsoBmffMoovPadder {
     /** The one box this object accepts. */
     private const val TYPE_MOOV = "moov"
 
@@ -94,13 +94,12 @@ object IsoBmffMoovPadder {
                 type = TYPE_FREE,
                 payload = ByteArray(paddingPayloadSize(deficit)),
             )
-        // The scope is declared so a `size == 0` box here is refused rather than swallowing `padding`.
-        val children =
-            IsoBmffBoxSequence.readAll(
-                Buffer().write(sanitized.payload),
-                boundedBy = sanitized.payload.size.toLong(),
-            ) + padding
-        val payload = Buffer().apply { IsoBmffBoxSequence.writeAll(children, this) }.readByteArray()
+        // Sanitizing already validated every child; appending the free box bytes avoids reparsing
+        // and reserializing the whole payload just to put one box at the end.
+        val paddingBytes = Buffer().apply { IsoBmffBox.write(padding, this) }.readByteArray()
+        val payload = ByteArray(sanitized.payload.size + paddingBytes.size)
+        System.arraycopy(sanitized.payload, 0, payload, 0, sanitized.payload.size)
+        System.arraycopy(paddingBytes, 0, payload, sanitized.payload.size, paddingBytes.size)
         return if (original.largesize != null) {
             IsoBmffBox(
                 size = LARGESIZE_MARKER,
