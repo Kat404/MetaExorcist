@@ -103,3 +103,10 @@
     (justfile `check`/`build`) y contratos/docs.
   Nota: los commits locales se crearon sin firma GPG porque el pinentry no pudo pedir la frase de
   paso sin TTY; re-firmar al publicar si la política del remoto lo exige.
+
+- **L5** — 2026-12-19, revisión de PR #101: CI (`gate`, `analyze`, `CodeQL`, `review`) verde;
+  CodeRabbit (revisión manual) reportó un bloqueo de imagen — `Containerfile.ci` no copiaba
+  `shared-test/`, por lo que el warm de `:core`/`:data-iso` fallaría al construir la imagen. Se
+  copió `shared-test/` al warm, se añadió smoke guard y se fijó en `CiContractTest` (RED→GREEN);
+  commit `c680c81`. Los 5 avisos menores restantes de CodeRabbit son de mantenibilidad
+  (`Low value`) y quedan documentados sin bloquear.
