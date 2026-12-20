@@ -60,9 +60,16 @@ class RecoveryTracker(
         synchronized(LOCK) { records.remove(id) }
     }
 
-    private companion object {
+    companion object {
         /** Serializes read-modify-write across model instances in this process. */
-        val LOCK = Any()
+        private val LOCK = Any()
+
+        /** The failure shown when the recovery record could not be saved, so nothing was changed. */
+        fun recordFailure(): CleanResult.Failed =
+            CleanResult.Failed(
+                "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.",
+                domain = true,
+            )
     }
 }
 

@@ -44,7 +44,7 @@ import okio.BufferedSource
  * asked to remove — the blocks a photograph's identity actually travels in — and says so in the
  * KDoc rather than implying it has swept the format.
  */
-object JpegSanitizer {
+internal object JpegSanitizer {
     /** The tag that says which way up the picture is. */
     private const val ORIENTATION_TAG = 0x0112
 

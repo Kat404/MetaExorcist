@@ -62,6 +62,25 @@ class JustfileContractTest {
     }
 
     @Test
+    fun `the container gate runs one fresh suite plus coverage recipe`() {
+        val gate = recipeBlock("ci-gate")
+        assertTrue(gate.contains("ci-coverage"), "the container gate does not use the combined fresh coverage recipe")
+        assertFalse(gate.contains("test-fresh"), "the container gate runs the suites twice")
+        val combined = recipeBlock("ci-coverage")
+        assertTrue(combined.contains(":app:testDebugUnitTest"), "the combined run skips the app tests")
+        assertTrue(combined.contains(":core:koverVerify") && combined.contains(":data-iso:koverVerify"))
+    }
+
+    @Test
+    fun `check and build lint the app too`() {
+        for (recipe in listOf("check", "build")) {
+            val block = recipeBlock(recipe)
+            assertTrue(block.contains(":app:detekt"), "$recipe skips app detekt")
+            assertTrue(block.contains(":app:ktlintCheck"), "$recipe skips app ktlint")
+        }
+    }
+
+    @Test
     fun `test-one finds classes declared by the app module`() {
         val raw = File("../justfile").readText()
 

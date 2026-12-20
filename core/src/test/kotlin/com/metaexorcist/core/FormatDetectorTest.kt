@@ -1,5 +1,6 @@
 package com.metaexorcist.core
 
+import com.metaexorcist.testing.SyntheticFixtures
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

@@ -34,7 +34,7 @@ import okio.Buffer
  * four-byte length prefix. What a removed message does to the sample table around it is the caller's
  * business.
  */
-object IsoBmffSeiSanitizer {
+internal object IsoBmffSeiSanitizer {
     private const val H264_SEI_UNIT = 6
 
     /** HEVC `PREFIX_SEI` and `SUFFIX_SEI`, the same idea in two bytes instead of one. */

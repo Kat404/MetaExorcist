@@ -2,6 +2,7 @@ package com.metaexorcist.core
 
 import com.metaexorcist.data.iso.FileSeekableInput
 import com.metaexorcist.data.iso.IsoBmffFileSanitizer
+import com.metaexorcist.testing.SyntheticFixtures
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals

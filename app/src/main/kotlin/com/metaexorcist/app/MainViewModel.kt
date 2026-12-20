@@ -9,7 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
-import com.metaexorcist.core.SanitizationException
+import okio.Sink
 import okio.Source
 import okio.buffer
 import okio.sink
@@ -49,6 +49,7 @@ sealed interface MainState {
  * Copy batches (A3 + A5) write into a chosen folder; replacement batches (A4 + A6) act only on the
  * chosen files and overwrite them via [ReplaceFile], never sweeping a folder.
  */
+@Suppress("TooManyFunctions") // one handler per ViewModel state/persistence event; splitting hides the state machine
 class MainViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -66,6 +67,18 @@ class MainViewModel(
             newStagingFile = { Staging.newFile(stagingDir) },
             isCancelled = { cancelled },
             log = { Log.e(TAG, "Unexpected file operation failure", it) },
+        )
+    private val replaceBatch =
+        ReplaceBatch(
+            replacer = replacer,
+            recovery = recovery,
+            newStagingFile = { Staging.newFile(stagingDir) },
+            isCancelled = { cancelled },
+        )
+    private val copyBatchRunner =
+        CopyBatch(
+            copyFile = copyFile,
+            isCancelled = { cancelled },
         )
 
     @Volatile
@@ -181,84 +194,49 @@ class MainViewModel(
             saved.getString(KEY_PENDING_MODE)?.let { stored ->
                 runCatching { SaveMode.valueOf(stored) }.getOrDefault(SaveMode.COPY)
             } ?: SaveMode.COPY
-        val uris = ids.map(Uri::parse)
-        val batchFlow = BatchFlow(settings, mode)
-        flow = batchFlow
+        val awaiting = saved.getBoolean(KEY_AWAITING_FOLDER, false)
+        val restored = BatchRestore.restore(ids, mode, awaiting, recoveryNotice, settings)
+        flow = restored.flow
         batchMode = mode
-        pendingUris = uris.associateBy { it.toString() }
-        cancelled = false
-        val step = batchFlow.picked(ids)
-        awaitingFolder = saved.getBoolean(KEY_AWAITING_FOLDER, false)
-        val notice = recoveryNotice
-        state =
-            when {
-                awaitingFolder -> if (notice != null) MainState.Done(notice) else MainState.Idle
-                step is BatchStep.AskConfirmation ->
-                    MainState.Confirming(if (notice != null) "$notice\n\n${step.message}" else step.message)
-                else -> {
-                    if (step is BatchStep.Idle) pendingUris = emptyMap()
-                    if (notice != null) MainState.Done(notice) else MainState.Idle
-                }
+        pendingUris =
+            if (restored.pendingIds.isEmpty()) {
+                emptyMap()
+            } else {
+                restored.pendingIds.map(Uri::parse).associateBy { it.toString() }
             }
+        cancelled = false
+        awaitingFolder = awaiting
+        state = restored.state
     }
 
     /** Copy asks for a destination folder; replacement acts only on the files already chosen (S10). */
-    private fun startDestination(ids: List<String>): Boolean {
+    private fun startDestination(ids: List<String>): Boolean =
         if (batchMode.asksForFolder) {
             awaitingFolder = true
             publish(MainState.Idle)
-            return true
+            true
+        } else {
+            awaitingFolder = false
+            val uris = ids.mapNotNull { pendingUris[it] }
+            pendingUris = emptyMap()
+            if (uris.isEmpty()) {
+                publish(MainState.Idle)
+            } else {
+                publish(MainState.Cleaning(CLEANING))
+                worker.execute { replaceLoop(uris) }
+            }
+            false
         }
-        awaitingFolder = false
-        val uris = ids.mapNotNull { pendingUris[it] }
-        pendingUris = emptyMap()
-        if (uris.isEmpty()) {
-            publish(MainState.Idle)
-            return false
-        }
-        publish(MainState.Cleaning(CLEANING))
-        worker.execute { replaceLoop(uris) }
-        return false
-    }
 
     /** Replaces only the chosen documents in place; no folder is queried or swept (S10). */
     private fun replaceLoop(inputUris: List<Uri>) {
-        recovery.beginWork()
         recoveryNotice = null
-        val items = mutableListOf<BatchItem>()
-        for (inputUri in inputUris) {
-            if (cancelled) break
-            val inputName = displayName(inputUri)
-            val recoveryId = inputUri.toString()
-            if (!recovery.markPending(recoveryId, inputName)) {
-                items += BatchItem(inputName, recordFailure(), inputName)
-                continue
-            }
-            if (cancelled) {
-                recovery.clear(recoveryId)
-                break
-            }
-            val result =
-                replacer.run(
-                    newTempFile = { Staging.newFile(stagingDir) },
-                    openInput = {
-                        resolver.openInputStream(inputUri)?.source()
-                            ?: throw SanitizationException.ReadFailed(
-                                IllegalStateException("Could not open input: $inputUri"),
-                            )
-                    },
-                    openOutput = {
-                        if (cancelled) {
-                            null
-                        } else {
-                            resolver.openOutputStream(inputUri, "wt")?.sink()
-                        }
-                    },
-                )
-            recovery.clear(recoveryId)
-            items += BatchItem(inputName, result, inputName)
-        }
-        if (!cancelled) publish(MainState.Done(BatchSummary.of(items)))
+        val summary =
+            replaceBatch.run(
+                inputUris.map { it.toString() },
+                ResolverReplaceGateway(inputUris.associateBy { it.toString() }),
+            )
+        if (summary != null) publish(MainState.Done(summary))
     }
 
     private fun copyBatch(
@@ -270,29 +248,37 @@ class MainViewModel(
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
         val existing = existingNames(treeUri, rootId)
-        val items = mutableListOf<BatchItem>()
-        for (inputUri in inputUris) {
-            if (cancelled) break
-            val inputName = displayName(inputUri)
-            val requestedName = OutputName.available(inputName, existing)
-            val outcome = cleanInto(parent, inputUri, requestedName, existing)
-            items += BatchItem(inputName, outcome.result, outcome.outputName)
-        }
-        if (!cancelled) publish(MainState.Done(BatchSummary.of(items)))
+        val summary =
+            copyBatchRunner.run(
+                inputUris.map { it.toString() },
+                existing,
+                ResolverCopyBatchGateway(parent, inputUris.associateBy { it.toString() }),
+            )
+        if (summary != null) publish(MainState.Done(summary))
     }
 
-    private fun cleanInto(
-        parent: Uri,
-        inputUri: Uri,
-        requestedName: String,
-        existing: MutableSet<String>,
-    ): CopyFile.Outcome = copyFile.run(inputUri.toString(), requestedName, existing, ResolverCopyGateway(parent, inputUri))
+    /** SAF adapter for [ReplaceBatch]: every provider call stays here, not in the batch loop. */
+    private inner class ResolverReplaceGateway(
+        private val urisById: Map<String, Uri>,
+    ) : ReplaceGateway {
+        override fun displayName(inputId: String): String = this@MainViewModel.displayName(urisById.getValue(inputId))
 
-    private fun recordFailure(): CleanResult.Failed =
-        CleanResult.Failed(
-            "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.",
-            domain = true,
-        )
+        override fun openInput(inputId: String): Source? =
+            resolver.openInputStream(urisById.getValue(inputId))?.source()
+
+        override fun openOutput(inputId: String): Sink? =
+            resolver.openOutputStream(urisById.getValue(inputId), "wt")?.sink()
+    }
+
+    /** SAF adapter for the copy batch: resolves each input's gateway while the loop stays pure. */
+    private inner class ResolverCopyBatchGateway(
+        private val parent: Uri,
+        private val urisById: Map<String, Uri>,
+    ) : CopyBatchGateway {
+        override fun displayName(inputId: String): String = this@MainViewModel.displayName(urisById.getValue(inputId))
+
+        override fun gateway(inputId: String): CopyGateway = ResolverCopyGateway(parent, urisById.getValue(inputId))
+    }
 
     /** SAF adapter for [CopyFile]: every provider call stays here, not in the transaction. */
     private inner class ResolverCopyGateway(
@@ -368,9 +354,7 @@ class MainViewModel(
                         }
                     }
             }.getOrNull()
-        return fromProvider?.takeIf { it.isNotBlank() }
-            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: "archivo"
+        return DisplayName.resolve(fromProvider, uri.lastPathSegment)
     }
 
     private fun publish(next: MainState) {

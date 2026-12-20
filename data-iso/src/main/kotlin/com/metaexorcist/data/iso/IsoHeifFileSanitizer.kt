@@ -4,8 +4,6 @@ import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.buffer
-import okio.sink
-import okio.source
 import java.io.IOException
 
 /**
@@ -108,12 +106,10 @@ object IsoHeifFileSanitizer {
         private val source: BufferedSource,
         private val sink: BufferedSink,
     ) {
-        private var sourceOffset = 0L
+        private val copier = StreamingCopyState(source, sink, HEIF_SPOOL_PREFIX, TOP_LEVEL_METADATA_TYPES)
         private var metaCount = 0
         private var processedMeta = false
-        private val mdatSpans = mutableListOf<SampleRange>()
         private var ranges: List<SampleRange> = emptyList()
-        private var spool: Spool? = null
 
         fun run(): Boolean {
             try {
@@ -121,15 +117,15 @@ object IsoHeifFileSanitizer {
                 if (metaCount == 0) {
                     heifParseFail("HEIC has no top-level '$TYPE_META' box; metadata cannot be located")
                 }
-                HeifMetadataRanges.validateMdatRanges(ranges, mdatSpans)
+                HeifMetadataRanges.validateMdatRanges(ranges, copier.mdatSpans)
                 return true
             } finally {
-                closeSpool()
+                copier.closeSpool()
             }
         }
 
         private fun processNextBox() {
-            val boxStart = sourceOffset
+            val boxStart = copier.sourceOffset
             val header = peekHeader(source)
             if (header.type == TYPE_META) {
                 readAndWriteMeta(header)
@@ -143,7 +139,7 @@ object IsoHeifFileSanitizer {
                 heifParseFail("HEIC '$TYPE_META' declares size 0; its original length cannot be preserved")
             }
             val original = IsoBmffBox.read(source)
-            sourceOffset += header.declaredSize
+            copier.sourceOffset += header.declaredSize
             metaCount++
             if (metaCount > 1) {
                 heifParseFail("HEIC has more than one top-level '$TYPE_META' box; ambiguous which to clean")
@@ -151,7 +147,7 @@ object IsoHeifFileSanitizer {
             val sanitized = HeifMetaSanitizer.sanitize(original)
             ranges = SampleRanges.merge(sanitized.mdatRanges)
             processedMeta = true
-            if (spool != null) drainSpool(ranges)
+            copier.drainSpool(ranges)
             IsoBmffBox.write(sanitized.meta, sink)
         }
 
@@ -159,120 +155,9 @@ object IsoHeifFileSanitizer {
             header: IsoBmffHeader,
             boxStart: Long,
         ) {
-            if (header.type in TOP_LEVEL_METADATA_TYPES) {
-                replaceTopLevelMetadata(header)
-                return
-            }
             val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
-            if (header.type == TYPE_MDAT && !header.extendsToEnd) {
-                mdatSpans.add(SampleRange(boxStart + header.headerSize, boxStart + header.declaredSize))
-            }
-            val active = spool
-            when {
-                active != null -> copyToSpool(active, header, boxStart, totalBytes)
-                header.type == TYPE_MDAT && !processedMeta -> startSpool(header, boxStart, totalBytes)
-                else -> copyToSink(header, boxStart, totalBytes)
-            }
-        }
-
-        private fun replaceTopLevelMetadata(header: IsoBmffHeader) {
-            val active = spool
-            val out = active?.sink ?: sink
-            val written =
-                try {
-                    if (header.extendsToEnd) {
-                        copyUnboundedMetadataAsZeroedFree(source, out, header)
-                    } else {
-                        discardSource(source, header.declaredSize, header.type)
-                        writeZeroedFree(header.declaredSize, out)
-                        header.declaredSize
-                    }
-                } catch (failure: IOException) {
-                    throw IsoBmffParseException(
-                        "Top-level metadata replacement failed: " +
-                            (failure.message ?: failure::class.java.simpleName),
-                    )
-                }
-            if (active != null) active.writtenBytes += written
-            sourceOffset += written
-        }
-
-        private fun copyToSpool(
-            active: Spool,
-            header: IsoBmffHeader,
-            boxStart: Long,
-            totalBytes: Long,
-        ) {
-            try {
-                val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
-                sourceOffset += copied
-                recordUnboundedMdat(header, boxStart)
-            } catch (failure: IOException) {
-                throw spoolFailure(failure)
-            }
-        }
-
-        private fun startSpool(
-            header: IsoBmffHeader,
-            boxStart: Long,
-            totalBytes: Long,
-        ) {
-            val file =
-                try {
-                    createSpoolFile(HEIF_SPOOL_PREFIX)
-                } catch (failure: IOException) {
-                    throw spoolFailure(failure)
-                }
-            val active =
-                try {
-                    Spool(file, file.sink().buffer(), boxStart)
-                } catch (failure: IOException) {
-                    deleteSpoolFile(file)
-                    throw spoolFailure(failure)
-                }
-            spool = active
-            copyToSpool(active, header, boxStart, totalBytes)
-        }
-
-        private fun copyToSink(
-            header: IsoBmffHeader,
-            boxStart: Long,
-            totalBytes: Long,
-        ) {
             val zeroRanges = if (header.type == TYPE_MDAT && processedMeta) ranges else emptyList()
-            val copied = SampleRanges.copy(source, sink, totalBytes, boxStart, zeroRanges)
-            sourceOffset += copied
-            recordUnboundedMdat(header, boxStart)
-        }
-
-        private fun recordUnboundedMdat(
-            header: IsoBmffHeader,
-            boxStart: Long,
-        ) {
-            if (header.type == TYPE_MDAT && header.extendsToEnd) {
-                mdatSpans.add(SampleRange(boxStart + header.headerSize, sourceOffset))
-            }
-        }
-
-        private fun drainSpool(zeroRanges: List<SampleRange>) {
-            val active = spool ?: return
-            try {
-                active.sink.close()
-                active.file.source().buffer().use { spooled ->
-                    SampleRanges.copy(spooled, sink, active.file.length(), active.startOffset, zeroRanges)
-                }
-                deleteSpoolFile(active.file)
-                spool = null
-            } catch (failure: IOException) {
-                throw spoolFailure(failure)
-            }
-        }
-
-        private fun closeSpool() {
-            val active = spool ?: return
-            runCatching { active.sink.close() }
-            deleteSpoolFile(active.file)
-            spool = null
+            copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, processedMeta)
         }
     }
 }

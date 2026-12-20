@@ -13,7 +13,7 @@ private const val BYTE_BITS = 8
  * belong to nobody but sit between the segments; and some markers — `SOI`, `EOI`, `TEM` — carry no
  * length field and no payload at all.
  */
-class JpegSegment(
+internal class JpegSegment(
     val marker: Int,
     val offset: Int,
     val declaredLength: Int,
@@ -49,7 +49,7 @@ class JpegSegment(
  * markers. Walking into it is how a parser that means well ends up rewriting the picture. The scan is
  * the boundary, and no header segment is ever found past it.
  */
-object JpegSegments {
+internal object JpegSegments {
     private const val MARKER = 0xFF
 
     const val SOI: Int = 0xD8
@@ -129,7 +129,7 @@ object JpegSegments {
  * the constant 42, and an offset to IFD0. Both byte orders exist in the wild — the fixtures in this
  * repository are big-endian, but Android has shipped both — so the order is read, never assumed.
  */
-class ExifTiff private constructor(
+internal class ExifTiff private constructor(
     private val bytes: ByteArray,
     /** Offset of the TIFF block within [bytes]. */
     private val base: Int,

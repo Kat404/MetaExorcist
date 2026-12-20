@@ -38,16 +38,22 @@ dependencies {
 // Decision B1: jvmTarget 17 — Android's official ceiling for APP modules.
 // The build JVM is JDK 21, but every artifact must run on a Java 17 runtime.
 kotlin {
+    sourceSets {
+        named("test") {
+            kotlin.srcDir(rootProject.layout.projectDirectory.dir("shared-test/src/main/kotlin"))
+        }
+    }
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
 
     // The engine's public API is FROZEN, and the freeze is executed by the build.
     //
-    // `:core` consumes the engine through this API, so a change in the `IsoBmff*` signatures is a
-    // change in the contract between the two modules — and no test can fail over it: a signature is
-    // not a behaviour. The ABI dump is that missing test: the committed dump is the record of what
-    // the consumer sees, and `check` compares the code against it.
+    // `:core` consumes the engine through the sanitizer facade and `IsoBmffSeekableInput`, so a
+    // change in those signatures is a change in the contract between the two modules — and no test
+    // can fail over it: a signature is not a behaviour. The ABI dump is that missing test: the
+    // committed dump is the record of what the consumer sees, and `check` compares the code against
+    // it.
     //
     // The dump is committed (`data-iso/api/data-iso.api`) and reviewed by hand like code.
     @OptIn(ExperimentalAbiValidation::class)

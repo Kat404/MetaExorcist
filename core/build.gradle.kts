@@ -30,17 +30,22 @@ dependencies {
 // Decision B1 applies here too: `:app` is an Android module, so anything it consumes has to run on
 // a Java 17 runtime. `:core` is where the facade lives, and the facade is what `:app` calls.
 kotlin {
+    sourceSets {
+        named("test") {
+            kotlin.srcDir(rootProject.layout.projectDirectory.dir("shared-test/src/main/kotlin"))
+        }
+    }
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
 
     // The public API of this module is FROZEN, and the freeze is executed by the build.
     //
-    // `Sanitizer` and `ExifTiff` are what `:app` calls, so a change in their signatures is a change
-    // in the product's contract. Nothing in the gate noticed one: in PR #44 the contract of
-    // `valueOf` changed and the suite stayed green, because a signature is not a behaviour and no
-    // test can fail over it. The ABI dump is that missing test: the committed dump is the record of
-    // what the consumers see, and `check` compares the code against it.
+    // `Sanitizer`, `FileFormat` and `SanitizationException` are what `:app` calls, so a change in
+    // their signatures is a change in the product's contract. Nothing in the gate noticed one: in
+    // PR #44 the contract of `valueOf` changed and the suite stayed green, because a signature is
+    // not a behaviour and no test can fail over it. The ABI dump is that missing test: the committed
+    // dump is the record of what the consumers see, and `check` compares the code against it.
     //
     // The dump is committed (`core/api/core.api`) and reviewed by hand like code: it is a diff a
     // human has to read, because "the API changed" is only news when somebody did not mean it.

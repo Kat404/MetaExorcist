@@ -169,7 +169,7 @@ fixtures-check:
 [group('check')]
 [doc('Assemble and test :core, :data-iso and :app.')]
 build:
-    @bash tools/gw :core:build :data-iso:build :app:assembleDebug
+    @bash tools/gw :core:build :data-iso:build :app:assembleDebug :app:detekt :app:ktlintCheck
 
 # Every Gradle check in every module
 #
@@ -177,12 +177,11 @@ build:
 # checks at all, as far as the gate is concerned. `:core` was missing here while `build` did run
 # it, so the build and the gate disagreed about what "checked" means.
 #
-# `:app` is NOT in here: it has no lint configuration yet, and detekt and ktlint on Android
-# sources is its own unit with its own settings. The app IS built by `just build`.
+# `:app` now has detekt + ktlint too; it is still built by `just build`.
 [group('check')]
-[doc('Every Gradle check in :core and :data-iso.')]
+[doc('Every Gradle check in :core, :data-iso and the app lint.')]
 check:
-    @bash tools/gw :core:check :data-iso:check
+    @bash tools/gw :core:check :data-iso:check :app:detekt :app:ktlintCheck
 
 # Rewrite the committed API dumps
 #
@@ -441,9 +440,19 @@ qa-tools:
 [group('qa')]
 [doc('Instruction and branch coverage of every module, with the module named. Needs the fixtures.')]
 coverage: fixtures-check
-    @out=$(bash tools/gw :core:test :data-iso:test :core:koverXmlReport :data-iso:koverXmlReport --rerun-tasks --console=plain 2>&1) \
+    @out=$(bash tools/gw :core:test :data-iso:test :core:koverXmlReport :data-iso:koverXmlReport :core:koverVerify :data-iso:koverVerify --rerun-tasks --console=plain 2>&1) \
       || { echo "$out" | tail -60; exit 1; }
-    @bash tools/gw :core:koverVerify :data-iso:koverVerify --console=plain
+    @python3 tools/coverage.py
+
+# Fresh suites + coverage in one Gradle invocation for the container gate.
+#
+# `test-fresh` and `coverage` both reran `:core:test`/`:data-iso:test`; in `ci-gate` that paid for
+# the same suites twice. This recipe keeps the app tests and the fresh coverage proof in one run.
+[group('qa')]
+[doc('Fresh tests of all modules plus coverage verify/report, in one Gradle run. For ci-gate.')]
+ci-coverage: fixtures-check
+    @out=$(bash tools/gw :core:test :data-iso:test :app:testDebugUnitTest :core:koverXmlReport :data-iso:koverXmlReport :core:koverVerify :data-iso:koverVerify --rerun-tasks --console=plain 2>&1) \
+      || { echo "$out" | tail -60; exit 1; }
     @python3 tools/coverage.py
 
 # Which acceptance criteria are actually proven right now
@@ -507,8 +516,10 @@ qa-oracle-fields: qa-files
 qa-image: fixtures-check
     @EXIFTOOL=/usr/bin/vendor_perl/exiftool; [ -x "$EXIFTOOL" ] || EXIFTOOL=exiftool; \
     PROBE=core/src/test/kotlin/com/metaexorcist/core/QaImageProbe.kt; \
-    trap 'rm -f "$PROBE"' EXIT; \
+    HEIC_PROBE=core/src/test/kotlin/com/metaexorcist/core/QaHeicProbe.kt; \
+    trap 'rm -f "$PROBE" "$HEIC_PROBE"' EXIT; \
     cp tools/qa-image-probe.kt "$PROBE"; \
+    cp tools/qa-heic-probe.kt "$HEIC_PROBE"; \
     out=$(bash tools/gw :core:test --rerun-tasks --no-build-cache --console=plain --tests 'com.metaexorcist.core.QaImageProbe' --tests 'com.metaexorcist.core.QaHeicProbe' 2>&1) || { \
       echo "$out" | rg -C3 'FAILED|^e:' || echo "$out" | tail -12; exit 1; }; \
     if [ -z "$(ls "$QA_DIR"/clean-*.jpg 2>/dev/null)" ]; then \
@@ -682,12 +693,11 @@ ci-gate:
       echo "  bind-mounted it would OVERWRITE the fixtures of whoever launched the container."; \
       echo "  To walk the real regeneration path: just ci-fresh, which mounts read-only."; \
     fi
-    @just test-fresh
+    @just ci-coverage
     @just qa-playback
     @just qa-oracle-fields
     @just qa-oracle
     @just qa-acceptance
-    @just coverage
     @just build
     @just qa-manifest
     @echo ""

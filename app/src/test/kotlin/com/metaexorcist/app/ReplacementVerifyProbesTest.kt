@@ -97,9 +97,9 @@ class ReplacementVerifyProbesTest {
         val cache = File(dir, "cache").apply { mkdir() }
         val denials: List<() -> Unit> =
             listOf(
-                { throw FileNotFoundException("read-only provider") },
-                { throw SecurityException("denied") },
-                { throw IllegalArgumentException("mode not supported") },
+                { deny(FileNotFoundException("read-only provider")) },
+                { deny(SecurityException("denied")) },
+                { deny(IllegalArgumentException("mode not supported")) },
             )
         try {
             for ((index, denial) in denials.withIndex()) {
@@ -308,3 +308,5 @@ class ReplacementVerifyProbesTest {
         }
     }
 }
+
+private fun deny(failure: Throwable): Nothing = throw failure

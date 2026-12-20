@@ -245,6 +245,10 @@ class CiContractTest {
             ":data-iso is not in the image",
         )
         assertTrue(
+            containerfile.contains("COPY --chown=builder:builder shared-test/ /repo/shared-test/"),
+            "the shared test source set is not in the image",
+        )
+        assertTrue(
             containerfile.contains("COPY --chown=builder:builder detekt.yml .editorconfig /repo/"),
             "the lint configuration is not in the image",
         )
@@ -256,6 +260,10 @@ class CiContractTest {
         assertTrue(
             containerfile.contains("test -d /repo/data-iso/src/main"),
             "there is no smoke guard for :data-iso",
+        )
+        assertTrue(
+            containerfile.contains("test -d /repo/shared-test/src/main/kotlin"),
+            "there is no smoke guard for shared-test",
         )
     }
 }

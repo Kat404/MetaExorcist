@@ -3,7 +3,9 @@ package com.metaexorcist.data.iso
 internal fun heifParseFail(message: String): Nothing = throw IsoBmffParseException(message)
 
 private const val BYTE_MASK = 0xFF
+private const val BYTE_MASK_LONG = 0xFFL
 private const val BYTE_BITS = 8
+private const val FIELD_2 = 2
 private const val FIELD_4 = 4
 private const val FIELD_8 = 8
 
@@ -33,11 +35,22 @@ internal class HeifByteReader(
     }
 
     fun u16(): Int {
-        val data = bytes(2)
-        return ((data[0].toInt() and BYTE_MASK) shl BYTE_BITS) or (data[1].toInt() and BYTE_MASK)
+        ensure(FIELD_2)
+        val value =
+            ((bytes[position].toInt() and BYTE_MASK) shl BYTE_BITS) or
+                (bytes[position + 1].toInt() and BYTE_MASK)
+        position += FIELD_2
+        return value
     }
 
-    fun u32(): Long = bytes(FIELD_4).toBigEndianLong()
+    fun u32(): Long {
+        ensure(FIELD_4)
+        var value = 0L
+        repeat(FIELD_4) {
+            value = (value shl BYTE_BITS) or (bytes[position++].toLong() and BYTE_MASK_LONG)
+        }
+        return value
+    }
 
     fun u32Count(what: String): Int {
         val value = u32()
@@ -66,7 +79,11 @@ internal class HeifByteReader(
         }
 
     fun u64(): Long {
-        val value = bytes(FIELD_8).toBigEndianLong()
+        ensure(FIELD_8)
+        var value = 0L
+        repeat(FIELD_8) {
+            value = (value shl BYTE_BITS) or (bytes[position++].toLong() and BYTE_MASK_LONG)
+        }
         if (value < 0) heifParseFail("Box '$box' declares a 64-bit field above 2^63-1")
         return value
     }

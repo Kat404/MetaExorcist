@@ -1,7 +1,6 @@
 package com.metaexorcist.app
 
 import android.app.AlertDialog
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -32,6 +31,7 @@ import androidx.activity.viewModels
  * a batch cannot be cancelled halfway; the report area scrolls so a long failure list never hides
  * the controls.
  */
+@Suppress("TooManyFunctions") // one lifecycle/UI handler per screen event; splitting hides the state machine
 class MainActivity : ComponentActivity() {
     private val model: MainViewModel by viewModels()
 
@@ -104,8 +104,13 @@ class MainActivity : ComponentActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(padding, padding, padding, padding)
             }
-        layout.addView(TextView(this).apply { text = "MetaExorcist"; textSize = 24f })
-        status = TextView(this).apply { textSize = 16f }
+        layout.addView(
+            TextView(this).apply {
+                text = "MetaExorcist"
+                textSize = TITLE_TEXT_SIZE
+            },
+        )
+        status = TextView(this).apply { textSize = STATUS_TEXT_SIZE }
         // The report gets the space that is left and scrolls; the controls below stay reachable
         // even when a batch reports hundreds of failures.
         val reportArea = ScrollView(this)
@@ -228,5 +233,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val KEY_MODE = "chosen-mode"
         const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
+        const val TITLE_TEXT_SIZE = 24f
+        const val STATUS_TEXT_SIZE = 16f
     }
 }

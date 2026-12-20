@@ -1,5 +1,6 @@
 package com.metaexorcist.data.iso
 
+import com.metaexorcist.testing.SyntheticFixtures
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
