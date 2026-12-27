@@ -478,12 +478,13 @@ qa-acceptance *args: qa-files
 # can appear, and the sanitizer removes the whole `meta` box, so the clean file does not carry it. It
 # is in EXPECTED because that is exactly what happens: the sanitizer removes it. Exiftool 13.65
 # (and every version since) started emitting this notice and 13.55 did not, which is why the field
-# was not on the list. `MetaFormat` is the sample-entry format mat2 reports for the telemetry fixture's
-# `gpmd` track; TELEM excises the track, so the field disappears from the clean file.
+# was not on the list. `MetaFormat` and `OtherFormat` are the sample-entry formats mat2 reports for
+# the telemetry fixtures' `gpmd`/`rtmd`/`camm` tracks; TELEM excises the track, so they disappear
+# from the clean file.
 [group('qa')]
 [doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
-    @EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat)$'; \
+    @EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat|OtherFormat)$'; \
     unclassified=0; \
     for orig in "$QA_DIR"/orig-*.mp4; do \
       [ -e "$orig" ] || continue; \

@@ -57,8 +57,8 @@ def deep(buf, off, end, wanted):
     return [(o, size) for o, size, _typ, _header in deep_boxes(buf, off, end, wanted)]
 
 
-TELEMETRY_HANDLERS = {b"meta", b"subt"}
-TELEMETRY_ENTRIES = {b"gpmd", b"djmd", b"mett"}
+TELEMETRY_HANDLERS = {b"meta", b"subt", b"rtmd", b"camm"}
+TELEMETRY_ENTRIES = {b"gpmd", b"djmd", b"mett", b"rtmd", b"camm"}
 
 
 def direct_child(buf, box, wanted):
@@ -188,16 +188,24 @@ def criterion_5_chunk_offsets_identical():
     return True, f"{checked} chunk offset tables byte-identical"
 
 
-TELEMETRY_MARKERS = (b"GPMF-GPS-SECRET!", b"GPS5-LAT-SECRET!")
+TELEMETRY_MARKERS = (
+    b"GPMF-GPS-SECRET!",
+    b"GPS5-LAT-SECRET!",
+    b"SONY-RTMD-GPS-SECRET!",
+    b"INSTA360-CAMM-GPS-SECRET!",
+)
 
 
 def telemetry_span(mdat: bytes):
-    """Byte range covering the telemetry fixture's two sample payloads, if present."""
-    starts = [mdat.find(marker) for marker in TELEMETRY_MARKERS]
-    if any(start < 0 for start in starts):
+    """Byte range covering the telemetry samples present in the mdat, if any."""
+    present = [
+        (start, start + len(marker))
+        for marker in TELEMETRY_MARKERS
+        if (start := mdat.find(marker)) >= 0
+    ]
+    if not present:
         return None
-    ends = [start + len(marker) for start, marker in zip(starts, TELEMETRY_MARKERS)]
-    return min(starts), max(ends)
+    return min(start for start, _ in present), max(end for _, end in present)
 
 
 def criterion_6_mdat_copied_verbatim():
