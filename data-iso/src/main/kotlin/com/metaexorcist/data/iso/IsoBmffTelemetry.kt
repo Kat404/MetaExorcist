@@ -105,7 +105,10 @@ internal object IsoBmffTelemetry {
      * samples. A telemetry track without its sample-location table is refused instead of assumed
      * empty, so no sample bytes can survive a reported clean.
      */
-    fun sampleRanges(trak: IsoBmffBox): List<SampleRange> {
+    fun sampleRanges(
+        trak: IsoBmffBox,
+        requireLocal: Boolean = true,
+    ): List<SampleRange> {
         val minf =
             singleChild(trak, TYPE_MDIA)?.let { singleChild(it, TYPE_MINF) }
                 ?: throw IsoBmffParseException(
@@ -121,7 +124,8 @@ internal object IsoBmffTelemetry {
             val stsd =
                 singleChild(stbl, TYPE_STSD)
                     ?: telemetryFail("Telemetry track has samples but no 'stsd' sample description")
-            requireLocalData(minf, sampleEntries(stsd), map.descriptionIndices)
+            val entries = sampleEntries(stsd)
+            if (requireLocal) requireLocalData(minf, entries, map.descriptionIndices)
         }
         return map.ranges
     }

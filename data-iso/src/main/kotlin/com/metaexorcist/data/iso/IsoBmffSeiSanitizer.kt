@@ -73,6 +73,9 @@ internal object IsoBmffSeiSanitizer {
     /** The three payload values a decoder would otherwise mistake for a start code prefix. */
     private const val MAX_ESCAPED_VALUE = 0x03
 
+    /** The GPS SEI signature the fixtures inject; NMEA-bearing messages are matched too. */
+    internal val GPS_SIGNATURE: ByteArray = "METAGHOSTFIXTURE".toByteArray(Charsets.US_ASCII)
+
     /**
      * Returns [nal] with every `user_data_unregistered` message whose payload starts with [signature]
      * removed, or an **empty array** when that leaves the NAL carrying no messages at all.
@@ -92,6 +95,48 @@ internal object IsoBmffSeiSanitizer {
             kept.none { it != 0.toByte() && it != RBSP_STOP_BIT } -> ByteArray(0)
             else -> withHeader(nal[0], escape(kept))
         }
+    }
+
+    /**
+     * Same-length mode: returns [nal] with the GPS-bearing `user_data_unregistered` messages
+     * overwritten with zeros **in place**, keeping every byte count, sample size and chunk offset
+     * exactly where it was.
+     *
+     * A message is GPS-bearing when its payload starts with [signature] or carries an NMEA-style
+     * sentence (`G[PN][A-Z]{3},`). `pic_timing`, the encoder's own message and any other SEI message
+     * are left byte for byte.
+     */
+    fun zeroUserData(
+        nal: ByteArray,
+        signature: ByteArray,
+    ): ByteArray {
+        val header = nal.firstOrNull()?.toInt()?.and(0xFF)
+        val h264 = header != null && (header and H264_UNIT_TYPE_MASK) == H264_SEI_UNIT
+        val unitType =
+            when {
+                header == null -> -1
+                h264 -> header and H264_UNIT_TYPE_MASK
+                else -> (header shr 1) and HEVC_UNIT_TYPE_MASK
+            }
+        val bodyWidth = if (h264) 1 else HEVC_HEADER_SIZE
+        val valid = signature.isNotEmpty() && unitType in SEI_UNIT_TYPES && nal.size > bodyWidth
+        val zeroed =
+            if (!valid) {
+                null
+            } else {
+                val unescaped = IsoBmffSeiGps.unescapeWithPositions(nal, bodyWidth, nal.size)
+                val doomed = findMessages(unescaped.bytes, signature, matchNmea = true)
+                if (doomed.isEmpty()) {
+                    null
+                } else {
+                    nal.copyOf().apply {
+                        for (range in doomed) {
+                            fill(0, unescaped.positions[range.first], unescaped.positions[range.last] + 1)
+                        }
+                    }
+                }
+            }
+        return zeroed ?: nal
     }
 
     private fun withHeader(
@@ -141,6 +186,7 @@ internal object IsoBmffSeiSanitizer {
     private fun findMessages(
         rbsp: ByteArray,
         signature: ByteArray,
+        matchNmea: Boolean = false,
     ): List<IntRange> {
         val found = mutableListOf<IntRange>()
         var position = 0
@@ -155,10 +201,11 @@ internal object IsoBmffSeiSanitizer {
                 continue
             }
             val last = end.toInt()
-            val carries =
-                (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED &&
-                    declared.value >= signature.size &&
-                    startsWith(rbsp, payloadStart, signature)
+            val isUserData = (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED
+            val bySignature =
+                isUserData && declared.value >= signature.size && startsWith(rbsp, payloadStart, signature)
+            val byNmea = matchNmea && isUserData && IsoBmffSeiGps.containsNmea(rbsp, payloadStart, last)
+            val carries = bySignature || byNmea
             when {
                 carries -> {
                     found.add(position until last)

@@ -377,39 +377,39 @@ qa-oracle: qa-files
       else printf '  ✗ %-24s still exposes: %s\n' "$(basename "$clean")" "$(echo "$left" | tr '\n' ' ')"; res=1; fi; \
     done; exit $res
 
-# The SEI gap: a declared hole, with a ceiling
+# SEI GPS zero floor
 #
-# The GPS inside a SEI of `mdat` survives, because the SEI sanitizer is written and tested but not
-# wired: wiring it needs a sample table that does not exist and a two-pass file sanitizer;
-# ISO-1.8 (seekable) exists since 2026-12-11, but the SEI decision of 2026-12-09 stands (evidence
-# in `odd/tasks/iso-1-9-sei.md`).
-#
-# So the hole is declared, not hidden. This layer measures it per file and FAILS if it grows: the
-# output may never carry more GPS than the input did. A layer that only reports is a report; this one
-# has a floor, and the floor is the measured gap.
+# The GPS inside an H.264/HEVC SEI of `mdat` is zeroed in place with the same length (#112), so
+# sample sizes and chunk offsets stay identical. This layer measures NMEA statements per file and
+# FAILS if any survives in the output; the old ceiling ("never more than the input") is kept as the
+# first guard so a regression that grows the hole is named for what it is.
 [group('qa')]
-[doc('The declared SEI gap: fails if the GPS inside mdat grows beyond what the input carried.')]
+[doc('SEI floor zero: fails if any NMEA statement inside mdat survives sanitization.')]
 qa-sei: qa-files
-    @fail=0; \
+    @fail=0; checked=0; \
     for orig in "$QA_DIR"/orig-*.mp4; do \
       [ -e "$orig" ] || continue; \
       name=$(basename "$orig" | sed 's/^orig-//'); \
       clean="$QA_DIR/clean-$name"; \
       [ -e "$clean" ] || continue; \
+      checked=$((checked + 1)); \
       before=$(grep -cE 'G[PN][A-Z]{3},' "$orig" 2>/dev/null || true); \
       after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null || true); \
       before=${before:-0}; after=${after:-0}; \
       if [ "$after" -gt "$before" ]; then \
         printf '  ✗ %s: the SEI hole has GROWN — %s NMEA statements in the input, %s in the output\n' "$name" "$before" "$after"; \
         fail=1; \
+      elif [ "$after" -gt 0 ]; then \
+        printf '  ✗ %s: %s NMEA statement(s) survive in the output (input had %s)\n' "$name" "$after" "$before"; \
+        fail=1; \
       else \
-        printf '  ✓ %s: %s NMEA statements in the input, %s in the output — the hole has not grown\n' "$name" "$before" "$after"; \
+        printf '  ✓ %s: %s NMEA statement(s) in the input, 0 in the output — SEI GPS zeroed in place\n' "$name" "$before"; \
       fi; \
     done; \
+    if [ "$checked" -eq 0 ]; then echo "  ✗ no orig/clean pairs were checked — the SEI floor would pass over nothing"; exit 1; fi; \
     echo ""; \
-    echo "  · DECLARED hole: the GPS inside an SEI of mdat survives by decision"; \
-    echo "    (odd/tasks/iso-1-9-sei.md). This layer only fails if the hole grows."; \
-    if [ $fail -ne 0 ]; then echo "  · the hole has widened: that is not the declared hole"; exit 1; fi
+    echo "  · SEI user_data messages carrying GPS are zeroed in place (same length); sample sizes and chunk offsets stay identical."; \
+    if [ $fail -ne 0 ]; then exit 1; fi
 
 # The lint of tools/, which decides whether the QA meters are trustworthy
 #

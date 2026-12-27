@@ -25,10 +25,11 @@ The engine works with the ISO-BMFF format (MP4, MOV, 3GP) and removes from its `
 | The whole `meta` and `udta` boxes | by construction: nothing that is not video survives |
 | Top-level `meta`/`udta`/`uuid` and any `uuid` (XMP) inside `moov` | replaced by a same-length zeroed `free` box, so every later offset stays where it was |
 | Telemetry tracks (`gpmd`, `djmd`, `mett`, `subt` handler) | the `trak` becomes a zeroed `free` box and its samples in `mdat` are zeroed |
+| GPS inside an SEI NAL in `mdat` | the GPS-bearing SEI message is zeroed **in place** (same length); `pic_timing` and every other message stay byte for byte |
 
 And it does it without touching the frames: `mdat` is copied byte for byte except the telemetry
-sample ranges, which are zeroed, and the offset tables (`stco`/`co64`) stay identical to the
-original's. The video that comes out plays the same as the one that went in — that is not a promise,
+sample ranges and the GPS-bearing SEI messages, which are zeroed in place, and the offset tables
+(`stco`/`co64`) and every sample size stay identical to the original's. The video that comes out plays the same as the one that went in — that is not a promise,
 `framemd5` checks it on every gate run.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
@@ -46,7 +47,8 @@ byte; the photo is not re-encoded.
 
 What it **does not** touch, and why that is right: the frames, the audio track and the rest of the
 media stream — except telemetry tracks (`gpmd`, `djmd`, `mett` and `subt`-handler subtitle tracks,
-which drones use for GPS), whose description and samples are zeroed. MetaExorcist removes identity,
+which drones use for GPS), whose description and samples are zeroed, and GPS-bearing SEI messages,
+which are zeroed in place without changing the bitstream length. MetaExorcist removes identity,
 it does not re-encode.
 
 ## What it does NOT do yet
@@ -54,9 +56,6 @@ it does not re-encode.
 - **Comments and the other `APPn` blocks of a JPEG.** `COM`, `APP13` and `APP2` are carried through
   untouched. The engine removes the blocks a photograph's identity actually travels in, and it does
   not claim to have swept the format.
-- **GPS inside an SEI NAL in `mdat`.** A declared gap with a floor under it: `just qa-sei` measures
-  it file by file and **fails if the gap grows** — the output may never carry more GPS than the
-  input did. The gap is not hidden; it is bounded.
 - **No CLI, no installer, and no in-app before/after metadata report.** The tap-to-reveal report
   (decision F6 in `SECURITY.md`) is designed, not implemented. The full list of open work is in
   [`odd/tasks/`](odd/tasks/), which is the project's execution record.
@@ -68,13 +67,12 @@ These are open work and each one has its issue. The full list is in
 
 The eight acceptance criteria of the engine, measured by `just qa-acceptance`:
 
-- **6 PASS · 0 FAIL · 2 NO PROBADO**
+- **7 PASS · 0 FAIL · 1 NO PROBADO**
 
-The two that are not proven in that matrix are declared, not disguised: the `stsz` coherence after
-surgery inside `mdat` was deliberately dropped on 2026-12-09, and criterion 8 (1 GiB with a 64 MB
-heap) runs in [`just qa-large`](.github/workflows/qa-large.yml) — the nightly/manual workflow — so
-a pull request does not pay a gigabyte. **A criterion that is not proven here is declared debt, not
-disguised green**: the matrix prints the reason next to it.
+The one that is not proven in that matrix is declared, not disguised: criterion 8 (1 GiB with a
+64 MB heap) runs in [`just qa-large`](.github/workflows/qa-large.yml) — the nightly/manual
+workflow — so a pull request does not pay a gigabyte. **A criterion that is not proven here is
+declared debt, not disguised green**: the matrix prints the reason next to it.
 
 What is measured, and does not stay at the level of words:
 

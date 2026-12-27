@@ -25,10 +25,11 @@ internal object SampleRanges {
         return merged
     }
 
-    /** Refuses a telemetry range that does not lie wholly inside one `mdat` payload. */
+    /** Refuses a sample range that does not lie wholly inside one `mdat` payload. */
     fun validate(
         ranges: List<SampleRange>,
         mdatSpans: List<SampleRange>,
+        kind: String = "Telemetry",
     ) {
         val spans = mdatSpans.sortedBy { it.start }
         var spanIndex = 0
@@ -37,7 +38,7 @@ internal object SampleRanges {
             val span = spans.getOrNull(spanIndex)
             if (span == null || range.start < span.start || range.endExclusive > span.endExclusive) {
                 throw IsoBmffParseException(
-                    "Telemetry sample range ${range.start}..${range.endExclusive} lies outside every 'mdat' payload",
+                    "$kind sample range ${range.start}..${range.endExclusive} lies outside every 'mdat' payload",
                 )
             }
         }

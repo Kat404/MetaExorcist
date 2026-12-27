@@ -249,6 +249,58 @@ class IsoBmffSeiSanitizerTest {
         assertTrue(String(output, Charsets.ISO_8859_1).contains("x264"), "the encoder's own message must survive")
     }
 
+    // ── same-length zeroing ────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `zero mode keeps the NAL length and zeros only the matching message`() {
+        val picTiming = message(1, byteArrayOf(0x01, 0x01, 0x00))
+        val input = nal(0x06, picTiming, message(5, gpsPayload))
+
+        val output = IsoBmffSeiSanitizer.zeroUserData(input, signature)
+
+        val start = 1 + picTiming.size
+        val expected = input.copyOf().apply { fill(0, start, input.size - 1) }
+        assertArrayEquals(expected, output, "same length, only the GPS message zeroed")
+        assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the GPS must be gone")
+    }
+
+    @Test
+    fun `zero mode leaves a NAL without GPS untouched`() {
+        val other = ByteArray(20) { 0x42 }
+        val input = nal(0x06, message(5, concat(other, byteArrayOf(0x41))), message(1, byteArrayOf(0x09)))
+
+        assertArrayEquals(input, IsoBmffSeiSanitizer.zeroUserData(input, signature))
+    }
+
+    @Test
+    fun `zero mode matches an NMEA sentence even without the fixture signature`() {
+        val payload =
+            concat(
+                "0123456789abcdef".toByteArray(Charsets.US_ASCII),
+                gpsPayload.drop(signature.size).toByteArray(),
+            )
+        val input = nal(0x06, message(5, payload))
+
+        val output = IsoBmffSeiSanitizer.zeroUserData(input, signature)
+
+        assertEquals(input.size, output.size)
+        assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the NMEA sentence must be gone")
+    }
+
+    @Test
+    fun `zero mode on the real NALs zeros exactly the GPS message`() {
+        listOf("sei-h264-gps.mp4", "sei-mixed-sei.mp4").forEach { fixture ->
+            val nal = firstNal(SyntheticFixtures.bytes(fixture))
+            val message = gpsMessageIn(nal)
+
+            val output = IsoBmffSeiSanitizer.zeroUserData(nal, signature)
+
+            val expected = nal.copyOf().apply { fill(0, message.first, message.last + 1) }
+            assertArrayEquals(expected, output, "$fixture: same length and only the GPS message zeroed")
+            assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "$fixture: the GPS must be gone")
+        }
+    }
+
     /**
      * Where the message carrying the signature sits inside a NAL, worked out by hand.
      *

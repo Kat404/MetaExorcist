@@ -17,13 +17,16 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
 - Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
   zeroed `free` box and its samples in `mdat` are zeroed.
+- GPS-bearing SEI messages inside `mdat` are now zeroed in place with the same length in both
+  reading routes; `pic_timing` and every other SEI message stay byte for byte, and sample sizes
+  plus `stco`/`co64` stay identical.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture
   through byte for byte.
 - QA layers that are **gates**, not meters: the image gate (`qa-image`), the differential oracle
-  (`qa-oracle`), the permissions gate (`qa-manifest`), the SEI ceiling (`qa-sei`) and the acceptance
-  matrix (`qa-acceptance`).
+  (`qa-oracle`), the permissions gate (`qa-manifest`), the SEI zero floor (`qa-sei`) and the
+  acceptance matrix (`qa-acceptance`).
 - Property-based tests over the parsers (`jqwik`): no random input escapes the module's own
   vocabulary of failures.
 - The Android SDK inside the QA image, so the gate builds the app outside the maintainer's machine.
@@ -59,7 +62,8 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - `just test-fresh`/CI now run `:app:testDebugUnitTest`, `ci-gate` runs `test-sdk`, `test-one`
   finds `:app` tests, and `just clean` removes `app/build`.
 - `just qa-acceptance` defers criterion 8 (1 GiB) to `just qa-large` unless `--include-large` is
-  passed, matching the nightly/manual workflow contract.
+  passed, matching the nightly/manual workflow contract; criterion 3 (`stsz` coherence plus
+  playback) is now measured and PASS after the same-length SEI zeroing.
 - The fixture generator fails when a derived fixture (or `python3`) is missing instead of warning
   and exiting 0.
 - CodeRabbit review fixes: JPEG header reads stay within the byte budget and retain three trailing
@@ -87,7 +91,9 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - `minSdk = 29` — a single write path, zero runtime permissions.
 - Staged distribution: GitHub Releases + Obtainium during `0.x`, F-Droid at `1.0`.
 - No FFmpeg, no NDK, no native dependencies.
-- The SEI surgery inside `mdat` is **not** wired: the hole is declared and bounded by a gate instead.
+- The SEI surgery inside `mdat` is **wired** with same-length zeroing since #112 (superseding the
+  2026-12-09 decision to declare it as a bounded hole): sample tables and offsets do not change,
+  and `qa-sei` is a floor of zero.
 
 ## [0.0.0] — unpublished
 

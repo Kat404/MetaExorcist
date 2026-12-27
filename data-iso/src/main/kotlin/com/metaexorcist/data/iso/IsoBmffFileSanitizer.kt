@@ -107,9 +107,10 @@ object IsoBmffFileSanitizer {
     ): Boolean {
         val boxes = locateTopLevel(input)
         val telemetryRanges = mutableListOf<SampleRange>()
+        val seiSamples = mutableListOf<SeiSample>()
         val moovSnapshots = mutableListOf<ValidatedMoov>()
         val rewritten =
-            boxes.map { box ->
+            boxes.mapIndexed { index, box ->
                 if (box.type != TYPE_MOOV) {
                     null
                 } else {
@@ -118,11 +119,12 @@ object IsoBmffFileSanitizer {
                     val originalBytes = Buffer().apply { IsoBmffBox.write(original, this) }.readByteArray()
                     val result = sanitizedMoov(original)
                     telemetryRanges += result.telemetryRanges
+                    if (boxes.subList(0, index).none { it.type == TYPE_MOOF }) seiSamples += result.seiSamples
                     moovSnapshots += ValidatedMoov(box.offset, box.totalSize, originalBytes)
                     result.moov
                 }
             }
-        if (boxes.count { it.type == TYPE_MOOV } > 1 && telemetryRanges.isNotEmpty()) {
+        if (boxes.count { it.type == TYPE_MOOV } > 1 && (telemetryRanges.isNotEmpty() || seiSamples.isNotEmpty())) {
             refuseMultipleMoovsWithTelemetry()
         }
         val mdatSpans =
@@ -131,13 +133,21 @@ object IsoBmffFileSanitizer {
                 .map { SampleRange(it.offset + it.headerSize, it.offset + it.totalSize) }
         val ranges = SampleRanges.merge(telemetryRanges)
         SampleRanges.validate(ranges, mdatSpans)
+        val sortedSeiSamples = seiSamples.sortedBy { it.range.start }
+        SampleRanges.validate(sortedSeiSamples.map { it.range }, mdatSpans, "Video")
         boxes.forEachIndexed { index, box ->
             val moov = rewritten[index]
+            val activeSei = if (boxes.subList(0, index).any { it.type == TYPE_MOOF }) emptyList() else sortedSeiSamples
             when {
                 box.type in TOP_LEVEL_METADATA_TYPES ->
                     writeReplacedMetadataBox(box, input.size - box.offset, sink)
+                box.type == TYPE_MDAT -> {
+                    val source = input.openAt(box.offset, box.totalSize).buffer()
+                    val plan = MdatCopyPlan(ranges, activeSei, IsoBmffSeiSanitizer.GPS_SIGNATURE)
+                    IsoBmffSeiMdatCopy.copy(source, sink, box.totalSize, box.offset, plan)
+                }
                 moov == null -> {
-                    copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
+                    copyRange(input, box, sink, emptyList())
                 }
                 else -> {
                     IsoBmffBox.write(moov, sink)
@@ -173,12 +183,16 @@ private class StreamingFilePass(
     private var moovCount = 0
     private val telemetryRanges = mutableListOf<SampleRange>()
     private var mergedTelemetryRanges: List<SampleRange> = emptyList()
+    private val seiSamples = mutableListOf<SeiSample>()
+    private var mergedSeiSamples: List<SeiSample> = emptyList()
 
     fun run(): Boolean {
         try {
             while (!source.exhausted()) processNextBox()
-            copier.drainSpool(mergedTelemetryRanges)
+            val seiTargets = if (fragmented) emptyList() else mergedSeiSamples
+            copier.drainSpool(mergedTelemetryRanges, seiTargets)
             SampleRanges.validate(mergedTelemetryRanges, copier.mdatSpans)
+            SampleRanges.validate(seiTargets.map { it.range }, copier.mdatSpans, "Video")
             return sanitizedMoov && !fragmented
         } finally {
             copier.closeSpool()
@@ -203,10 +217,14 @@ private class StreamingFilePass(
         moovCount++
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
-        if (moovCount > 1 && telemetryRanges.isNotEmpty()) refuseMultipleMoovsWithTelemetry()
+        seiSamples += result.seiSamples
+        if (moovCount > 1 && (telemetryRanges.isNotEmpty() || seiSamples.isNotEmpty())) {
+            refuseMultipleMoovsWithTelemetry()
+        }
         mergedTelemetryRanges = SampleRanges.merge(telemetryRanges)
+        mergedSeiSamples = seiSamples.sortedBy { it.range.start }
         sanitizedMoov = true
-        copier.drainSpool(mergedTelemetryRanges)
+        copier.drainSpool(mergedTelemetryRanges, if (fragmented) emptyList() else mergedSeiSamples)
         IsoBmffBox.write(result.moov, sink)
     }
 
@@ -217,7 +235,9 @@ private class StreamingFilePass(
         val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
         val zeroRanges =
             if (header.type == TYPE_MDAT && sanitizedMoov) mergedTelemetryRanges else emptyList()
-        copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, sanitizedMoov)
+        val seiTargets = if (fragmented) emptyList() else mergedSeiSamples
+        val plan = MdatCopyPlan(zeroRanges, seiTargets, IsoBmffSeiSanitizer.GPS_SIGNATURE)
+        copier.copyNonTarget(header, boxStart, totalBytes, plan, sanitizedMoov)
     }
 }
 
@@ -231,11 +251,13 @@ internal class Spool(
     fun drainTo(
         output: BufferedSink,
         zeroRanges: List<SampleRange>,
+        seiSamples: List<SeiSample> = emptyList(),
     ) {
         try {
             sink.close()
             file.source().buffer().use { spooled ->
-                SampleRanges.copy(spooled, output, writtenBytes, startOffset, zeroRanges)
+                val plan = MdatCopyPlan(zeroRanges, seiSamples, IsoBmffSeiSanitizer.GPS_SIGNATURE)
+                IsoBmffSeiMdatCopy.copy(spooled, output, writtenBytes, startOffset, plan)
             }
         } catch (failure: IOException) {
             throw spoolFailure(failure)
@@ -272,7 +294,11 @@ internal fun spoolFailure(failure: IOException): IsoBmffParseException =
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
 private fun sanitizedMoov(moov: IsoBmffBox): SanitizedMoov {
     val sanitized = IsoBmffMoovSanitizer.sanitizeWithTelemetry(moov)
-    return SanitizedMoov(IsoBmffMoovPadder.pad(moov, sanitized.moov), sanitized.telemetryRanges)
+    return SanitizedMoov(
+        IsoBmffMoovPadder.pad(moov, sanitized.moov),
+        sanitized.telemetryRanges,
+        sanitized.seiSamples,
+    )
 }
 
 private fun refuseMoovToEnd(): Nothing =

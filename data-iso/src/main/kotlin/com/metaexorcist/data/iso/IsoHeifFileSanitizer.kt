@@ -157,7 +157,8 @@ object IsoHeifFileSanitizer {
         ) {
             val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
             val zeroRanges = if (header.type == TYPE_MDAT && processedMeta) ranges else emptyList()
-            copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, processedMeta)
+            val plan = MdatCopyPlan(zeroRanges, emptyList(), IsoBmffSeiSanitizer.GPS_SIGNATURE)
+            copier.copyNonTarget(header, boxStart, totalBytes, plan, processedMeta)
         }
     }
 }
