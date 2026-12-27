@@ -39,10 +39,10 @@ import okio.BufferedSource
  *
  * ## What is not covered
  *
- * A JPEG carries more than Exif: `COM` comments and an `APP2` colour profile fit in a header and
- * stay; the Photoshop `APP13` block, IPTC and its thumbnail go with it by construction. This
- * engine removes what it has been asked to remove — the blocks a photograph's identity actually
- * travels in — and says so in the KDoc rather than implying it has swept the format.
+ * `APP14` (Adobe colour transform) and JFIF `APP0` stay because they affect decoding. `APP5`
+ * (Samsung UniqueID), `APP2` (ICC/MPF), `APP12` (Ducky), `APP0` JFXX, `COM` and Photoshop `APP13`
+ * (IPTC and its thumbnail) go. Removing an ICC profile can change colour management in a viewer
+ * that relied on it; that rendering trade-off is the accepted cost of removing the profile.
  */
 internal object JpegSanitizer {
     /** The tag that says which way up the picture is. */
@@ -69,6 +69,13 @@ internal object JpegSanitizer {
 
     /** The marker of an `APP13` segment, which carries Photoshop IRB / IPTC and its thumbnail. */
     private const val APP13_MARKER = 0xED
+
+    /** Markers of the remaining identity-bearing segments: ICC/APP2, Samsung APP5, Ducky APP12, COM. */
+    private val REMOVED_MARKERS = setOf(0xE2, 0xE5, 0xEC, 0xFE)
+
+    /** `APP0` is kept for JFIF, but a JFXX thumbnail (`JFXX\0`) is removed with it. */
+    private const val APP0_MARKER = 0xE0
+    private val JFXX_HEADER = "JFXX\u0000".toByteArray(Charsets.US_ASCII)
 
     /** The `0xFF` that opens every marker. */
     private const val MARKER = 0xFF
@@ -126,15 +133,26 @@ internal object JpegSanitizer {
                 )
 
         val out = Buffer()
+        writeSanitizedHeader(bytes, segments, out)
+        // The scan and everything behind it: the picture, byte for byte.
+        out.write(bytes, scan.offset, bytes.size - scan.offset)
+        sink.writeAll(out)
+        sink.writeAll(source)
+    }
+
+    private fun writeSanitizedHeader(
+        bytes: ByteArray,
+        segments: List<JpegSegment>,
+        out: Buffer,
+    ) {
         // The `SOI` is not a segment the walk reports: it is the two bytes every JPEG opens with,
         // and they are copied like everything else.
         out.write(bytes, 0, SOI_LENGTH)
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
             val isApp1 = segment.marker == APP1_MARKER
-            val isApp13 = segment.marker == APP13_MARKER
-            // Exif/XMP `APP1` and the whole Photoshop `APP13` go. Other segments are somebody
-            // else's data and stay.
+            // Exif/XMP `APP1` and the identity-bearing `APP13`/`APP2`/`APP5`/`APP12`/JFXX/COM go;
+            // `APP14` (Adobe colour transform) and JFIF `APP0` stay.
             when {
                 isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
@@ -145,15 +163,19 @@ internal object JpegSanitizer {
                 }
                 isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
                 isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
-                isApp13 -> Unit
+                shouldDropSegment(segment, bytes) -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
-        // The scan and everything behind it: the picture, byte for byte.
-        out.write(bytes, scan.offset, bytes.size - scan.offset)
-        sink.writeAll(out)
-        sink.writeAll(source)
     }
+
+    private fun shouldDropSegment(
+        segment: JpegSegment,
+        bytes: ByteArray,
+    ): Boolean =
+        segment.marker == APP13_MARKER ||
+            segment.marker in REMOVED_MARKERS ||
+            (segment.marker == APP0_MARKER && bytes.startsWithAt(segment, JFXX_HEADER))
 
     /**
      * The header of the file, read until the marker that starts the scan shows up.

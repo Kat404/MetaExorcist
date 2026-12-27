@@ -19,8 +19,9 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   zeroed `free` box and its samples in `mdat` are zeroed.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
-- The JPEG engine: it strips the Exif and XMP blocks, the Photoshop `APP13` block (IPTC and its
-  thumbnail), keeps the orientation, and copies the picture through byte for byte.
+- The JPEG engine: it strips Exif/XMP, Photoshop `APP13` (IPTC + thumbnail), Samsung `APP5`,
+  `APP2` (ICC/MPF), Ducky `APP12`, `APP0` JFXX and `COM`; it keeps `APP14`, JFIF `APP0` and the
+  orientation, and copies the picture through byte for byte.
 - QA layers that are **gates**, not meters: the image gate (`qa-image`), the differential oracle
   (`qa-oracle`), the permissions gate (`qa-manifest`), the SEI ceiling (`qa-sei`) and the acceptance
   matrix (`qa-acceptance`).

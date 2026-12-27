@@ -105,7 +105,7 @@ class JpegSanitizerContractTest {
     }
 
     @Test
-    fun `COM and APP2 survive untouched while APP13 goes`() {
+    fun `COM, APP2 and APP13 go together`() {
         val jpeg =
             JpegTestData.jpeg(
                 JpegTestData.segment(COM, "a plain comment".toByteArray()),
@@ -119,9 +119,9 @@ class JpegSanitizerContractTest {
 
         val clean = sanitized(jpeg)
 
-        assertTrue(clean.containsBytes("a plain comment".toByteArray()), "a comment is not read")
+        assertFalse(clean.containsBytes("a plain comment".toByteArray()), "COM goes")
         assertFalse(clean.containsBytes("Photoshop 3.0 data".toByteArray()), "the Photoshop block goes")
-        assertTrue(clean.containsBytes("ICC_PROFILE".toByteArray()), "the ICC profile is not read")
+        assertFalse(clean.containsBytes("ICC_PROFILE".toByteArray()), "the ICC profile goes")
         assertFalse(clean.containsBytes("MetaExorcist".toByteArray()), "but the camera's name is")
         assertEquals(6, orientationOf(clean))
     }
@@ -137,19 +137,18 @@ class JpegSanitizerContractTest {
     }
 
     @Test
-    fun `a segment that only looks like Exif is left alone`() {
-        // An `APP2` that happens to begin with the Exif words is somebody else's data: only an
-        // `APP1` is inspected, and the KDoc of the engine says exactly that.
+    fun `an APP14 that only looks like Exif is left alone`() {
+        // An `APP14` that happens to begin with the Exif words is not an `APP1`; `APP14` is kept.
         val jpeg =
             JpegTestData.jpeg(
-                JpegTestData.segment(APP2, JpegTestData.exifWords() + ByteArray(8)),
+                JpegTestData.segment(APP14, JpegTestData.exifWords() + ByteArray(8)),
             )
 
         val clean = sanitized(jpeg)
 
         assertTrue(
             clean.containsBytes(JpegTestData.exifWords()),
-            "an APP2 is not an Exif block, and it does not go",
+            "an APP14 is not an Exif block, and it does not go",
         )
     }
 
@@ -274,6 +273,9 @@ class JpegSanitizerContractTest {
 
         /** The `APP13` marker, where the Photoshop block lives. */
         const val APP13: Int = 0xED
+
+        /** The `APP14` marker, Adobe's colour transform, which is kept. */
+        const val APP14: Int = 0xEE
 
         /** The `COM` marker, where a comment lives. */
         const val COM: Int = 0xFE
