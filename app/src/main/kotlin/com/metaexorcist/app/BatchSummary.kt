@@ -17,13 +17,13 @@ data class BatchItem(
  */
 object BatchSummary {
     fun of(items: List<BatchItem>): String {
-        if (items.isEmpty()) return NO_FILES
+        if (items.isEmpty()) return AppText.text("summary_no_files")
         val cleaned = items.count { it.result is CleanResult.Cleaned }
         val header =
             if (cleaned == items.size) {
-                "Se han limpiado los metadatos de ${files(items.size)}."
+                AppText.text("summary_all_cleaned", files(items.size))
             } else {
-                "Se han limpiado $cleaned de ${files(items.size)}."
+                AppText.text("summary_partial", cleaned, files(items.size))
             }
         val problems =
             items.mapIndexedNotNull { index, item ->
@@ -35,14 +35,16 @@ object BatchSummary {
                     }
                 problem?.let {
                     val output =
-                        item.outputName?.takeIf { name -> name != item.name }?.let { name -> " -> $name" } ?: ""
-                    "${index + 1}. ${item.name}$output: $it"
+                        item.outputName
+                            ?.takeIf { name -> name != item.name }
+                            ?.let { name -> AppText.text("summary_output_arrow", name) }
+                            .orEmpty()
+                    AppText.text("summary_problem_line", index + 1, item.name, output, it)
                 }
             }
         return if (problems.isEmpty()) header else "$header\n" + problems.joinToString("\n")
     }
 
-    private fun files(count: Int): String = if (count == 1) "1 archivo" else "$count archivos"
-
-    private const val NO_FILES = "No se ha seleccionado ningún archivo."
+    private fun files(count: Int): String =
+        if (count == 1) AppText.text("file_count_one") else AppText.text("file_count_many", count)
 }

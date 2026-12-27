@@ -27,11 +27,11 @@ object UserMessage {
      */
     fun of(failure: Throwable): String =
         when (failure) {
-            is SanitizationException.UnsupportedFormat -> UNSUPPORTED
+            is SanitizationException.UnsupportedFormat -> AppText.text("message_unsupported")
             is SanitizationException.FormatNotYetSupported -> notYetSupported(failure.format)
-            is SanitizationException.MalformedFile -> MALFORMED
-            is SanitizationException.ReadFailed -> READ_FAILED
-            else -> UNEXPECTED
+            is SanitizationException.MalformedFile -> AppText.text("message_malformed")
+            is SanitizationException.ReadFailed -> AppText.text("message_read_failed")
+            else -> AppText.text("message_unexpected")
         }
 
     /**
@@ -67,15 +67,15 @@ object UserMessage {
         }
 
     /** The message for a replacement the provider refused to let us write (S11). */
-    fun notWritable(): String = NOT_WRITABLE
+    fun notWritable(): String = AppText.text("message_not_writable")
 
     /** The message for a success: what was cleaned, by name. */
     fun of(format: FileFormat): String =
         when (format) {
-            FileFormat.JPEG -> "Se han limpiado los metadatos de la foto."
-            FileFormat.ISO_BMFF -> "Se han limpiado los metadatos del vídeo."
-            FileFormat.HEIF -> "Se han limpiado los metadatos de la foto HEIC."
-            FileFormat.UNKNOWN -> "No se reconoce el formato del fichero, así que no se ha cambiado nada."
+            FileFormat.JPEG -> AppText.text("message_cleaned_jpeg")
+            FileFormat.ISO_BMFF -> AppText.text("message_cleaned_video")
+            FileFormat.HEIF -> AppText.text("message_cleaned_heic")
+            FileFormat.UNKNOWN -> AppText.text("message_unknown_format")
         }
 
     /**
@@ -94,23 +94,5 @@ object UserMessage {
         }
 
     private fun notYetSupported(format: FileFormat): String =
-        "El formato ${format.name} está reconocido, pero todavía no se puede limpiar, así que no se " +
-            "ha cambiado nada."
-
-    private const val UNSUPPORTED =
-        "No se reconoce el formato de este archivo a partir de sus primeros bytes, así que no se ha " +
-            "cambiado nada. MetaExorcist limpia JPEG, MP4/MOV y HEIC."
-
-    private const val MALFORMED =
-        "Este archivo no está bien formado, así que no se ha cambiado nada."
-
-    private const val READ_FAILED =
-        "No se ha podido leer ni escribir este archivo, así que no se ha cambiado nada."
-
-    private const val UNEXPECTED =
-        "Algo ha fallado de una forma que no esperábamos, así que no se ha cambiado nada."
-
-    private const val NOT_WRITABLE =
-        "El proveedor de archivos no permite escribir en este documento, así que se ha saltado sin " +
-            "cambiar nada."
+        AppText.text("message_format_not_supported", format.name)
 }

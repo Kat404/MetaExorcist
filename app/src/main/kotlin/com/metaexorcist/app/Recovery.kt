@@ -36,9 +36,11 @@ class RecoveryTracker(
             if (pending.isEmpty()) {
                 null
             } else {
-                val list = pending.values.distinct().sorted().joinToString(", ") { "«$it»" }
-                "La aplicación se cerró durante una limpieza anterior: comprueba $list; " +
-                    "puede estar incompleto o sin limpiar."
+                val list =
+                    pending.values.distinct().sorted().joinToString(", ") {
+                        AppText.text("recovery_file_quote", it)
+                    }
+                AppText.text("recovery_notice", list)
             }
         }
 
@@ -67,7 +69,7 @@ class RecoveryTracker(
         /** The failure shown when the recovery record could not be saved, so nothing was changed. */
         fun recordFailure(): CleanResult.Failed =
             CleanResult.Failed(
-                "No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.",
+                AppText.text("recovery_record_failed"),
                 domain = true,
             )
     }

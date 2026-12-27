@@ -82,7 +82,7 @@ class MainViewModel(
         )
 
     @Volatile
-    private var recoveryNotice: String? = recovery.initialNotice()
+    private var recoveryNotice: String? = null
 
     private var flow: BatchFlow? = null
     private var batchMode: SaveMode = SaveMode.COPY
@@ -100,7 +100,9 @@ class MainViewModel(
     var onState: ((MainState) -> Unit)? = null
 
     init {
+        AppText.provider = AndroidStringsProvider(application)
         Staging.cleanOrphans(stagingDir)
+        recoveryNotice = recovery.initialNotice()
         recoveryNotice?.let { state = MainState.Done(it) }
     }
 
@@ -161,7 +163,7 @@ class MainViewModel(
         if (tree == null) {
             flow?.cancelled()
             pendingUris = emptyMap()
-            publish(MainState.Done("No se ha elegido ninguna carpeta, así que no se ha cambiado nada."))
+            publish(MainState.Done(AppText.text("message_no_folder_chosen")))
             return
         }
         val ids = flow?.destinationChosen() ?: emptyList()
@@ -171,7 +173,7 @@ class MainViewModel(
             publish(MainState.Idle)
             return
         }
-        publish(MainState.Cleaning(CLEANING))
+        publish(MainState.Cleaning(AppText.text("message_cleaning")))
         worker.execute { copyBatch(tree, uris) }
     }
 
@@ -222,7 +224,7 @@ class MainViewModel(
             if (uris.isEmpty()) {
                 publish(MainState.Idle)
             } else {
-                publish(MainState.Cleaning(CLEANING))
+                publish(MainState.Cleaning(AppText.text("message_cleaning")))
                 worker.execute { replaceLoop(uris) }
             }
             false
@@ -377,7 +379,6 @@ class MainViewModel(
 
     private companion object {
         const val TAG = "MetaExorcist"
-        const val CLEANING = "Limpiando…"
         const val KEY_PENDING_IDS = "pending-ids"
         const val KEY_PENDING_MODE = "pending-mode"
         const val KEY_AWAITING_FOLDER = "awaiting-folder"
