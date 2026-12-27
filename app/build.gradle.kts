@@ -9,6 +9,22 @@ plugins {
     id("org.jetbrains.kotlin.android")
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.aboutlibraries)
+}
+
+aboutLibraries {
+    offlineMode = true
+    collect {
+        configPath = file("../config")
+        fetchRemoteLicense = false
+        fetchRemoteFunding = false
+        filterVariants.addAll("release")
+        includePlatform = false
+    }
+    export {
+        variant = "release"
+        outputFile = layout.projectDirectory.file("src/main/res/raw/aboutlibraries.json")
+    }
 }
 
 android {

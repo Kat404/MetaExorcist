@@ -23,6 +23,7 @@ jqwik = "1.10.2"
 # applying them per module without a version is what puts them there. See odd/tasks/app-blocker.md.
 agp = "8.13.2"
 androidx-activity = "1.11.0"
+aboutlibraries = "13.1.0"
 
 [libraries]
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
@@ -43,3 +44,4 @@ detekt = { id = "dev.detekt", version.ref = "detekt" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin", version.ref = "aboutlibraries" }

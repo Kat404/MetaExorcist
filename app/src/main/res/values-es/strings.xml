@@ -35,4 +35,10 @@
     <string name="recovery_record_failed">No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.</string>
     <string name="copy_delete_failed">%1$s\nNo se ha podido borrar el archivo de salida sin resultado: %2$s.</string>
     <string name="display_name_fallback">archivo</string>
+    <string name="licenses_button">Licencias</string>
+    <string name="licenses_title">Licencias de terceros</string>
+    <string name="licenses_intro">MetaExorcist se publica bajo The Unlicense. Componentes de terceros:</string>
+    <string name="licenses_component">%1$s %2$s (%3$s)</string>
+    <string name="licenses_license_heading">Licencia: %1$s</string>
+    <string name="licenses_load_error">No se ha podido cargar la información de licencias.</string>
 </resources>

@@ -35,4 +35,10 @@
     <string name="recovery_record_failed">The recovery record could not be saved, so nothing was cleaned.</string>
     <string name="copy_delete_failed">%1$s\nThe output file without a result could not be deleted: %2$s.</string>
     <string name="display_name_fallback">file</string>
+    <string name="licenses_button">Licenses</string>
+    <string name="licenses_title">Third-party licenses</string>
+    <string name="licenses_intro">MetaExorcist is released under the Unlicense. Third-party components:</string>
+    <string name="licenses_component">%1$s %2$s (%3$s)</string>
+    <string name="licenses_license_heading">License: %1$s</string>
+    <string name="licenses_load_error">The license information could not be loaded.</string>
 </resources>
