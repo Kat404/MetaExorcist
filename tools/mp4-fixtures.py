@@ -424,6 +424,34 @@ def make_top_level_metadata(src: bytes) -> bytes:
     )
 
 
+def make_gopro_app6_jpeg(jpg: bytes) -> bytes:
+    """Inserta un APP6 `GoPro\\0` con GPMF/GPS simulado tras el SOI del JPEG."""
+    if not jpg.startswith(b"\xff\xd8"):
+        raise ValueError("el JPEG base debe empezar por SOI")
+    payload = b"GoPro\x00" + b"GPMF" + b"GOPRO-GPS-SECRET!"
+    app6 = b"\xff\xe6" + struct.pack(">H", len(payload) + 2) + payload
+    return jpg[:2] + app6 + jpg[2:]
+
+
+def make_novatek_freegps(src: bytes) -> bytes:
+    """Añade un bloque `freeGPS ` de 128 bytes al final de `mdat` (sin tocar las muestras)."""
+    top = [(p, o, s, h) for p, o, s, h in boxes(src, 0, len(src)) if len(p) == 1]
+    mdat = next((o, s, h) for p, o, s, h in top if p[-1] == "mdat")
+    moov = next((o, s, h) for p, o, s, h in top if p[-1] == "moov")
+    mdat_off, mdat_size, mdat_hdr = mdat
+    moov_off, moov_size, _ = moov
+    if moov_off + moov_size != len(src):
+        raise ValueError("este fixture asume que moov es la última caja")
+    if mdat_hdr != 8:
+        raise ValueError(f"mdat con cabecera de {mdat_hdr} bytes, se esperaba 8")
+    block_size = 128
+    nmea = b"GNRMC,190760.00,A,1904.560,N,09925.032,W,0.0,0.0,020124,,,A"
+    body = b"freeGPS " + nmea
+    block = struct.pack(">I", block_size) + body + bytes(block_size - 4 - len(body))
+    payload = src[mdat_off + mdat_hdr : mdat_off + mdat_size] + block
+    return splice(src, [(mdat_off, mdat_off + mdat_size, mkbox(b"mdat", payload))])
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -576,7 +604,29 @@ def main() -> int:
     )
     decodes(top_meta)
 
-    print("\nCinco derivados listos.")
+    jpeg_src_path = gen / "gps-ifd0.jpg"
+    if not jpeg_src_path.exists():
+        raise SystemExit(
+            f"[FAIL] falta {jpeg_src_path}; corre antes tools/generate-fixtures.sh"
+        )
+    gopro = gen / "gopro-app6.jpg"
+    gopro.write_bytes(make_gopro_app6_jpeg(jpeg_src_path.read_bytes()))
+    check(
+        "gopro-app6.jpg: APP6 GoPro con GPMF/GPS simulado",
+        b"GoPro\x00" in gopro.read_bytes()
+        and b"GOPRO-GPS-SECRET!" in gopro.read_bytes(),
+    )
+
+    novatek = gen / "novatek-freegps.mp4"
+    novatek.write_bytes(make_novatek_freegps(moov_src_path.read_bytes()))
+    check(
+        "novatek-freegps.mp4: bloque freeGPS con GNRMC dentro del mdat",
+        novatek.read_bytes().count(b"freeGPS ") == 1
+        and novatek.read_bytes().count(b"GNRMC,") == 1,
+    )
+    decodes(novatek)
+
+    print("\nSiete derivados listos.")
     return 0
 
 

@@ -19,6 +19,7 @@ internal class StreamingCopyState(
     private val sink: BufferedSink,
     private val spoolPrefix: String,
     private val topLevelMetadataTypes: Set<String>,
+    private val zeroFreeGps: Boolean = false,
 ) {
     var sourceOffset: Long = 0L
 
@@ -51,7 +52,7 @@ internal class StreamingCopyState(
     fun drainSpool(zeroRanges: List<SampleRange>) {
         val active = spool ?: return
         try {
-            active.drainTo(sink, zeroRanges)
+            active.drainTo(sink, zeroRanges, zeroFreeGps)
             deleteSpoolFile(active.file)
             spool = null
         } catch (failure: IOException) {
@@ -102,6 +103,11 @@ internal class StreamingCopyState(
         totalBytes: Long,
     ) {
         try {
+            if (header.type == TYPE_MDAT && !header.extendsToEnd) {
+                active.mdatRanges.add(
+                    SampleRange(boxStart + header.headerSize, boxStart + header.declaredSize),
+                )
+            }
             val copied = SampleRanges.copy(source, active.sink, totalBytes, boxStart, emptyList())
             active.writtenBytes += copied
             sourceOffset += copied
@@ -139,7 +145,12 @@ internal class StreamingCopyState(
         totalBytes: Long,
         zeroRanges: List<SampleRange>,
     ) {
-        val copied = SampleRanges.copy(source, sink, totalBytes, boxStart, zeroRanges)
+        val copied =
+            if (zeroFreeGps && header.type == TYPE_MDAT) {
+                MdatFreeGps.copy(source, sink, totalBytes, boxStart, zeroRanges)
+            } else {
+                SampleRanges.copy(source, sink, totalBytes, boxStart, zeroRanges)
+            }
         sourceOffset += copied
         recordUnboundedMdat(header, boxStart)
     }

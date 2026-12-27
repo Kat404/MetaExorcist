@@ -25,17 +25,18 @@ The engine works with the ISO-BMFF format (MP4, MOV, 3GP) and removes from its `
 | The whole `meta` and `udta` boxes | by construction: nothing that is not video survives |
 | Top-level `meta`/`udta`/`uuid` and any `uuid` (XMP) inside `moov` | replaced by a same-length zeroed `free` box, so every later offset stays where it was |
 | Telemetry tracks (`gpmd`, `djmd`, `mett`, `subt` handler) | the `trak` becomes a zeroed `free` box and its samples in `mdat` are zeroed |
+| GoPro APP6 GPMF and Novatek `freeGPS` blocks | GoPro `APP6` is stripped; `freeGPS` blocks inside `mdat` are zeroed in place (same length) |
 
 And it does it without touching the frames: `mdat` is copied byte for byte except the telemetry
-sample ranges, which are zeroed, and the offset tables (`stco`/`co64`) stay identical to the
-original's. The video that comes out plays the same as the one that went in — that is not a promise,
+sample ranges and Novatek `freeGPS` blocks, which are zeroed in place, and the offset tables
+(`stco`/`co64`) stay identical to the original's. The video that comes out plays the same as the one that went in — that is not a promise,
 `framemd5` checks it on every gate run.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
 and its extended form go, and in place of the Exif block a fresh one comes back carrying nothing
 but the orientation tag — the tag that says which way up the picture is, without which every
-viewer outside this tool shows it sideways. The picture itself, from the `SOS` onward, is byte for
-byte the same file.
+viewer outside this tool shows it sideways. A GoPro `APP6` GPMF segment is stripped too. The
+picture itself, from the `SOS` onward, is byte for byte the same file.
 
 For HEIC/HEIF photos it removes the `Exif` item and the XMP `mime` item (`content_type`
 `application/rdf+xml`, parameters and case ignored; an unrecognized `mime` item is refused rather

@@ -21,7 +21,9 @@ not a collateral bug.
 | Low | A visual or accessibility regression | 60 days |
 
 A file that comes out of MetaExorcist **still** carrying GPS is a critical bug, even when the user
-chose to share it. That is the product's contract.
+chose to share it. That is the product's contract; in-band telemetry (GoPro `APP6`, Novatek
+`freeGPS` in `mdat`) is stripped or zeroed in place, and a malformed block is refused rather than
+reported clean.
 
 ## What is NOT accepted, by design
 

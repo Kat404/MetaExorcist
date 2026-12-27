@@ -200,6 +200,20 @@ def telemetry_span(mdat: bytes):
     return min(starts), max(ends)
 
 
+def free_gps_spans(mdat: bytes):
+    """Every (start, end) of a `size + freeGPS ` block inside mdat, if any."""
+    spans = []
+    marker = b"freeGPS "
+    at = mdat.find(marker)
+    while at >= 4:
+        size = int.from_bytes(mdat[at - 4 : at], "big")
+        if size < 12 or at - 4 + size > len(mdat):
+            return None
+        spans.append((at - 4, at - 4 + size))
+        at = mdat.find(marker, at - 4 + size)
+    return spans
+
+
 def criterion_6_mdat_copied_verbatim():
     """An mdat without SEI or telemetry is copied byte for byte; telemetry zeroes only its samples."""
     for orig in sorted(QA.glob("orig-*.mp4")):
@@ -224,6 +238,14 @@ def criterion_6_mdat_copied_verbatim():
                     return False, f"{clean.name}: mdat outside telemetry changed"
                 if any(clean_mdat[start:end]):
                     return False, f"{clean.name}: telemetry samples not zeroed"
+                continue
+            free_spans = free_gps_spans(original_mdat)
+            if free_spans:
+                expected = bytearray(original_mdat)
+                for start, end in free_spans:
+                    expected[start:end] = bytes(end - start)
+                if bytes(expected) != clean_mdat:
+                    return False, f"{clean.name}: mdat differs outside freeGPS blocks"
                 continue
             if original_mdat != clean_mdat:
                 return False, f"{clean.name}: mdat differs"

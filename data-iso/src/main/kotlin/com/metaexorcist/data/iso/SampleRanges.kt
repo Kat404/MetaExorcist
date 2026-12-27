@@ -106,7 +106,7 @@ internal object SampleRanges {
         return copied
     }
 
-    private fun nextRangeAtOrAfter(
+    internal fun nextRangeAtOrAfter(
         ranges: List<SampleRange>,
         position: Long,
     ): Int {
@@ -119,7 +119,7 @@ internal object SampleRanges {
         return low
     }
 
-    private fun zeroOverlaps(
+    internal fun zeroOverlaps(
         chunk: ByteArray,
         chunkStart: Long,
         length: Int,
