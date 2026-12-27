@@ -13,8 +13,10 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - The Android screen and flow: SAF picker, one confirmation modal per batch, copy mode
   (`-cleaned`) and replacement mode (skips non-writable files and reports why), persistent
   recovery notices, and a persistent copy-mode modal-skip preference.
-- HEIC/HEIF (`ISO-1.7`): removes the `Exif` and XMP items from `meta`, zeroes their bytes in
-  `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
+- HEIC/HEIF (`ISO-1.7`): removes the `Exif` and XMP items and auxiliary items referenced by
+  `auxl`/`thmb` (depth map, HDR gain map, thumbnail) from `meta`, zeroes their bytes in
+  `mdat`/`idat`, pads `meta` with a same-length `free` box in both reading routes, and refuses an
+  unclassified item type or a file with no retained image item.
 - Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
   zeroed `free` box and its samples in `mdat` are zeroed.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
