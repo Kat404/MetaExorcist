@@ -17,6 +17,8 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
 - Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
   zeroed `free` box and its samples in `mdat` are zeroed.
+- In-band telemetry: GoPro `APP6` GPMF segments in JPEG are stripped, and Novatek `freeGPS` blocks
+  inside `mdat` are zeroed in place (same length); malformed blocks are refused.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture

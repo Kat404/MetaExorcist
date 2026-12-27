@@ -137,7 +137,8 @@ object IsoBmffFileSanitizer {
                 box.type in TOP_LEVEL_METADATA_TYPES ->
                     writeReplacedMetadataBox(box, input.size - box.offset, sink)
                 moov == null -> {
-                    copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
+                    val isMdat = box.type == TYPE_MDAT
+                    copyRange(input, box, sink, if (isMdat) ranges else emptyList(), freeGps = isMdat)
                 }
                 else -> {
                     IsoBmffBox.write(moov, sink)
@@ -167,7 +168,7 @@ private class StreamingFilePass(
     private val source: BufferedSource,
     private val sink: BufferedSink,
 ) {
-    private val copier = StreamingCopyState(source, sink, SPOOL_PREFIX, TOP_LEVEL_METADATA_TYPES)
+    private val copier = StreamingCopyState(source, sink, SPOOL_PREFIX, TOP_LEVEL_METADATA_TYPES, zeroFreeGps = true)
     private var sanitizedMoov = false
     private var fragmented = false
     private var moovCount = 0
@@ -228,17 +229,49 @@ internal class Spool(
 ) {
     var writtenBytes: Long = 0
 
+    /** `mdat` payload ranges inside the spooled stretch, relative to the original file offsets. */
+    val mdatRanges: MutableList<SampleRange> = mutableListOf()
+
     fun drainTo(
         output: BufferedSink,
         zeroRanges: List<SampleRange>,
+        freeGps: Boolean = false,
     ) {
         try {
             sink.close()
             file.source().buffer().use { spooled ->
-                SampleRanges.copy(spooled, output, writtenBytes, startOffset, zeroRanges)
+                if (freeGps) {
+                    copyWithFreeGps(spooled, output, zeroRanges)
+                } else {
+                    SampleRanges.copy(spooled, output, writtenBytes, startOffset, zeroRanges)
+                }
             }
         } catch (failure: IOException) {
             throw spoolFailure(failure)
+        }
+    }
+
+    /** Copies only the `mdat` payloads through the freeGPS zeroer; the rest stays byte for byte. */
+    private fun copyWithFreeGps(
+        spooled: okio.BufferedSource,
+        output: BufferedSink,
+        zeroRanges: List<SampleRange>,
+    ) {
+        val spoolEnd = startOffset + writtenBytes
+        var cursor = startOffset
+        for (range in mdatRanges.sortedBy { it.start }) {
+            val start = maxOf(range.start, startOffset)
+            val end = minOf(range.endExclusive, spoolEnd)
+            if (end <= cursor || start >= spoolEnd) continue
+            if (start > cursor) {
+                SampleRanges.copy(spooled, output, start - cursor, cursor, zeroRanges)
+                cursor = start
+            }
+            MdatFreeGps.copy(spooled, output, end - cursor, cursor, zeroRanges)
+            cursor = end
+        }
+        if (cursor < spoolEnd) {
+            SampleRanges.copy(spooled, output, spoolEnd - cursor, cursor, zeroRanges)
         }
     }
 }
@@ -311,9 +344,14 @@ internal fun copyRange(
     box: LocatedBox,
     sink: BufferedSink,
     zeroRanges: List<SampleRange>,
+    freeGps: Boolean = false,
 ) {
     val source = input.openAt(box.offset, box.totalSize).buffer()
-    SampleRanges.copy(source, sink, box.totalSize, box.offset, zeroRanges)
+    if (freeGps) {
+        MdatFreeGps.copy(source, sink, box.totalSize, box.offset, zeroRanges)
+    } else {
+        SampleRanges.copy(source, sink, box.totalSize, box.offset, zeroRanges)
+    }
 }
 
 /**

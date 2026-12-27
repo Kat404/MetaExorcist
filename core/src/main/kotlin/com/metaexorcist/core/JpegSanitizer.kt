@@ -67,6 +67,12 @@ internal object JpegSanitizer {
     /** The marker of the segment that carries both Exif and XMP. */
     private const val APP1_MARKER = JpegSegments.APP1
 
+    /** The marker of an `APP6` segment, where GoPro stores its GPMF metadata. */
+    private const val APP6_MARKER = 0xE6
+
+    /** The GoPro APP6 header (`GoPro\0`); other APP6 payloads are left alone. */
+    private val GOPRO_HEADER = "GoPro\u0000".toByteArray(Charsets.US_ASCII)
+
     /** The `0xFF` that opens every marker. */
     private const val MARKER = 0xFF
 
@@ -129,8 +135,10 @@ internal object JpegSanitizer {
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
             val isApp1 = segment.marker == APP1_MARKER
-            // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
-            // but is not one — an `APP2`, a comment — is somebody else's data and stays.
+            val isGopro = segment.marker == APP6_MARKER && bytes.startsWithAt(segment, GOPRO_HEADER)
+            // Only Exif/XMP `APP1` and GoPro GPMF `APP6` are inspected. A segment that happens to
+            // begin with the Exif words but is not one — an `APP2`, a comment — is somebody else's
+            // data and stays.
             when {
                 isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
@@ -141,6 +149,7 @@ internal object JpegSanitizer {
                 }
                 isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
                 isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
+                isGopro -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
