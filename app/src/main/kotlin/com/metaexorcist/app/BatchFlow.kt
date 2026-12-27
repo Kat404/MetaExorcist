@@ -71,14 +71,13 @@ object CONFIRMATION {
         count: Int,
         mode: SaveMode,
     ): String {
-        val files = if (count == 1) "1 archivo" else "$count archivos"
-        return when (mode) {
-            SaveMode.COPY ->
-                "Se quitarán los metadatos de $files y se guardará una copia limpia de cada uno. " +
-                    "Los originales no se modifican."
-            SaveMode.REPLACEMENT ->
-                "Se quitarán los metadatos de $files y se reemplazará el contenido original de cada " +
-                    "uno. Esto no se puede deshacer."
-        }
+        val files =
+            if (count == 1) {
+                AppText.text("file_count_one")
+            } else {
+                AppText.text("file_count_many", count)
+            }
+        val key = if (mode == SaveMode.COPY) "confirm_copy" else "confirm_replace"
+        return AppText.text(key, files)
     }
 }

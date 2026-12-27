@@ -158,7 +158,7 @@ class CopyFile(
         return Outcome(
             actualName,
             CleanResult.Failed(
-                "${failure.message}\nNo se ha podido borrar el archivo de salida sin resultado: $actualName.",
+                AppText.text("copy_delete_failed", failure.message, actualName),
                 domain = true,
             ),
         )
@@ -181,7 +181,7 @@ class CopyFile(
         return Outcome(
             actualName,
             CleanResult.Failed(
-                "${failure.message}\nNo se ha podido borrar el archivo de salida sin resultado: $actualName.",
+                AppText.text("copy_delete_failed", failure.message, actualName),
                 failure.domain,
             ),
         )

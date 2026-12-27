@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">MetaExorcist</string>
+    <string name="mode_copy">Clean copy (recommended)</string>
+    <string name="mode_replace">Replace the original (overwrites it)</string>
+    <string name="choose_files">Choose files</string>
+    <string name="skip_confirmation">Settings: skip confirmation in copy mode</string>
+    <string name="dialog_title">Clean metadata?</string>
+    <string name="action_clean">Clean</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="prompt">Choose one or more files to clean their metadata.</string>
+    <string name="message_cleaning">Cleaning…</string>
+    <string name="message_no_folder_chosen">No folder was chosen, so nothing was changed.</string>
+    <string name="file_count_one">1 file</string>
+    <string name="file_count_many">%1$d files</string>
+    <string name="confirm_copy">The metadata will be removed from %1$s and a clean copy of each will be saved. The originals are not modified.</string>
+    <string name="confirm_replace">The metadata will be removed from %1$s and the original content of each will be replaced. This cannot be undone.</string>
+    <string name="summary_all_cleaned">Cleaned metadata from %1$s.</string>
+    <string name="summary_partial">Cleaned %1$d of %2$s.</string>
+    <string name="summary_problem_line">%1$d. %2$s%3$s: %4$s</string>
+    <string name="summary_output_arrow"> -&gt; %1$s</string>
+    <string name="summary_no_files">No file was selected.</string>
+    <string name="message_format_not_supported">The format %1$s is recognized, but it cannot be cleaned yet, so nothing was changed.</string>
+    <string name="message_unsupported">The format of this file is not recognized from its first bytes, so nothing was changed. MetaExorcist cleans JPEG, MP4/MOV and HEIC.</string>
+    <string name="message_malformed">This file is not well formed, so nothing was changed.</string>
+    <string name="message_read_failed">This file could not be read or written, so nothing was changed.</string>
+    <string name="message_unexpected">Something failed in a way we did not expect, so nothing was changed.</string>
+    <string name="message_not_writable">The file provider does not allow writing to this document, so it was skipped without changes.</string>
+    <string name="message_cleaned_jpeg">The photo metadata was cleaned.</string>
+    <string name="message_cleaned_video">The video metadata was cleaned.</string>
+    <string name="message_cleaned_heic">The HEIC photo metadata was cleaned.</string>
+    <string name="message_unknown_format">The file format is not recognized, so nothing was changed.</string>
+    <string name="recovery_notice">The app closed during a previous cleaning: check %1$s; it may be incomplete or not cleaned.</string>
+    <string name="recovery_file_quote">“%1$s”</string>
+    <string name="recovery_record_failed">The recovery record could not be saved, so nothing was cleaned.</string>
+    <string name="copy_delete_failed">%1$s\nThe output file without a result could not be deleted: %2$s.</string>
+    <string name="display_name_fallback">file</string>
+</resources>

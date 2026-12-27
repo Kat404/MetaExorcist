@@ -5,11 +5,9 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -71,7 +69,8 @@ class MainActivity : ComponentActivity() {
             } ?: SaveMode.COPY
         settings = PreferenceConsentSettings(applicationContext)
         onBackPressedDispatcher.addCallback(this, backBlocker)
-        setContentView(buildScreen())
+        setContentView(R.layout.activity_main)
+        bindViews()
         model.restoreState(savedInstanceState, settings)
     }
 
@@ -97,69 +96,21 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun buildScreen(): View {
-        val padding = (16 * resources.displayMetrics.density).toInt()
-        val layout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(padding, padding, padding, padding)
-            }
-        layout.addView(
-            TextView(this).apply {
-                text = "MetaExorcist"
-                textSize = TITLE_TEXT_SIZE
-            },
-        )
-        status = TextView(this).apply { textSize = STATUS_TEXT_SIZE }
-        // The report gets the space that is left and scrolls; the controls below stay reachable
-        // even when a batch reports hundreds of failures.
-        val reportArea = ScrollView(this)
-        reportArea.addView(status)
-        layout.addView(
-            reportArea,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            ),
-        )
-        progress = ProgressBar(this).apply { visibility = View.GONE }
-        layout.addView(progress)
-        val modes =
-            RadioGroup(this).apply {
-                orientation = RadioGroup.VERTICAL
-            }
-        copyMode =
-            RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Copia limpia (recomendado)"
-            }
-        replaceMode =
-            RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Reemplazar el original (lo sobrescribe)"
-            }
-        modes.addView(copyMode)
-        modes.addView(replaceMode)
+    private fun bindViews() {
+        status = findViewById(R.id.batchReport)
+        progress = findViewById(R.id.progress)
+        choose = findViewById(R.id.chooseFiles)
+        skipConfirmation = findViewById(R.id.skipConfirmation)
+        copyMode = findViewById(R.id.modeCopy)
+        replaceMode = findViewById(R.id.modeReplace)
+        val modes = findViewById<RadioGroup>(R.id.modeGroup)
         modes.check(if (chosenMode == SaveMode.REPLACEMENT) replaceMode.id else copyMode.id)
         modes.setOnCheckedChangeListener { _, checkedId ->
             chosenMode = if (checkedId == replaceMode.id) SaveMode.REPLACEMENT else SaveMode.COPY
         }
-        layout.addView(modes)
-        choose =
-            Button(this).apply {
-                text = "Elegir archivos"
-                setOnClickListener { openInputs.launch(arrayOf("*/*")) }
-            }
-        layout.addView(choose)
-        skipConfirmation =
-            CheckBox(this).apply {
-                text = "Ajustes: omitir la confirmación en modo copia"
-                isChecked = settings.isSkipConfirmationEnabled()
-                setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
-            }
-        layout.addView(skipConfirmation)
-        return layout
+        choose.setOnClickListener { openInputs.launch(arrayOf("*/*")) }
+        skipConfirmation.isChecked = settings.isSkipConfirmationEnabled()
+        skipConfirmation.setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
     }
 
     private fun showDialog(message: String) {
@@ -168,10 +119,10 @@ class MainActivity : ComponentActivity() {
         dialogMessage = message
         dialog =
             AlertDialog.Builder(this)
-                .setTitle("¿Limpiar metadatos?")
+                .setTitle(R.string.dialog_title)
                 .setMessage(message)
-                .setPositiveButton("Limpiar") { _, _ -> onAccepted() }
-                .setNegativeButton("Cancelar") { _, _ -> onCancelled() }
+                .setPositiveButton(R.string.action_clean) { _, _ -> onAccepted() }
+                .setNegativeButton(R.string.action_cancel) { _, _ -> onCancelled() }
                 .setOnCancelListener { onCancelled() }
                 .show()
     }
@@ -194,10 +145,10 @@ class MainActivity : ComponentActivity() {
         when (state) {
             MainState.Idle -> {
                 dismissDialog()
-                show(PROMPT, busy = false)
+                show(getString(R.string.prompt), busy = false)
             }
             is MainState.Confirming -> {
-                status.text = PROMPT
+                status.text = getString(R.string.prompt)
                 progress.visibility = View.GONE
                 setControls(enabled = false)
                 showDialog(state.message)
@@ -232,8 +183,5 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val KEY_MODE = "chosen-mode"
-        const val PROMPT = "Elige uno o varios archivos para limpiar sus metadatos."
-        const val TITLE_TEXT_SIZE = 24f
-        const val STATUS_TEXT_SIZE = 16f
     }
 }

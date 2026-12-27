@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">MetaExorcist</string>
+    <string name="mode_copy">Copia limpia (recomendado)</string>
+    <string name="mode_replace">Reemplazar el original (lo sobrescribe)</string>
+    <string name="choose_files">Elegir archivos</string>
+    <string name="skip_confirmation">Ajustes: omitir la confirmación en modo copia</string>
+    <string name="dialog_title">¿Limpiar metadatos?</string>
+    <string name="action_clean">Limpiar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="prompt">Elige uno o varios archivos para limpiar sus metadatos.</string>
+    <string name="message_cleaning">Limpiando…</string>
+    <string name="message_no_folder_chosen">No se ha elegido ninguna carpeta, así que no se ha cambiado nada.</string>
+    <string name="file_count_one">1 archivo</string>
+    <string name="file_count_many">%1$d archivos</string>
+    <string name="confirm_copy">Se quitarán los metadatos de %1$s y se guardará una copia limpia de cada uno. Los originales no se modifican.</string>
+    <string name="confirm_replace">Se quitarán los metadatos de %1$s y se reemplazará el contenido original de cada uno. Esto no se puede deshacer.</string>
+    <string name="summary_all_cleaned">Se han limpiado los metadatos de %1$s.</string>
+    <string name="summary_partial">Se han limpiado %1$d de %2$s.</string>
+    <string name="summary_problem_line">%1$d. %2$s%3$s: %4$s</string>
+    <string name="summary_output_arrow"> -&gt; %1$s</string>
+    <string name="summary_no_files">No se ha seleccionado ningún archivo.</string>
+    <string name="message_format_not_supported">El formato %1$s está reconocido, pero todavía no se puede limpiar, así que no se ha cambiado nada.</string>
+    <string name="message_unsupported">No se reconoce el formato de este archivo a partir de sus primeros bytes, así que no se ha cambiado nada. MetaExorcist limpia JPEG, MP4/MOV y HEIC.</string>
+    <string name="message_malformed">Este archivo no está bien formado, así que no se ha cambiado nada.</string>
+    <string name="message_read_failed">No se ha podido leer ni escribir este archivo, así que no se ha cambiado nada.</string>
+    <string name="message_unexpected">Algo ha fallado de una forma que no esperábamos, así que no se ha cambiado nada.</string>
+    <string name="message_not_writable">El proveedor de archivos no permite escribir en este documento, así que se ha saltado sin cambiar nada.</string>
+    <string name="message_cleaned_jpeg">Se han limpiado los metadatos de la foto.</string>
+    <string name="message_cleaned_video">Se han limpiado los metadatos del vídeo.</string>
+    <string name="message_cleaned_heic">Se han limpiado los metadatos de la foto HEIC.</string>
+    <string name="message_unknown_format">No se reconoce el formato del fichero, así que no se ha cambiado nada.</string>
+    <string name="recovery_notice">La aplicación se cerró durante una limpieza anterior: comprueba %1$s; puede estar incompleto o sin limpiar.</string>
+    <string name="recovery_file_quote">«%1$s»</string>
+    <string name="recovery_record_failed">No se ha podido guardar el registro de recuperación, así que no se ha limpiado nada.</string>
+    <string name="copy_delete_failed">%1$s\nNo se ha podido borrar el archivo de salida sin resultado: %2$s.</string>
+    <string name="display_name_fallback">archivo</string>
+</resources>
