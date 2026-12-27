@@ -14,6 +14,9 @@ plugins {
     // Kover is declared here, with its version, so the submodules inherit it: a plugin declared with
     // a version in two places is two versions waiting to disagree.
     alias(libs.plugins.kover) apply false
+    // Build-time license metadata for the in-app licenses screen (#121). It is not a runtime
+    // dependency; the generated JSON is committed under app/src/main/res/raw.
+    alias(libs.plugins.aboutlibraries) apply false
 }
 
 // Resolve the test runtime classpath of every module, so the QA image's cache holds everything the

@@ -55,4 +55,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/skip_confirmation" />
+
+    <Button
+        android:id="@+id/licenses"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/licenses_button" />
 </LinearLayout>

@@ -1,6 +1,7 @@
 package com.metaexorcist.app
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -111,6 +112,9 @@ class MainActivity : ComponentActivity() {
         choose.setOnClickListener { openInputs.launch(arrayOf("*/*")) }
         skipConfirmation.isChecked = settings.isSkipConfirmationEnabled()
         skipConfirmation.setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
+        findViewById<Button>(R.id.licenses).setOnClickListener {
+            startActivity(Intent(this, LicensesActivity::class.java))
+        }
     }
 
     private fun showDialog(message: String) {
