@@ -32,10 +32,13 @@ original's. The video that comes out plays the same as the one that went in — 
 `framemd5` checks it on every gate run.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
-and its extended form go, the Photoshop `APP13` block (IPTC and its thumbnail) goes, and in place
-of the Exif block a fresh one comes back carrying nothing but the orientation tag — the tag that
-says which way up the picture is, without which every viewer outside this tool shows it sideways.
-The picture itself, from the `SOS` onward, is byte for byte the same file.
+and its extended form go, and so do Photoshop `APP13` (IPTC and its thumbnail), Samsung `APP5`,
+`APP2` (ICC/MPF), Ducky `APP12`, `APP0` JFXX and `COM`. `APP14` (Adobe colour transform) and JFIF
+`APP0` stay because they affect decoding. Removing an ICC profile can change colour management in
+a viewer that relied on it; that is the documented cost of removing the identity-bearing profile.
+In place of Exif a fresh `APP1` comes back carrying nothing but the orientation tag — the tag that
+says which way up the picture is. The picture itself, from the `SOS` onward, is byte for byte the
+same file.
 
 For HEIC/HEIF photos it removes the `Exif` item and the XMP `mime` item (`content_type`
 `application/rdf+xml`, parameters and case ignored; an unrecognized `mime` item is refused rather
@@ -51,9 +54,8 @@ it does not re-encode.
 
 ## What it does NOT do yet
 
-- **Comments and the other `APPn` blocks of a JPEG.** `COM` and `APP2` are carried through
-  untouched. The engine removes the blocks a photograph's identity actually travels in, and it does
-  not claim to have swept the format.
+- **`APP11` (JUMBF/C2PA) and other uncommon `APPn` blocks of a JPEG.** Their policy is pending
+  (#106 for C2PA); the engine does not claim to have swept the format.
 - **GPS inside an SEI NAL in `mdat`.** A declared gap with a floor under it: `just qa-sei` measures
   it file by file and **fails if the gap grows** — the output may never carry more GPS than the
   input did. The gap is not hidden; it is bounded.

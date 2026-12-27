@@ -17,15 +17,15 @@ import org.junit.jupiter.api.Test
  */
 class JpegSanitizerGeometryTest {
     @Test
-    fun `a comment that only looks like Exif is left alone`() {
-        val comment = JpegTestData.exifWords() + "a comment".toByteArray()
-        val jpeg = JpegTestData.jpeg(JpegTestData.segment(COM, comment))
+    fun `an APP14 that only looks like Exif is left alone`() {
+        val payload = JpegTestData.exifWords() + "app14".toByteArray()
+        val jpeg = JpegTestData.jpeg(JpegTestData.segment(APP14, payload))
 
         val clean = sanitized(jpeg)
 
         assertTrue(
-            clean.containsBytes(comment),
-            "a comment is not an Exif block, and it does not go",
+            clean.containsBytes(payload),
+            "an APP14 is not an Exif block, and it does not go",
         )
     }
 
@@ -147,7 +147,7 @@ class JpegSanitizerGeometryTest {
         /** The `APP13` marker, where the Photoshop block lives. */
         const val APP13: Int = 0xED
 
-        /** The `COM` marker, where a comment lives. */
-        const val COM: Int = 0xFE
+        /** The `APP14` marker, Adobe's colour transform, which is kept. */
+        const val APP14: Int = 0xEE
     }
 }

@@ -452,6 +452,23 @@ def make_app13_iptc_jpeg(jpg: bytes) -> bytes:
     return jpg[:2] + app13 + jpg[2:]
 
 
+def make_remaining_segments_jpeg(jpg: bytes) -> bytes:
+    """Añade APP5 Samsung, APP2 ICC, APP12 Ducky, APP0 JFXX, COM y APP14 Adobe tras el SOI."""
+    if not jpg.startswith(b"\xff\xd8"):
+        raise ValueError("el JPEG base debe empezar por SOI")
+
+    def seg(marker: int, payload: bytes) -> bytes:
+        return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+    app5 = seg(0xE5, b"ssuniqueid\x00SAMSUNG-UID-SECRET")
+    app2 = seg(0xE2, b"ICC_PROFILE\x00\x01\x01XICC-DESC-SECRET")
+    app12 = seg(0xEC, b"Ducky\x00SN=DUCKY-SERIAL")
+    jfxx = seg(0xE0, b"JFXX\x00\x10JFXX-THUMB-SECRET")
+    com = seg(0xFE, b"fixture comment")
+    app14 = seg(0xEE, b"Adobe\x00d\x00\x00\x00\x00\x01")
+    return jpg[:2] + app5 + app2 + app12 + jfxx + com + app14 + jpg[2:]
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -617,7 +634,16 @@ def main() -> int:
         and b"MetaExorcist Byline" in app13.read_bytes(),
     )
 
-    print("\nSeis derivados listos.")
+    segments = gen / "jpeg-segments.jpg"
+    segments.write_bytes(make_remaining_segments_jpeg(jpeg_src_path.read_bytes()))
+    check(
+        "jpeg-segments.jpg: APP5/APP2/APP12/JFXX/COM/APP14 presentes",
+        b"ssuniqueid" in segments.read_bytes()
+        and b"ICC_PROFILE" in segments.read_bytes()
+        and b"Adobe" in segments.read_bytes(),
+    )
+
+    print("\nSiete derivados listos.")
     return 0
 
 
