@@ -4,13 +4,29 @@ The scripts are imported by path because their filenames contain a hyphen (`qa-m
 `acceptance.py`). A broken detector or parser must fail here, not silently print a green line.
 """
 
+import base64
 import importlib.util
+import os
+import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
+
+# A real 16x16 JPEG made by ffmpeg `-fflags +bitexact`; mat2 parses it and reports no metadata.
+TINY_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAg+Pkk+SVVVVVVVVWRdZGhoaGRkZGRoaGhwcHCDg4NwcHBoaHBwfHyD"
+    "g4+Tj4eHg4eTk5ubm7q6srLZ2eD/////xABLAAEBAAAAAAAAAAAAAAAAAAAACAEBAAAAAAAAAAAAAAAAAAAAABAB"
+    "AAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIABAAEAMBIgACEQADEQD/2gAMAwEAAhEDEQA/"
+    "AJ/AB//Z"
+)
+# The smallest MP4 box sequence exiftool accepts as an embedded trailer after a JPEG EOI.
+TINY_MP4_TRAILER = bytes.fromhex(
+    "000000186674797069736f6d0000020069736f6d0000000866726565"
+)
 
 # Pinned backup contract. The fixture is built from this list and the production constant is
 # asserted against it, so shrinking `BACKUP_DOMAINS` fails here instead of hiding behind a
@@ -229,6 +245,125 @@ class CoverageTotalsTest(unittest.TestCase):
             broken = Path(tmp) / "broken.xml"
             broken.write_text("<report>")
             self.assertIsNone(self.mod.totals_of(broken))
+
+
+class QaOracleTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_script("qa-oracle")
+
+    def run_oracle(self, qa_dir: Path, *args: str, env: dict | None = None):
+        command = [sys.executable, str(TOOLS / "qa-oracle.py"), *args, str(qa_dir)]
+        full_env = os.environ.copy()
+        if env:
+            full_env.update(env)
+        return subprocess.run(
+            command, capture_output=True, text=True, env=full_env, check=False
+        )
+
+    def test_mat2_residue_keeps_todays_failures(self):
+        before = {"CompressorName", "Make", "TimeScale", "Title"}
+        after = {"CompressorName", "TimeScale", "Title", "Unknown_free"}
+
+        self.assertEqual(
+            self.mod.mat2_residue(before, after), ["CompressorName", "Title"]
+        )
+
+    def test_exiftool_parser_ignores_zero_timestamps(self):
+        output = (
+            "[ExifTool]      ExifToolVersion : 13.68\n"
+            "[QuickTime]     CreateDate      : 0000:00:00 00:00:00\n"
+            "[GPS]           GPSLatitude     : 19 deg"
+        )
+
+        self.assertEqual(
+            self.mod.exiftool_fields_from_output(output),
+            {"ExifToolVersion", "GPSLatitude"},
+        )
+
+    def test_embedded_pass_fails_on_motion_photo_fixture_that_mat2_ignores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_dir = Path(tmp)
+            carried = TINY_JPEG + TINY_MP4_TRAILER
+            (qa_dir / "orig-motion.jpg").write_bytes(carried)
+            (qa_dir / "clean-motion.jpg").write_bytes(carried)
+
+            result = self.run_oracle(qa_dir)
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("comparison modes: mat2 -s", result.stdout)
+        self.assertIn("exiftool -ee", result.stdout)
+        self.assertIn("EmbeddedVideo", result.stdout)
+
+    def test_same_fixture_passes_when_clean_has_no_carrier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_dir = Path(tmp)
+            (qa_dir / "orig-motion.jpg").write_bytes(TINY_JPEG + TINY_MP4_TRAILER)
+            (qa_dir / "clean-motion.jpg").write_bytes(TINY_JPEG)
+
+            result = self.run_oracle(qa_dir)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("exiftool -ee: clean", result.stdout)
+        self.assertNotIn("still exposes", result.stdout)
+
+    def test_gate_fails_when_embedded_pass_cannot_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_dir = Path(tmp)
+            (qa_dir / "orig-motion.jpg").write_bytes(TINY_JPEG + TINY_MP4_TRAILER)
+            (qa_dir / "clean-motion.jpg").write_bytes(TINY_JPEG)
+
+            result = self.run_oracle(qa_dir, env={"EXIFTOOL": "/nonexistent/exiftool"})
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("embedded", (result.stdout + result.stderr).lower())
+
+    def test_empty_qa_dir_fails_instead_of_passing_silently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_oracle(Path(tmp))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no files compared", result.stdout + result.stderr)
+
+    def test_drift_guard_classifies_embedded_only_fields(self):
+        self.assertEqual(
+            self.mod.classify_embedded_only({"EmbeddedVideo", "SampleTime"}), []
+        )
+        self.assertEqual(
+            self.mod.classify_embedded_only({"UnknownEmbeddedTag"}),
+            ["UnknownEmbeddedTag"],
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_dir = Path(tmp)
+            (qa_dir / "orig-motion.jpg").write_bytes(TINY_JPEG + TINY_MP4_TRAILER)
+
+            result = self.run_oracle(qa_dir, "--drift-guard")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("EmbeddedVideo", result.stdout)
+
+    def test_drift_guard_rejects_an_unclassified_embedded_only_field(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_dir = Path(tmp) / "qa"
+            qa_dir.mkdir()
+            (qa_dir / "orig-stub.mp4").write_bytes(b"stub")
+            stub = Path(tmp) / "exiftool"
+            stub.write_text(
+                "#!/bin/sh\n"
+                'case "$*" in\n'
+                "  *-ee*) printf '[File]          UnknownEmbeddedTag : secret\\n' ;;\n"
+                "  *) printf '[File]          FileType : MP4\\n' ;;\n"
+                "esac\n"
+            )
+            stub.chmod(0o755)
+
+            result = self.run_oracle(
+                qa_dir, "--drift-guard", env={"EXIFTOOL": str(stub)}
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("UnknownEmbeddedTag", result.stdout)
 
 
 if __name__ == "__main__":

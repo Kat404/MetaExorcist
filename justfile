@@ -18,10 +18,6 @@ export QA_DIR := justfile_directory() / "build" / "qa"
 # reason that has nothing to do with the code.
 export FIXTURES := "data-iso/src/test/resources/generated"
 
-# Structural mat2 fields the format mandates (brands, timescale, track ID, dimensions); shared by
-# `qa-oracle` and `qa-oracle-fields` so a rename cannot drift between the two recipes.
-export STRUCTURAL := "^(MajorBrand|MinorVersion|CompatibleBrands|TimeScale|TrackID|TrackLayer|NextTrackID|PixelAspectRatio|Rotation|AverageBitrate|BufferSize|GraphicsMode|PreferredRate|MediaDataOffset|MediaDataSize|MediaHeaderVersion|MovieHeaderVersion|TrackHeaderVersion|HandlerDescription|HandlerType|CompressorID|MaxBitrate|Width|Height|nb_streams)$"
-
 # Show all available recipes
 default:
     @just --list --unsorted
@@ -337,12 +333,20 @@ qa-metadata: qa-files
       if [ -z "$out" ]; then echo "     (exiftool no reporta campos de identidad)"; else echo "$out" | sed 's/^/     /'; fi; \
     done
 
-# Differential oracle: what does mat2 remove that we still keep?
+# Differential oracle: what does mat2 or exiftool -ee remove that we still keep?
 #
 # This is the layer that found the `CompressorName` defect. `mat2 -s` reads the file
 # without modifying it and lists what it considers harmful; the residue in OUR
 # output is what we still expose. A tool that cannot survive a field-by-field
 # comparison with another anonymiser has no business claiming to anonymise.
+#
+# Default mat2 RE-ENCODES JPEG and REMUXES MP4; only `mat2 -L` is exiftool-only. It
+# also calls exiftool WITHOUT `-ee`, so embedded carriers (MPF index, gain map,
+# Motion Photo tail, timed-metadata tracks) are outside its field list and its diff
+# compares two field sets that differ for reasons unrelated to sanitization. A clean
+# mat2 diff alone is therefore NOT proof: the same gate compares both sides with
+# `exiftool -ee -G1 -a -s -u` in an embedded pass. The gate prints which comparison
+# modes ran and fails when the embedded pass cannot run.
 #
 # The structural fields the format mandates (brands, timescale, track ID, frame
 # dimensions) are filtered out of the verdict: the spec requires them and they
@@ -360,22 +364,12 @@ qa-metadata: qa-files
 # It is BLIND to one thing on purpose: GPS inside an mdat SEI NAL. mat2 does not
 # report it at all, so it cannot be the oracle for ISO-1.9. `qa-sei` is that one.
 [group('qa')]
-[doc('Differential oracle: field-by-field mat2 -s diff of orig-* vs clean-*. Needs mat2 + exiftool.')]
+[doc('Differential oracle: mat2 -s and exiftool -ee -G1 -a -s -u diff of orig-* vs clean-*. Needs mat2 + exiftool.')]
 qa-oracle: qa-files
-    @command -v mat2 >/dev/null || { echo "  ✗ mat2 is missing: no differential oracle"; exit 1; }; \
-    mat2 --check-dependencies | rg -q 'Exiftool:[[:space:]]+yes' \
-      || { echo "  ✗ mat2 without the Exiftool backend: its verdict covers less than it appears to"; exit 1; }; \
-    res=0; \
-    for clean in "$QA_DIR"/clean-*.mp4; do \
-      [ -e "$clean" ] || continue; \
-      orig=${clean/clean-/orig-}; \
-      [ -e "$orig" ] || continue; \
-      before=$(mat2 -s "$orig"  2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
-      after=$(mat2 -s "$clean" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
-      left=$(comm -12 <(echo "$before") <(echo "$after") | rg -v "$STRUCTURAL" || true); \
-      if [ -z "$left" ]; then printf '  ✓ %-24s sin campo identificativo\n' "$(basename "$clean")"; \
-      else printf '  ✗ %-24s still exposes: %s\n' "$(basename "$clean")" "$(echo "$left" | tr '\n' ' ')"; res=1; fi; \
-    done; exit $res
+    @command -v mat2 >/dev/null || { echo "  ✗ mat2 is missing: no differential oracle"; exit 1; }
+    @mat2 --check-dependencies | rg -q 'Exiftool:[[:space:]]+yes' \
+      || { echo "  ✗ mat2 without the Exiftool backend: its verdict covers less than it appears to"; exit 1; }
+    @python3 tools/qa-oracle.py "$QA_DIR"
 
 # The SEI gap: a declared hole, with a ceiling
 #
@@ -465,41 +459,25 @@ ci-coverage: fixtures-check
 qa-acceptance *args: qa-files
     @python3 tools/acceptance.py {{args}}
 
-# Drift guard for the differential oracle's field allowlist
+# Drift guard for the differential oracle's field allowlists
 #
 # qa-oracle filters out the fields the format mandates. If mat2 renames one of them, or starts
 # reporting a new identifying field, the gate silently starts filtering residue or blocking noise.
 # This recipe takes the inventory and fails on any field that is neither structural nor one the
 # sanitizer is expected to have removed, which is what makes the rename visible instead of inferred.
+# It also inventories the fields that appear only under `exiftool -ee`: a field that only shows up
+# with the embedded pass must be classified too, or a new embedded carrier is silently ignored.
 #
-# `Warning` is in EXPECTED because it is exiftool's notice, not a field of the file: in the
+# The allowlists live in `tools/qa-oracle.py` (single source of truth, exercised by its unit tests).
+# `Warning` is in the expected list because it is exiftool's notice, not a field of the file: in the
 # `moov-metadata.mp4` fixture the `meta` is written in ISO style (with its 4 bytes of version/flags),
-# the quirk that `AGENTS.md` documents, and exiftool warns about it. That is the only way the notice
-# can appear, and the sanitizer removes the whole `meta` box, so the clean file does not carry it. It
-# is in EXPECTED because that is exactly what happens: the sanitizer removes it. Exiftool 13.65
-# (and every version since) started emitting this notice and 13.55 did not, which is why the field
-# was not on the list. `MetaFormat` is the sample-entry format mat2 reports for the telemetry fixture's
-# `gpmd` track; TELEM excises the track, so the field disappears from the clean file.
+# the quirk that `AGENTS.md` documents, and exiftool warns about it. `MetaFormat` is the sample-entry
+# format mat2 reports for the telemetry fixture's `gpmd` track; TELEM excises the track, so the
+# field disappears from the clean file.
 [group('qa')]
-[doc('Fail if mat2 reports a field the oracle allowlist does not classify. Guards against rename drift.')]
+[doc('Fail if mat2 or exiftool -ee reports a field the oracle allowlists do not classify. Guards against rename drift.')]
 qa-oracle-fields: qa-files
-    @EXPECTED='^(Make|Model|CreationDate|ModifyDate|Title|Comment|HandlerVendorID|CompressorName|Producer|Artist|Copyright|EncodedBy|Software|Author|Album|Track|Disc|ContentCreateDate|QuickTime|UserData|Warning|MetaFormat)$'; \
-    unclassified=0; \
-    for orig in "$QA_DIR"/orig-*.mp4; do \
-      [ -e "$orig" ] || continue; \
-      fields=$(mat2 -s "$orig" 2>/dev/null | rg -o '^[[:space:]]+[A-Za-z]+' | tr -d ' ' | sort -u); \
-      rest=$(echo "$fields" | rg -v "$STRUCTURAL" | rg -v "$EXPECTED" || true); \
-      if [ -n "$rest" ]; then \
-        printf '  ✗ %-24s fields not classified: %s\n' "$(basename "$orig")" "$(echo "$rest" | tr '\n' ' ')"; \
-        unclassified=1; \
-      else \
-        printf '  ✓ %-24s inventario clasificado\n' "$(basename "$orig")"; \
-      fi; \
-    done; \
-    if [ $unclassified -ne 0 ]; then \
-      echo ""; echo "  Classify those fields in qa-oracle (STRUCTURAL) or in the sanitizer."; \
-      echo "  Without that the gate can leak residue or block noise without saying so."; exit 1; \
-    fi
+    @python3 tools/qa-oracle.py --drift-guard "$QA_DIR"
 
 # The image half of the product: a gate for JPEG and HEIC
 #
