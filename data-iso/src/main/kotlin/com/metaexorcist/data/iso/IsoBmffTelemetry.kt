@@ -26,10 +26,13 @@ private data class DataReference(
  *
  * The plan's `T1` names `gpmd`, `djmd`, `mett` and `subt`. The first three are sample entry types
  * (GoPro GPMF, DJI telemetry, Parrot Anafi timed metadata); `subt` is the ISO handler type for
- * subtitles, and drones such as DJI also write GPS into subtitle tracks. A track is therefore
- * telemetry when its `mdia/hdlr` handler is `meta` or `subt`, **or** when the sample descriptions
- * its chunks actually select (via `stsc`) are `gpmd`, `djmd` or `mett`. An unused telemetry entry
- * declared in `stsd` does not erase a track whose active description is video or audio.
+ * subtitles, and drones such as DJI also write GPS into subtitle tracks. `rtmd` (Sony) and `camm`
+ * (Insta360) are both handler and sample-entry types for timed metadata. A track is therefore
+ * telemetry when its `mdia/hdlr` handler is `meta`, `subt`, `rtmd` or `camm`, **or** when the sample
+ * descriptions its chunks actually select (via `stsc`) are `gpmd`, `djmd`, `mett`, `rtmd` or
+ * `camm`. An unused telemetry entry declared in `stsd` does not erase a track whose active
+ * description is video or audio. A track whose handler is neither a known retained media handler
+ * nor a telemetry handler is refused, never silently kept.
  *
  * ## Why the sample tables are read
  *
@@ -62,8 +65,15 @@ internal object IsoBmffTelemetry {
     private const val UINT32_BYTES = 4
     private const val SELF_CONTAINED_FLAG = 1L
 
-    private val TELEMETRY_HANDLER_TYPES = setOf("meta", "subt")
-    private val TELEMETRY_SAMPLE_ENTRY_TYPES = setOf("gpmd", "djmd", "mett")
+    private val TELEMETRY_HANDLER_TYPES = setOf("meta", "subt", "rtmd", "camm")
+    private val TELEMETRY_SAMPLE_ENTRY_TYPES = setOf("gpmd", "djmd", "mett", "rtmd", "camm")
+
+    /** Handler types of tracks this engine retains; anything else with samples is refused. */
+    private val PRESERVED_TRACK_HANDLERS =
+        setOf(
+            "vide", "soun", "text", "sbtl", "mdta", "mdir", "hint", "tmcd",
+            "alis", "url ", "clcp", "pict", "auxv", "subp",
+        )
 
     /** Sample entry types that carry video or audio and must never be erased as telemetry. */
     private val PRESERVED_MEDIA_SAMPLE_ENTRY_TYPES =
@@ -82,11 +92,19 @@ internal object IsoBmffTelemetry {
             val mdia = singleChild(trak, TYPE_MDIA)
             val handler = mdia?.let { singleChild(it, TYPE_HDLR) }?.let(::handlerType)
             val handlerIsTelemetry = handler in TELEMETRY_HANDLER_TYPES
+            val unknownHandler =
+                handler != null && !handlerIsTelemetry && handler !in PRESERVED_TRACK_HANDLERS
             val minf = mdia?.let { singleChild(it, TYPE_MINF) }
             val stbl = minf?.let { singleChild(it, TYPE_STBL) }
             val entries = stbl?.let { singleChild(it, TYPE_STSD) }?.let(::sampleEntries)
             val declaresTelemetry = entries?.any { it.type in TELEMETRY_SAMPLE_ENTRY_TYPES } == true
-            val active = activeDescriptions(stbl, entries, handlerIsTelemetry || declaresTelemetry)
+            val active =
+                activeDescriptions(stbl, entries, handlerIsTelemetry || declaresTelemetry || unknownHandler)
+            if (unknownHandler && active.isNotEmpty()) {
+                telemetryFail(
+                    "Track has unknown handler '$handler'; refusing to keep an unrecognised timed-metadata track",
+                )
+            }
             if (handlerIsTelemetry) {
                 if (active.any { it.type in PRESERVED_MEDIA_SAMPLE_ENTRY_TYPES }) {
                     telemetryFail(

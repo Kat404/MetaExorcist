@@ -76,6 +76,49 @@ class IsoBmffTelemetryTest {
         assertFalse(IsoBmffTelemetry.isTelemetryTrack(sampleTrak("soun", "mp4a")))
     }
 
+    @Test
+    fun `detects rtmd and camm by handler and by sample entry, and refuses an unknown handler`() {
+        assertTrue(IsoBmffTelemetry.isTelemetryTrack(sampleTrak("rtmd", "rtmd")))
+        assertTrue(IsoBmffTelemetry.isTelemetryTrack(sampleTrak("camm", "camm")))
+        assertTrue(IsoBmffTelemetry.isTelemetryTrack(sampleTrak("vide", "rtmd")))
+        assertTrue(IsoBmffTelemetry.isTelemetryTrack(sampleTrak("vide", "camm")))
+        assertThrows<IsoBmffParseException> {
+            IsoBmffTelemetry.isTelemetryTrack(sampleTrak("unkn", "unkn"))
+        }
+        listOf(
+            "vide" to "avc1",
+            "soun" to "mp4a",
+            "text" to "tx3g",
+            "sbtl" to "tx3g",
+            "clcp" to "c608",
+            "pict" to "pict",
+        ).forEach { (handler, entry) ->
+            assertFalse(
+                IsoBmffTelemetry.isTelemetryTrack(sampleTrak(handler, entry)),
+                "$handler/$entry must stay a retained track",
+            )
+        }
+    }
+
+    @Test
+    fun `rtmd and camm fixtures lose their track and samples on both routes`() {
+        listOf(
+            Triple("telemetry-rtmd.mp4", "SONY-RTMD-GPS-SECRET!", "rtmd"),
+            Triple("telemetry-camm.mp4", "INSTA360-CAMM-GPS-SECRET!", "camm"),
+        ).forEach { (name, secret, fourcc) ->
+            val input = SyntheticFixtures.bytes(name)
+            val streaming =
+                Buffer().apply { IsoBmffFileSanitizer.sanitize(Buffer().write(input), this) }.readByteArray()
+            val seekable =
+                Buffer().apply { IsoBmffFileSanitizer.sanitizeSeekable(BytesInput(input), this) }.readByteArray()
+
+            assertArrayEquals(seekable, streaming, "$name: both routes agree")
+            assertEquals(input.size, streaming.size, "$name: same length")
+            assertFalse(containsBytes(streaming, secret.toByteArray()), "$name: telemetry samples zeroed")
+            assertFalse(containsBytes(streaming, fourcc.toByteArray()), "$name: track gone from moov")
+        }
+    }
+
     private fun sampleTrak(
         handler: String,
         entryType: String,

@@ -177,8 +177,13 @@ def mkbox(typ: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", 8 + len(payload)) + typ + payload
 
 
-def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
-    """Un `trak` de telemetría GoPro (`hdlr` meta, `stsd` gpmd) con sus tablas de muestras.
+def telemetry_trak(
+    sample_offset: int,
+    sizes: list[int],
+    handler: bytes = b"meta",
+    entry: bytes = b"gpmd",
+) -> bytes:
+    """Un `trak` de telemetría (`hdlr`/`stsd` configurables) con sus tablas de muestras.
 
     Las tablas apuntan a `sample_offset` (absoluto al fichero), un chunk contiguo con todas las
     muestras de telemetría añadidas al final de `mdat`. El resto de la pista (tkhd/mdhd) se escribe
@@ -216,7 +221,7 @@ def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
         b"hdlr",
         struct.pack(">I", 0)
         + struct.pack(">I", 0)
-        + b"meta"
+        + handler
         + b"\x00" * 12
         + b"MetaExorcist telemetry\x00",
     )
@@ -224,7 +229,7 @@ def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
     url = mkbox(b"url ", struct.pack(">I", 1))
     dref = mkbox(b"dref", struct.pack(">I", 0) + struct.pack(">I", 1) + url)
     dinf = mkbox(b"dinf", dref)
-    stsd_entry = mkbox(b"gpmd", b"\x00" * 6 + struct.pack(">H", 1))
+    stsd_entry = mkbox(entry, b"\x00" * 6 + struct.pack(">H", 1))
     stsd = mkbox(
         b"stsd",
         struct.pack(">I", 0) + struct.pack(">I", 1) + stsd_entry,
@@ -258,8 +263,13 @@ def telemetry_trak(sample_offset: int, sizes: list[int]) -> bytes:
     return mkbox(b"trak", tkhd + mdia)
 
 
-def make_telemetry_gpmd(src: bytes) -> bytes:
-    """Añade una pista de telemetría GoPro (`gpmd`) y sus muestras al final de `mdat`.
+def make_telemetry_track(
+    src: bytes,
+    handler: bytes,
+    entry: bytes,
+    samples: tuple[bytes, ...],
+) -> bytes:
+    """Añade una pista de telemetría (`handler`/`entry`) y sus muestras al final de `mdat`.
 
     El `moov` de `moov-after-mdat.mp4` está después de `mdat`, así que:
     - las muestras nuevas van al final del payload de `mdat`, después de todo el vídeo, y los
@@ -277,13 +287,13 @@ def make_telemetry_gpmd(src: bytes) -> bytes:
     if mdat_hdr != 8:
         raise ValueError(f"mdat con cabecera de {mdat_hdr} bytes, se esperaba 8")
 
-    sample1 = b"GPMF-GPS-SECRET!"
-    sample2 = b"GPS5-LAT-SECRET!"
-    samples = sample1 + sample2
+    payload = b"".join(samples)
     sample_offset = mdat_off + mdat_size
     mdat_payload = src[mdat_off + mdat_hdr : mdat_off + mdat_size]
-    new_mdat = mkbox(b"mdat", mdat_payload + samples)
-    trak = telemetry_trak(sample_offset, [len(sample1), len(sample2)])
+    new_mdat = mkbox(b"mdat", mdat_payload + payload)
+    trak = telemetry_trak(
+        sample_offset, [len(sample) for sample in samples], handler, entry
+    )
     moov_payload = src[moov_off + moov_hdr : moov_off + moov_size]
     new_moov = mkbox(b"moov", moov_payload + trak)
     return splice(
@@ -292,6 +302,16 @@ def make_telemetry_gpmd(src: bytes) -> bytes:
             (mdat_off, mdat_off + mdat_size, new_mdat),
             (moov_off, moov_off + moov_size, new_moov),
         ],
+    )
+
+
+def make_telemetry_gpmd(src: bytes) -> bytes:
+    """Añade una pista de telemetría GoPro (`gpmd`) y sus muestras al final de `mdat`."""
+    return make_telemetry_track(
+        src,
+        b"meta",
+        b"gpmd",
+        (b"GPMF-GPS-SECRET!", b"GPS5-LAT-SECRET!"),
     )
 
 
@@ -532,6 +552,20 @@ def main() -> int:
     )
     decodes(telemetry)
 
+    for fixture_name, handler, entry, marker in (
+        ("telemetry-rtmd.mp4", b"rtmd", b"rtmd", b"SONY-RTMD-GPS-SECRET!"),
+        ("telemetry-camm.mp4", b"camm", b"camm", b"INSTA360-CAMM-GPS-SECRET!"),
+    ):
+        derived = gen / fixture_name
+        derived.write_bytes(
+            make_telemetry_track(moov_src_path.read_bytes(), handler, entry, (marker,))
+        )
+        check(
+            f"{fixture_name}: lleva trak {handler.decode()} y la muestra de telemetría",
+            handler in derived.read_bytes() and marker in derived.read_bytes(),
+        )
+        decodes(derived)
+
     # 3 · varios chunks — el único escenario donde `stco` se desplaza.
     multichunk = gen / "sei-multichunk.mp4"
     multichunk.write_bytes(make_multichunk(src))
@@ -576,7 +610,7 @@ def main() -> int:
     )
     decodes(top_meta)
 
-    print("\nCinco derivados listos.")
+    print("\nSiete derivados listos.")
     return 0
 
 
