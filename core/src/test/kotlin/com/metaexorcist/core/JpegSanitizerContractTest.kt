@@ -105,7 +105,7 @@ class JpegSanitizerContractTest {
     }
 
     @Test
-    fun `COM, APP13 and APP2 survive untouched`() {
+    fun `COM and APP2 survive untouched while APP13 goes`() {
         val jpeg =
             JpegTestData.jpeg(
                 JpegTestData.segment(COM, "a plain comment".toByteArray()),
@@ -120,7 +120,7 @@ class JpegSanitizerContractTest {
         val clean = sanitized(jpeg)
 
         assertTrue(clean.containsBytes("a plain comment".toByteArray()), "a comment is not read")
-        assertTrue(clean.containsBytes("Photoshop 3.0 data".toByteArray()), "the Photoshop block is not read")
+        assertFalse(clean.containsBytes("Photoshop 3.0 data".toByteArray()), "the Photoshop block goes")
         assertTrue(clean.containsBytes("ICC_PROFILE".toByteArray()), "the ICC profile is not read")
         assertFalse(clean.containsBytes("MetaExorcist".toByteArray()), "but the camera's name is")
         assertEquals(6, orientationOf(clean))

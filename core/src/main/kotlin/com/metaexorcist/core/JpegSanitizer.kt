@@ -39,10 +39,10 @@ import okio.BufferedSource
  *
  * ## What is not covered
  *
- * A JPEG carries more than Exif: `COM` comments, an `APP13` Photoshop block and an `APP2` colour
- * profile all fit in a header, and none of them is read here. This engine removes what it has been
- * asked to remove — the blocks a photograph's identity actually travels in — and says so in the
- * KDoc rather than implying it has swept the format.
+ * A JPEG carries more than Exif: `COM` comments and an `APP2` colour profile fit in a header and
+ * stay; the Photoshop `APP13` block, IPTC and its thumbnail go with it by construction. This
+ * engine removes what it has been asked to remove — the blocks a photograph's identity actually
+ * travels in — and says so in the KDoc rather than implying it has swept the format.
  */
 internal object JpegSanitizer {
     /** The tag that says which way up the picture is. */
@@ -66,6 +66,9 @@ internal object JpegSanitizer {
 
     /** The marker of the segment that carries both Exif and XMP. */
     private const val APP1_MARKER = JpegSegments.APP1
+
+    /** The marker of an `APP13` segment, which carries Photoshop IRB / IPTC and its thumbnail. */
+    private const val APP13_MARKER = 0xED
 
     /** The `0xFF` that opens every marker. */
     private const val MARKER = 0xFF
@@ -129,8 +132,9 @@ internal object JpegSanitizer {
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
             val isApp1 = segment.marker == APP1_MARKER
-            // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
-            // but is not one — an `APP2`, a comment — is somebody else's data and stays.
+            val isApp13 = segment.marker == APP13_MARKER
+            // Exif/XMP `APP1` and the whole Photoshop `APP13` go. Other segments are somebody
+            // else's data and stay.
             when {
                 isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
@@ -141,6 +145,7 @@ internal object JpegSanitizer {
                 }
                 isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
                 isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
+                isApp13 -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }

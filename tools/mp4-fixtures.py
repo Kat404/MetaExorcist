@@ -424,6 +424,34 @@ def make_top_level_metadata(src: bytes) -> bytes:
     )
 
 
+def make_app13_iptc_jpeg(jpg: bytes) -> bytes:
+    """Inserta un `APP13` Photoshop IRB con IPTC (byline y ciudad) tras el SOI."""
+    if not jpg.startswith(b"\xff\xd8"):
+        raise ValueError("el JPEG base debe empezar por SOI")
+    byline = b"MetaExorcist Byline"
+    city = b"Fixture City"
+    iptc = (
+        bytes([0x1C, 0x02, 0x50])
+        + len(byline).to_bytes(2, "big")
+        + byline
+        + bytes([0x1C, 0x02, 0x5A])
+        + len(city).to_bytes(2, "big")
+        + city
+    )
+    irb = (
+        b"8BIM"
+        + struct.pack(">H", 0x0404)
+        + b"\x00\x00"
+        + struct.pack(">I", len(iptc))
+        + iptc
+    )
+    if len(iptc) % 2:
+        irb += b"\x00"
+    payload = b"Photoshop 3.0\x00" + irb
+    app13 = b"\xff\xed" + struct.pack(">H", len(payload) + 2) + payload
+    return jpg[:2] + app13 + jpg[2:]
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -576,7 +604,20 @@ def main() -> int:
     )
     decodes(top_meta)
 
-    print("\nCinco derivados listos.")
+    jpeg_src_path = gen / "gps-ifd0.jpg"
+    if not jpeg_src_path.exists():
+        raise SystemExit(
+            f"[FAIL] falta {jpeg_src_path}; corre antes tools/generate-fixtures.sh"
+        )
+    app13 = gen / "app13-iptc.jpg"
+    app13.write_bytes(make_app13_iptc_jpeg(jpeg_src_path.read_bytes()))
+    check(
+        "app13-iptc.jpg: APP13 Photoshop IRB con IPTC byline y ciudad",
+        b"Photoshop 3.0\x00" in app13.read_bytes()
+        and b"MetaExorcist Byline" in app13.read_bytes(),
+    )
+
+    print("\nSeis derivados listos.")
     return 0
 
 
