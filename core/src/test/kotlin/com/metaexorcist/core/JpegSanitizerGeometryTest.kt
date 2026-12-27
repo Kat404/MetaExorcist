@@ -30,15 +30,15 @@ class JpegSanitizerGeometryTest {
     }
 
     @Test
-    fun `a Photoshop block that only looks like Exif is left alone`() {
+    fun `a Photoshop block goes even when it looks like Exif`() {
         val photoshop = JpegTestData.exifWords() + "photoshop".toByteArray()
         val jpeg = JpegTestData.jpeg(JpegTestData.segment(APP13, photoshop))
 
         val clean = sanitized(jpeg)
 
-        assertTrue(
+        assertFalse(
             clean.containsBytes(photoshop),
-            "a Photoshop block is not an Exif block, and it does not go",
+            "the whole APP13 Photoshop block goes, whatever its payload looks like",
         )
     }
 

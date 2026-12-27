@@ -54,7 +54,7 @@ internal object JpegSegments {
 
     const val SOI: Int = 0xD8
 
-    /** `APP1` is where Exif lives, and the only segment this engine rewrites. */
+    /** `APP1` is where Exif lives; the sanitizer rewrites its Exif/XMP blocks and drops `APP13`. */
     const val APP1: Int = 0xE1
 
     /** `SOS` starts the entropy-coded data. */

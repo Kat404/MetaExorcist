@@ -32,10 +32,10 @@ original's. The video that comes out plays the same as the one that went in — 
 `framemd5` checks it on every gate run.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
-and its extended form go, and in place of the Exif block a fresh one comes back carrying nothing
-but the orientation tag — the tag that says which way up the picture is, without which every
-viewer outside this tool shows it sideways. The picture itself, from the `SOS` onward, is byte for
-byte the same file.
+and its extended form go, the Photoshop `APP13` block (IPTC and its thumbnail) goes, and in place
+of the Exif block a fresh one comes back carrying nothing but the orientation tag — the tag that
+says which way up the picture is, without which every viewer outside this tool shows it sideways.
+The picture itself, from the `SOS` onward, is byte for byte the same file.
 
 For HEIC/HEIF photos it removes the `Exif` item and the XMP `mime` item (`content_type`
 `application/rdf+xml`, parameters and case ignored; an unrecognized `mime` item is refused rather
@@ -51,7 +51,7 @@ it does not re-encode.
 
 ## What it does NOT do yet
 
-- **Comments and the other `APPn` blocks of a JPEG.** `COM`, `APP13` and `APP2` are carried through
+- **Comments and the other `APPn` blocks of a JPEG.** `COM` and `APP2` are carried through
   untouched. The engine removes the blocks a photograph's identity actually travels in, and it does
   not claim to have swept the format.
 - **GPS inside an SEI NAL in `mdat`.** A declared gap with a floor under it: `just qa-sei` measures
