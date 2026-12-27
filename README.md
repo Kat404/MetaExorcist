@@ -164,9 +164,13 @@ val format = Sanitizer.sanitizeFile(input, output)
 closed cases: `UnsupportedFormat`, `FormatNotYetSupported`, `MalformedFile` and `ReadFailed`.
 Nothing else escapes.
 
-## License
+## Licensing
 
-[The Unlicense](UNLICENSE). Public domain: use it, change it, do not look at it.
+The project's own code is [The Unlicense](UNLICENSE). Public domain: use it, change it, do not look
+at it. Third-party components keep their own licenses; the Apache-2.0 notices for the Android
+dependencies and the Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle-wrapper.jar`) are in
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). A dependency allowlist keeps copyleft and
+proprietary licenses out of the project's dependencies.
 
 ## Contributing
 

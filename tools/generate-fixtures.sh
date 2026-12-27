@@ -15,6 +15,8 @@
 # libheif on PATH, and exiftool (on PATH, or at /usr/bin/vendor_perl/exiftool
 # on Arch, where the perl vendor split keeps it out of the default PATH).
 #
+# Provenance rule for real camera files: tools/FIXTURES.md. The default is synthetic (this script).
+#
 # Usage: tools/generate-fixtures.sh
 
 set -euo pipefail

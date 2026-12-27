@@ -255,6 +255,32 @@ class CiContractTest {
     }
 
     @Test
+    fun `the dependency review allows permissive licenses and rejects copyleft`() {
+        val dependencyReview = withoutComments("../.github/workflows/dependency-review.yml")
+        val allowLine = dependencyReview.lines().single { it.contains("allow-licenses:") }
+        val allowed = allowLine.substringAfter("allow-licenses:").split(",").map { it.trim() }.toSet()
+        assertTrue(
+            allowed.containsAll(
+                setOf("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0"),
+            ),
+            "permissive allowlist is incomplete: $allowed",
+        )
+        val copyleft = listOf("GPL", "AGPL", "LGPL", "MPL", "EPL")
+        assertTrue(
+            allowed.none { license -> copyleft.any { license.startsWith(it) } },
+            "copyleft license allowed: $allowed",
+        )
+        assertTrue(
+            dependencyReview.contains("steps.graph.outputs.available == 'true'"),
+            "the license check must stay behind the dependency-graph guard",
+        )
+        assertTrue(
+            dependencyReview.contains("actions/dependency-review-action@"),
+            "the dependency-review action must stay pinned",
+        )
+    }
+
+    @Test
     fun `the build fails if a module is missing from the image`() {
         assertTrue(containerfile.contains("test -d /repo/core/src/main"), "there is no smoke guard for :core")
         assertTrue(
