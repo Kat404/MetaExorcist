@@ -34,8 +34,9 @@ import okio.BufferedSource
  *
  * ## The picture is not touched
  *
- * Everything from the `SOS` onwards is entropy-coded picture data, and it is copied byte for byte.
- * The bytes a decoder sees are the bytes that came in, and the header is the only thing rewritten.
+ * Everything from the `SOS` through `EOI` is entropy-coded picture data, and it is copied byte for
+ * byte. The bytes a decoder sees are the bytes that came in, and the header is the only thing
+ * rewritten. A trailer after `EOI` (MP4, gain map) is classified and stripped, or refused.
  *
  * ## What is not covered
  *
@@ -66,6 +67,12 @@ internal object JpegSanitizer {
 
     /** The marker of the segment that carries both Exif and XMP. */
     private const val APP1_MARKER = JpegSegments.APP1
+
+    /** The marker of an `APP2` segment, where ICC profiles and MPF indexes live. */
+    private const val APP2_MARKER = 0xE2
+
+    /** The MPF index header (`MPF\0`) inside an `APP2`; other `APP2` payloads are left alone. */
+    private val MPF_HEADER = "MPF\u0000".toByteArray(Charsets.US_ASCII)
 
     /** The `0xFF` that opens every marker. */
     private const val MARKER = 0xFF
@@ -121,6 +128,7 @@ internal object JpegSanitizer {
                 ?: throw SanitizationException.MalformedFile(
                     IllegalStateException("this JPEG holds no scan marker, so it holds no picture to keep"),
                 )
+        requireCompleteScan(bytes, scan)
 
         val out = Buffer()
         // The `SOI` is not a segment the walk reports: it is the two bytes every JPEG opens with,
@@ -129,8 +137,9 @@ internal object JpegSanitizer {
         for (segment in segments) {
             if (segment.marker == JpegSegments.SOS) break
             val isApp1 = segment.marker == APP1_MARKER
-            // Only an `APP1` is inspected. A segment that happens to begin with the Exif words
-            // but is not one — an `APP2`, a comment — is somebody else's data and stays.
+            val isMpf = segment.marker == APP2_MARKER && bytes.startsWithAt(segment, MPF_HEADER)
+            // Only Exif/XMP `APP1` and the `MPF` index in `APP2` are inspected. Other `APP2`
+            // payloads (ICC, etc.) and comments are somebody else's data and stay.
             when {
                 isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
                     // The orientation is read out of the block before the block goes, and it comes
@@ -141,13 +150,14 @@ internal object JpegSanitizer {
                 }
                 isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
                 isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
+                isMpf -> Unit
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
-        // The scan and everything behind it: the picture, byte for byte.
-        out.write(bytes, scan.offset, bytes.size - scan.offset)
         sink.writeAll(out)
-        sink.writeAll(source)
+        // The scan through EOI is the picture, copied byte for byte; the trailer behind it is
+        // classified and stripped (or the file is refused) by JpegTrailer.
+        JpegTrailer.copyScanAndHandleTrailer(sink, bytes, scan.offset, scan.payloadEnd, source)
     }
 
     /**
@@ -207,10 +217,25 @@ internal object JpegSanitizer {
         return false
     }
 
-    /** Whether the header read so far already holds the marker that starts the scan. */
+    /** Whether the header read so far already holds the complete marker that starts the scan. */
     private fun findsScan(header: Buffer): Boolean {
         val bytes = header.snapshot().toByteArray()
-        return JpegSegments.walk(bytes).any { it.marker == JpegSegments.SOS }
+        val scan = JpegSegments.walk(bytes).firstOrNull { it.marker == JpegSegments.SOS } ?: return false
+        return bytes.size >= scan.payloadEnd
+    }
+
+    private fun requireCompleteScan(
+        bytes: ByteArray,
+        scan: JpegSegment,
+    ) {
+        if (bytes.size < scan.payloadEnd) {
+            throw SanitizationException.MalformedFile(
+                IllegalStateException(
+                    "its scan marker declares ${scan.payloadEnd - scan.offset} bytes " +
+                        "and only ${bytes.size - scan.offset} are present, so the picture is truncated",
+                ),
+            )
+        }
     }
 
     /** Whether the payload of [segment] in this byte array begins with [prefix]. */

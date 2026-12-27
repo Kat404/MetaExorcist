@@ -20,7 +20,8 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture
-  through byte for byte.
+  through byte for byte. It also strips the `APP2` `MPF` index and a Motion Photo MP4 or Ultra HDR
+  gain map after `EOI`, refusing any trailer it cannot classify instead of reporting it clean.
 - QA layers that are **gates**, not meters: the image gate (`qa-image`), the differential oracle
   (`qa-oracle`), the permissions gate (`qa-manifest`), the SEI ceiling (`qa-sei`) and the acceptance
   matrix (`qa-acceptance`).

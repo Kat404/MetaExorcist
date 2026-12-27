@@ -831,7 +831,7 @@ if command -v python3 >/dev/null 2>&1; then
     printf '  ✗ los derivados fallaron — el resto de los fixtures no tapa su ausencia\n' >&2
     TOTAL_FAILS=$((TOTAL_FAILS + 1))
   else
-    for derived in sei-mixed-sei.mp4 sei-stz2.mp4 sei-multichunk.mp4 telemetry-gpmd.mp4 top-level-metadata.mp4; do
+    for derived in sei-mixed-sei.mp4 sei-stz2.mp4 sei-multichunk.mp4 telemetry-gpmd.mp4 top-level-metadata.mp4 motion-photo.jpg ultra-hdr-gainmap.jpg; do
       if [ ! -s "$OUT_DIR/$derived" ]; then
         printf '  ✗ falta el fixture derivado %s\n' "$derived" >&2
         TOTAL_FAILS=$((TOTAL_FAILS + 1))
