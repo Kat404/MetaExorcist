@@ -424,6 +424,26 @@ def make_top_level_metadata(src: bytes) -> bytes:
     )
 
 
+def make_motion_photo(jpg: bytes, mp4: bytes) -> bytes:
+    """Pega un MP4 completo detrás del EOI del JPEG, como una Motion Photo de Pixel."""
+    if not jpg.endswith(b"\xff\xd9"):
+        raise ValueError("el JPEG base debe terminar en EOI")
+    if b"ftyp" not in mp4[:16]:
+        raise ValueError("el MP4 pegado debe empezar por la caja ftyp")
+    return jpg + mp4
+
+
+def make_ultra_hdr_gainmap(jpg: bytes, gain_map: bytes) -> bytes:
+    """Inserta un índice MPF en APP2 tras el SOI y un JPEG de gain map tras el EOI."""
+    if not jpg.startswith(b"\xff\xd8") or not jpg.endswith(b"\xff\xd9"):
+        raise ValueError("el JPEG base debe tener SOI y EOI")
+    if not gain_map.startswith(b"\xff\xd8"):
+        raise ValueError("el gain map debe ser un JPEG")
+    payload = b"MPF\x00" + bytes(16)
+    app2 = b"\xff\xe2" + struct.pack(">H", len(payload) + 2) + payload
+    return jpg[:2] + app2 + jpg[2:] + gain_map
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -576,7 +596,35 @@ def main() -> int:
     )
     decodes(top_meta)
 
-    print("\nCinco derivados listos.")
+    # 6 y 7 · trailers JPEG: Motion Photo (MP4 tras EOI) y Ultra HDR (MPF en APP2 + gain map tras EOI).
+    jpeg_src_path = gen / "gps-ifd0.jpg"
+    if not jpeg_src_path.exists():
+        raise SystemExit(
+            f"[FAIL] falta {jpeg_src_path}; corre antes tools/generate-fixtures.sh"
+        )
+    jpeg_src = jpeg_src_path.read_bytes()
+    mp4_trailer = gen / "moov-metadata.mp4"
+    if not mp4_trailer.exists():
+        raise SystemExit(
+            f"[FAIL] falta {mp4_trailer}; corre antes tools/generate-fixtures.sh"
+        )
+    motion = gen / "motion-photo.jpg"
+    motion.write_bytes(make_motion_photo(jpeg_src, mp4_trailer.read_bytes()))
+    motion_data = motion.read_bytes()
+    check(
+        "motion-photo.jpg: EOI antes de un ftyp pegado",
+        motion_data.find(b"ftyp") > motion_data.find(b"\xff\xd9") > 0,
+    )
+
+    ultra_hdr = gen / "ultra-hdr-gainmap.jpg"
+    ultra_hdr.write_bytes(make_ultra_hdr_gainmap(jpeg_src, jpeg_src))
+    ultra_data = ultra_hdr.read_bytes()
+    check(
+        "ultra-hdr-gainmap.jpg: APP2 MPF y gain map JPEG tras el EOI",
+        ultra_data.count(b"MPF\x00") == 1 and ultra_data.endswith(jpeg_src),
+    )
+
+    print("\nSiete derivados listos.")
     return 0
 
 

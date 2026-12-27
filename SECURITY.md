@@ -21,7 +21,9 @@ not a collateral bug.
 | Low | A visual or accessibility regression | 60 days |
 
 A file that comes out of MetaExorcist **still** carrying GPS is a critical bug, even when the user
-chose to share it. That is the product's contract.
+chose to share it. That is the product's contract. A JPEG trailer that cannot be classified (Motion
+Photo MP4, Ultra HDR gain map and MPF are known and stripped) is refused rather than reported
+clean.
 
 ## What is NOT accepted, by design
 
