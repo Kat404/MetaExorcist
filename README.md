@@ -64,6 +64,25 @@ it does not re-encode.
 These are open work and each one has its issue. The full list is in
 [`odd/tasks/`](odd/tasks/), which is the project's execution record.
 
+## What this tool does NOT touch
+
+MetaExorcist cleans the metadata inside the media file it is given. Everything around that file is
+left exactly as it was:
+
+- **The output filename.** Copy mode writes `<original-stem>-cleaned`, so a name like
+  `IMG_20240713_142233` still carries the capture date, time and sequence. The suffix is kept because
+  the copy must stay recognisable and unique in the folder; the filename itself is not sanitized.
+- **Sidecars.** `.xmp`, `.aae` edit adjustments, `.dop` and Google Takeout `.json` files (which can
+  carry `geoData`, `geoDataExif` and `photoTakenTime`) are separate files and are not opened or
+  changed.
+- **The Live Photo pair.** The `.mov` or `.livp` companion is not touched, even when the still image
+  is cleaned.
+- **Filesystem mtimes.** The copy gets its own timestamps from the write; the original's mtime is not
+  used to rewrite anything.
+- **The MediaStore row.** The app works through the Storage Access Framework and does not edit the
+  gallery database: `DATE_TAKEN` can survive, and although `LATITUDE`/`LONGITUDE` are deprecated and
+  null since API 29, older MediaStore rows can still carry them.
+
 ## Real state
 
 The eight acceptance criteria of the engine, measured by `just qa-acceptance`:
