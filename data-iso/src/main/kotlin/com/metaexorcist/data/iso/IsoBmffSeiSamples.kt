@@ -123,9 +123,7 @@ internal object IsoBmffSeiSamples {
     ): VideoNalLayout? {
         val hevc = type in HEVC_ENTRY_TYPES
         val avc = type in AVC_ENTRY_TYPES
-        // Minimal synthetic entries used by non-SEI unit tests are not full VisualSampleEntry
-        // boxes; only a real entry with fixed fields is expected to carry its configuration.
-        if ((!avc && !hevc) || entryPayload.size < VISUAL_SAMPLE_ENTRY_FIXED_FIELDS) return null
+        if (!avc && !hevc) return null
         val configName = if (hevc) "hvcC" else "avcC"
         val config =
             sampleEntryChild(entryPayload, configName)

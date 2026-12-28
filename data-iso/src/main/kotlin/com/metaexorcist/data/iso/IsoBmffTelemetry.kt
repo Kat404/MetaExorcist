@@ -230,8 +230,8 @@ internal object IsoBmffTelemetry {
                     (reference.selfContained || (allowEmptyLocation && reference.emptyLocation))
             if (entry.dataReferenceIndex <= 0 || !local) {
                 telemetryFail(
-                    "Sample description '${entry.type}' uses external or invalid data " +
-                        "reference ${entry.dataReferenceIndex}; refusing to rewrite bytes in this file",
+                    "Telemetry sample description '${entry.type}' uses external or invalid data " +
+                        "reference ${entry.dataReferenceIndex}; refusing to zero bytes in this file",
                 )
             }
         }
@@ -261,7 +261,9 @@ internal object IsoBmffTelemetry {
             val entryPayload = source.readByteArray(header.payloadSize)
             val fullBox = entryPayload.copyOfRange(0, FULLBOX_LENGTH).toBigEndianLong()
             val supported = header.type == TYPE_URL || header.type == TYPE_URN
-            val locationEmpty = entryPayload.copyOfRange(FULLBOX_LENGTH, entryPayload.size).all { it == 0.toByte() }
+            val locationEmpty =
+                supported &&
+                    entryPayload.copyOfRange(FULLBOX_LENGTH, entryPayload.size).all { it == 0.toByte() }
             references.add(
                 DataReference(
                     supported && (fullBox and SELF_CONTAINED_FLAG) != 0L,

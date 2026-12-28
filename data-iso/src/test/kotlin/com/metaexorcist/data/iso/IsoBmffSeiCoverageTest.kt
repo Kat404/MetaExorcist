@@ -317,6 +317,49 @@ class IsoBmffSeiCoverageTest {
     }
 
     @Test
+    fun `a truncated AVC or HEVC sample entry fails closed instead of reporting clean`() {
+        listOf("avc1" to false, "hvc1" to true).forEach { (type, hevc) ->
+            val mdat = sample(hevc)
+            val shortEntry = box(type, concat(ByteArray(6), be16(1)))
+            val input =
+                file(mdat) { offset ->
+                    listOf(videoTrack(listOf(shortEntry), 1, offset, mdat.size))
+                }
+
+            assertThrows<IsoBmffParseException>("$type short entry must not report clean") { sanitizeStreaming(input) }
+            assertThrows<IsoBmffParseException>("$type short entry must not report clean") { sanitizeSeekable(input) }
+        }
+    }
+
+    @Test
+    fun `an unknown data reference type with an empty location is refused`() {
+        val mdat = sample(hevc = false)
+        val unknownDref =
+            box(
+                "dinf",
+                box(
+                    "dref",
+                    concat(byteArrayOf(0, 0, 0, 0), be32(1), box("zzzz", be32(0))),
+                ),
+            )
+        val input =
+            file(mdat) { offset ->
+                listOf(
+                    videoTrack(
+                        listOf(visualEntry("avc1", "avcC", avcCPayload())),
+                        1,
+                        offset,
+                        mdat.size,
+                        unknownDref,
+                    ),
+                )
+            }
+
+        assertThrows<IsoBmffParseException> { sanitizeStreaming(input) }
+        assertThrows<IsoBmffParseException> { sanitizeSeekable(input) }
+    }
+
+    @Test
     fun `a full visual AVC entry without its configuration is refused instead of reporting clean`() {
         val mdat = sample(hevc = false)
         val input =

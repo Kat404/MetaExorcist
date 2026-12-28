@@ -45,9 +45,53 @@ internal fun hdlr(handler: String): ByteArray =
 internal fun sampleEntryPayload(dataReferenceIndex: Int = 1): ByteArray =
     concat(ByteArray(6), be16(dataReferenceIndex))
 
+/** A complete VisualSampleEntry payload with an `avcC` or `hvcC` declaring 4-byte NAL lengths. */
+internal fun visualSampleEntryPayload(configType: String = "avcC"): ByteArray {
+    val config =
+        if (configType == "hvcC") {
+            box("hvcC", ByteArray(23).also { it[21] = 3 })
+        } else {
+            box("avcC", ByteArray(5).also { it[4] = 3 })
+        }
+    return concat(
+        ByteArray(6),
+        be16(1),
+        ByteArray(16),
+        be16(160),
+        be16(120),
+        ByteArray(8),
+        ByteArray(4),
+        be16(1),
+        ByteArray(32),
+        be16(24),
+        be16(0xFFFF),
+        config,
+    )
+}
+
+/** A valid 4-byte-prefixed AVC sample of [size] bytes whose NAL is not an SEI unit. */
+internal fun avcSample(size: Int): ByteArray {
+    require(size >= 5) { "an AVCC sample needs a 4-byte prefix and a NAL header" }
+    val bytes = ByteArray(size) { 0x41 }
+    val length = size - 4
+    bytes[0] = ((length ushr 24) and 0xFF).toByte()
+    bytes[1] = ((length ushr 16) and 0xFF).toByte()
+    bytes[2] = ((length ushr 8) and 0xFF).toByte()
+    bytes[3] = (length and 0xFF).toByte()
+    bytes[4] = 0x41
+    return bytes
+}
+
+internal fun defaultSampleEntryPayload(entryType: String): ByteArray =
+    when (entryType) {
+        "avc1", "avc2", "avc3", "avc4", "dvav", "dva1" -> visualSampleEntryPayload("avcC")
+        "hvc1", "hev1", "hvm1", "dvh1", "dvhe" -> visualSampleEntryPayload("hvcC")
+        else -> sampleEntryPayload()
+    }
+
 internal fun stsd(
     entryType: String,
-    entryPayload: ByteArray = sampleEntryPayload(),
+    entryPayload: ByteArray = defaultSampleEntryPayload(entryType),
 ): ByteArray = stsdEntries(box(entryType, entryPayload))
 
 internal fun stsdEntries(vararg entries: ByteArray): ByteArray =
@@ -59,7 +103,7 @@ internal fun stsdEntries(vararg entries: ByteArray): ByteArray =
 /** An `stsd` whose single sample entry uses the `size == 1` + `largesize` header form. */
 internal fun stsdExtended(
     entryType: String,
-    entryPayload: ByteArray = sampleEntryPayload(),
+    entryPayload: ByteArray = defaultSampleEntryPayload(entryType),
 ): ByteArray {
     val entry =
         IsoBmffBox(

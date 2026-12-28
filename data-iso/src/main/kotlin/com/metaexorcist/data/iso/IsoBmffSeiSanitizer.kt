@@ -52,9 +52,6 @@ internal object IsoBmffSeiSanitizer {
 
     private const val HEVC_HEADER_SIZE = 2
 
-    /** H.264's `user_data_unregistered`, whose payload is a 16-byte UUID followed by opaque bytes. */
-    private const val USER_DATA_UNREGISTERED = 5
-
     /** The `rbsp_trailing_bits` stop bit, and the only non-zero a stripped NAL can be left holding. */
     private const val RBSP_STOP_BIT: Byte = 0x80.toByte()
 
@@ -194,29 +191,26 @@ internal object IsoBmffSeiSanitizer {
         var position = 0
         var chainBroken = false
         while (position < rbsp.size) {
-            val declared = readSeiLength(rbsp, position + 1)
+            val isUserData = (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED_TYPE
+            val skipped = chainBroken && !isUserData
+            val declared = if (skipped) null else readSeiLength(rbsp, position + 1)
             val payloadStart = position + 1 + (declared?.width ?: 0)
             val end = payloadStart.toLong() + (declared?.value ?: 0L)
-            if (declared == null || end > rbsp.size) {
-                chainBroken = true
+            val valid = !skipped && declared != null && end <= rbsp.size
+            if (valid) {
+                val last = end.toInt()
+                val message = SeiMessage(position, payloadStart, last)
+                val matches = isSeiMatch(rbsp, message, end - payloadStart, signature, nmeaPositions)
+                if (matches) found.add(message)
+                position =
+                    when {
+                        matches -> last
+                        chainBroken -> position + 1
+                        else -> last
+                    }
+            } else {
+                if (!skipped) chainBroken = true
                 position++
-                continue
-            }
-            val last = end.toInt()
-            val isUserData = (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED
-            val bySignature =
-                isUserData && declared.value >= signature.size && startsWith(rbsp, payloadStart, signature)
-            val byNmea =
-                isUserData &&
-                    nmeaPositions != null &&
-                    IsoBmffSeiGps.hasNmeaIn(nmeaPositions, payloadStart, last)
-            when {
-                bySignature || byNmea -> {
-                    found.add(SeiMessage(position, payloadStart, last))
-                    position = last
-                }
-                chainBroken -> position++
-                else -> position = last
             }
         }
         return found
@@ -236,7 +230,7 @@ internal object IsoBmffSeiSanitizer {
             val byte = data[at].toInt() and 0xFF
             value += byte
             at++
-            if (byte != 0xFF || value > data.size.toLong()) {
+            if (byte != 0xFF || value > (data.size - start).toLong()) {
                 return SeiLength(value, at - start)
             }
         }
@@ -293,22 +287,36 @@ internal object IsoBmffSeiSanitizer {
         return out.readByteArray()
     }
 
-    private fun startsWith(
-        data: ByteArray,
-        at: Int,
-        needle: ByteArray,
-    ): Boolean = data.copyOfRange(at, at + needle.size).contentEquals(needle)
-
     /** A decoded SEI payload length and how many length bytes it took. */
     private data class SeiLength(
         val value: Long,
         val width: Int,
     )
+}
 
-    /** One matched SEI message: full message start and payload `[payloadStart, endExclusive)`. */
-    private data class SeiMessage(
-        val start: Int,
-        val payloadStart: Int,
-        val endExclusive: Int,
-    )
+private const val USER_DATA_UNREGISTERED_TYPE = 5
+
+/** One SEI message: full message start and payload `[payloadStart, endExclusive)`. */
+private data class SeiMessage(
+    val start: Int,
+    val payloadStart: Int,
+    val endExclusive: Int,
+)
+
+private fun isSeiMatch(
+    rbsp: ByteArray,
+    message: SeiMessage,
+    declaredSize: Long,
+    signature: ByteArray,
+    nmeaPositions: IntArray?,
+): Boolean {
+    if ((rbsp[message.start].toInt() and 0xFF) != USER_DATA_UNREGISTERED_TYPE) return false
+    val bySignature =
+        declaredSize >= signature.size &&
+            rbsp.copyOfRange(message.payloadStart, message.payloadStart + signature.size)
+                .contentEquals(signature)
+    val byNmea =
+        nmeaPositions != null &&
+            IsoBmffSeiGps.hasNmeaIn(nmeaPositions, message.payloadStart, message.endExclusive)
+    return bySignature || byNmea
 }
