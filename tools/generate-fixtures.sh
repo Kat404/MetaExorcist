@@ -540,7 +540,36 @@ moov_after_mdat() {
   row_commit "$out" 'moov written after mdat'
 }
 
-# ── 6. heic-metadata.heic ────────────────────────────────────────────────────
+# ── 6. subtitle-sbtl.mp4 ─────────────────────────────────────────────────────
+# Video plus a timed-text subtitle track (`tx3g`, handler `sbtl`). #111 decides that
+# text/sbtl/clcp tracks are user content and survive sanitization; the derived clones
+# carry the `text` and `clcp` handler fourccs.
+subtitle_sbtl() {
+  local out="$OUT_DIR/subtitle-sbtl.mp4"
+  local srt="$OUT_DIR/.subtitle.srt"
+  row_reset
+  printf 'subtitle-sbtl.mp4\n' >&2
+
+  printf '1\n00:00:00,000 --> 00:00:01,000\nFixture subtitle\n' >"$srt"
+  ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i 'testsrc=size=160x120:rate=5:duration=2' \
+    -i "$srt" \
+    "${FF_X264[@]}" -g 5 -keyint_min 5 -sc_threshold 0 \
+    -c:s mov_text -map 0:v -map 1:s -shortest \
+    "${FF_EXACT[@]}" "$out"
+  rm -f "$srt"
+
+  check_eq 'subtitle codec' 'mov_text' \
+    "$(ffprobe -v error -select_streams s:0 -show_entries stream=codec_name \
+      -of default=nw=1:nk=1 "$out")"
+  check_eq 'subtitle handler type' 'Subtitle' \
+    "$("$EXIFTOOL" -s3 -Track2:HandlerType "$out")"
+  check_eq 'subtitle handler description' 'SubtitleHandler' \
+    "$("$EXIFTOOL" -s3 -Track2:HandlerDescription "$out")"
+  row_commit "$out" 'video + tx3g subtitle track (handler sbtl)'
+}
+
+# ── 7. heic-metadata.heic ────────────────────────────────────────────────────
 # A real HEIC encoded by libheif's heif-enc and given Exif (identity + GPS)
 # and XMP dc:Description with exiftool. The Python generator is self-verifying:
 # exiftool must read every field back, heif-info must see the pict handler and
@@ -578,6 +607,7 @@ gps_ifd1_thumbnail
 sei_h264_gps
 moov_metadata
 moov_after_mdat
+subtitle_sbtl
 heic_metadata
 
 # ── MANIFEST.md ──────────────────────────────────────────────────────────────
@@ -766,6 +796,22 @@ Derived from `moov-after-mdat.mp4` by `tools/mp4-fixtures.py`: it appends file-l
 and `uuid` boxes carrying `TOP-LEVEL-XMP-GPS-SECRET` after `moov`. The sanitizer must replace them
 with same-length zeroed `free` boxes, leaving the file length and the decoded media unchanged.
 
+## `subtitle-sbtl.mp4`, `subtitle-text.mp4`, `subtitle-clcp.mp4`
+
+Video plus a `tx3g` timed-text subtitle track. `subtitle-sbtl.mp4` comes straight from
+`ffmpeg -c:s mov_text` (handler `sbtl`, name `SubtitleHandler`); `tools/mp4-fixtures.py` patches
+the handler fourcc to `text` and `clcp` for the other two. #111 keeps these tracks as user content
+and blanks `hdlr.name`.
+
+## `residual-structure.mp4`
+
+Derived from `moov-after-mdat.mp4` by `tools/mp4-fixtures.py`: inserts an ICC `colr` (`prof`) box
+inside the `avc1` sample entry, gives the video `hdlr` the name `SM-G991B-DEV`, adds `free`/`skip`
+boxes with secrets inside `moov` and at top level, and appends a top-level `ID3 ` box. The sanitizer
+must replace the ICC `colr` and top-level `free`/`skip`/`ID3 ` with same-length zeroed `free`, zero
+the in-`moov` `free`/`skip`, blank `hdlr.name`, keep the video payload byte-identical and keep the
+file length.
+
 ## `heic-metadata.heic`
 
 Real HEIC photo (160x120, HEVC in a `hvc1` item) encoded by libheif's `heif-enc` and given
@@ -831,7 +877,7 @@ if command -v python3 >/dev/null 2>&1; then
     printf '  ✗ los derivados fallaron — el resto de los fixtures no tapa su ausencia\n' >&2
     TOTAL_FAILS=$((TOTAL_FAILS + 1))
   else
-    for derived in sei-mixed-sei.mp4 sei-stz2.mp4 sei-multichunk.mp4 telemetry-gpmd.mp4 top-level-metadata.mp4; do
+    for derived in sei-mixed-sei.mp4 sei-stz2.mp4 sei-multichunk.mp4 telemetry-gpmd.mp4 top-level-metadata.mp4 residual-structure.mp4 subtitle-text.mp4 subtitle-clcp.mp4; do
       if [ ! -s "$OUT_DIR/$derived" ]; then
         printf '  ✗ falta el fixture derivado %s\n' "$derived" >&2
         TOTAL_FAILS=$((TOTAL_FAILS + 1))

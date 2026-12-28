@@ -424,6 +424,86 @@ def make_top_level_metadata(src: bytes) -> bytes:
     )
 
 
+def patch_handler_type(data: bytes, old: bytes, new: bytes) -> bytes:
+    """Patches the handler_type fourcc of the single `hdlr` box whose handler is `old`."""
+    out = bytearray(data)
+    found = 0
+    for path, off, _size, hdr in boxes(data, 0, len(data)):
+        if path[-1] != "hdlr":
+            continue
+        payload = off + hdr
+        if data[payload + 8 : payload + 12] == old:
+            out[payload + 8 : payload + 12] = new
+            found += 1
+    if found != 1:
+        raise ValueError(f"expected one hdlr with {old!r}, found {found}")
+    return bytes(out)
+
+
+def patch_handler_name(data: bytes, old: bytes, new: bytes) -> bytes:
+    """Replaces the `hdlr.name` C string of the single `hdlr` whose name is `old`."""
+    if len(old) != len(new):
+        raise ValueError("the name patcher is same-length on purpose")
+    out = bytearray(data)
+    found = 0
+    for path, off, _size, hdr in boxes(data, 0, len(data)):
+        if path[-1] != "hdlr":
+            continue
+        name_at = off + hdr + 24
+        if data[name_at : name_at + len(old)] == old:
+            out[name_at : name_at + len(old)] = new
+            found += 1
+    if found != 1:
+        raise ValueError(f"expected one hdlr named {old!r}, found {found}")
+    return bytes(out)
+
+
+def make_residual_structure(src: bytes) -> bytes:
+    """Adds the #111 residual structures to `moov-after-mdat.mp4`.
+
+    - an ICC `colr` (`prof`) inside the `avc1` sample entry;
+    - `SM-G991B-DEV` as the video `hdlr.name`;
+    - `free` and `skip` boxes with secrets inside `moov` and at top level;
+    - a rare top-level `ID3 ` box with a secret.
+    """
+    stsd_off, _stsd_size, stsd_hdr = find(src, "stsd")
+    entries_off = stsd_off + stsd_hdr + 8
+    entry_size = struct.unpack_from(">I", src, entries_off)[0]
+    if src[entries_off + 4 : entries_off + 8] != b"avc1":
+        raise ValueError("the residual fixture assumes the first sample entry is avc1")
+    colr = mkbox(b"colr", b"prof" + b"ICC-PROFILE-SECRET" + bytes(48))
+    insert_at = entries_off + entry_size
+    ancestors = ancestor_offsets(src, path_of(src, "stsd"))
+    out = bytearray(splice(src, [(insert_at, insert_at, colr)]))
+    bump_sizes(out, [*ancestors, stsd_off, entries_off], len(colr))
+    out = bytearray(
+        patch_handler_name(bytes(out), b"VideoHandler\x00", b"SM-G991B-DEV\x00")
+    )
+
+    moov_off, moov_size, _moov_hdr = next(
+        (o, s, h) for p, o, s, h in boxes(bytes(out), 0, len(out)) if p == ("moov",)
+    )
+    extra = mkbox(b"free", b"DASH-FREE-SECRET") + mkbox(b"skip", b"DASH-SKIP-SECRET")
+    out = bytearray(
+        splice(bytes(out), [(moov_off + moov_size, moov_off + moov_size, extra)])
+    )
+    struct.pack_into(">I", out, moov_off, moov_size + len(extra))
+    return (
+        bytes(out)
+        + mkbox(b"free", b"TOP-FREE-SECRET")
+        + mkbox(b"skip", b"TOP-SKIP-SECRET")
+        + mkbox(b"ID3 ", b"ID3\x04\x00\x00\x00\x00\x00\x01TOP-ID3-SECRET")
+    )
+
+
+def make_subtitle_handlers(base: bytes) -> list[tuple[str, bytes]]:
+    """Returns `subtitle-text.mp4` and `subtitle-clcp.mp4` from the `sbtl` fixture."""
+    return [
+        ("subtitle-text.mp4", patch_handler_type(base, b"sbtl", b"text")),
+        ("subtitle-clcp.mp4", patch_handler_type(base, b"sbtl", b"clcp")),
+    ]
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         raise SystemExit(f"[FAIL] {name}: {detail}")
@@ -576,7 +656,66 @@ def main() -> int:
     )
     decodes(top_meta)
 
-    print("\nCinco derivados listos.")
+    # 6 · estructura residual de #111: colr ICC, free/skip, ID3 y nombre de hdlr.
+    residual = gen / "residual-structure.mp4"
+    residual.write_bytes(make_residual_structure(moov_src_path.read_bytes()))
+    residual_data = residual.read_bytes()
+    markers = [
+        b"SM-G991B-DEV",
+        b"ICC-PROFILE-SECRET",
+        b"DASH-FREE-SECRET",
+        b"DASH-SKIP-SECRET",
+        b"TOP-FREE-SECRET",
+        b"TOP-SKIP-SECRET",
+        b"TOP-ID3-SECRET",
+    ]
+    check(
+        "residual-structure.mp4: lleva hdlr.name, colr ICC, free/skip e ID3 con sus secretos",
+        all(marker in residual_data for marker in markers),
+        ", ".join(m.decode() for m in markers if m not in residual_data),
+    )
+    residual_top = [
+        p[-1] for p, *_ in boxes(residual_data, 0, len(residual_data)) if len(p) == 1
+    ]
+    check(
+        "residual-structure.mp4: free, skip e ID3 de nivel superior presentes",
+        residual_top[-3:] == ["free", "skip", "ID3 "],
+        " ".join(residual_top),
+    )
+    decodes(residual)
+
+    # 7 · clones de subtítulos con handler text / clcp.
+    subtitle_src_path = gen / "subtitle-sbtl.mp4"
+    if not subtitle_src_path.exists():
+        raise SystemExit(
+            f"[FAIL] falta {subtitle_src_path}; corre antes tools/generate-fixtures.sh"
+        )
+    for name, patched in make_subtitle_handlers(subtitle_src_path.read_bytes()):
+        path = gen / name
+        path.write_bytes(patched)
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_tag_string",
+                "-of",
+                "csv=p=0",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        check(
+            f"{name}: ffprobe sigue viendo el subtítulo tx3g",
+            probe.returncode == 0 and "subtitle,tx3g" in probe.stdout,
+            probe.stdout.strip().replace("\n", " | "),
+        )
+        decodes(path)
+
+    print("\nDerivados listos.")
     return 0
 
 
