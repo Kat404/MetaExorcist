@@ -32,6 +32,7 @@ sealed interface MainState {
 
     data class Done(
         val report: String,
+        val details: List<BatchDetail> = emptyList(),
     ) : MainState
 }
 
@@ -57,8 +58,16 @@ class MainViewModel(
     private val stagingDir = application.noBackupFilesDir
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val cleaner = CleanFile(log = { Log.e(TAG, "Unexpected cleaning failure", it) })
-    private val replacer = ReplaceFile(log = { Log.e(TAG, "Unexpected replacement failure", it) })
+    private val cleaner =
+        CleanFile(
+            log = { Log.e(TAG, "Unexpected cleaning failure", it) },
+            reporting = Exorcist::sanitizeWithReport,
+        )
+    private val replacer =
+        ReplaceFile(
+            log = { Log.e(TAG, "Unexpected replacement failure", it) },
+            reporting = Exorcist::sanitizeWithReport,
+        )
     private val recovery = RecoveryTracker(PreferencesPendingRecords(application))
     private val copyFile =
         CopyFile(
@@ -238,7 +247,9 @@ class MainViewModel(
                 inputUris.map { it.toString() },
                 ResolverReplaceGateway(inputUris.associateBy { it.toString() }),
             )
-        if (summary != null) publish(MainState.Done(summary))
+        if (summary != null) {
+            publish(MainState.Done(summary, BatchSummary.details(replaceBatch.lastItems)))
+        }
     }
 
     private fun copyBatch(
@@ -256,7 +267,9 @@ class MainViewModel(
                 existing,
                 ResolverCopyBatchGateway(parent, inputUris.associateBy { it.toString() }),
             )
-        if (summary != null) publish(MainState.Done(summary))
+        if (summary != null) {
+            publish(MainState.Done(summary, BatchSummary.details(copyBatchRunner.lastItems)))
+        }
     }
 
     /** SAF adapter for [ReplaceBatch]: every provider call stays here, not in the batch loop. */

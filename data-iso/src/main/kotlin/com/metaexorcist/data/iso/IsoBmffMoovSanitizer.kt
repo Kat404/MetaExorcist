@@ -6,6 +6,7 @@ import okio.Buffer
 internal data class SanitizedMoov(
     val moov: IsoBmffBox,
     val telemetryRanges: List<SampleRange>,
+    val removed: Set<String> = emptySet(),
 )
 
 /**
@@ -187,19 +188,11 @@ internal object IsoBmffMoovSanitizer {
         require(moov.type == TYPE_MOOV) { "Only a '$TYPE_MOOV' box can be sanitized, got '${moov.type}'" }
         // The `moov` is a top-level box, so its children sit at depth 2 — the same depth the tree
         // reader would give them.
-        val telemetryRanges = mutableListOf<SampleRange>()
-        val retainedTracks = mutableListOf<IsoBmffBox>()
-        val children =
-            sanitizeChildren(
-                moov.payload,
-                depth = 2,
-                telemetryRanges,
-                retainedTracks,
-                exciseTelemetry,
-            )
+        val context = SanitizeContext(exciseTelemetry = exciseTelemetry)
+        val children = sanitizeChildren(moov.payload, depth = 2, context = context)
         val rebuilt = if (children.changed) rebuild(moov, payloadOf(children.boxes)) else moov
-        if (exciseTelemetry) refuseRetainedOverlap(telemetryRanges, retainedTracks)
-        return SanitizedMoov(rebuilt, telemetryRanges)
+        if (exciseTelemetry) refuseRetainedOverlap(context.telemetryRanges, context.retainedTracks)
+        return SanitizedMoov(rebuilt, context.telemetryRanges, context.removed)
     }
 
     /**
@@ -217,9 +210,7 @@ internal object IsoBmffMoovSanitizer {
     internal fun sanitizeChildren(
         payload: ByteArray,
         depth: Int,
-        telemetryRanges: MutableList<SampleRange>,
-        retainedTracks: MutableList<IsoBmffBox>,
-        exciseTelemetry: Boolean,
+        context: SanitizeContext,
     ): SanitizedChildren {
         // Nothing to read, so there is no depth to exceed: the limit is about what gets read, and a
         // container that sits exactly at the limit with no children is a file the reader accepts too.
@@ -239,14 +230,7 @@ internal object IsoBmffMoovSanitizer {
                         "sibling after it; a structure that ambiguous cannot be rewritten safely",
                 )
             }
-            val result =
-                sanitizeChild(
-                    child,
-                    depth,
-                    telemetryRanges,
-                    retainedTracks,
-                    exciseTelemetry,
-                )
+            val result = sanitizeChild(child, depth, context)
             result.box?.let(kept::add)
             if (result.changed) changed = true
         }
@@ -391,6 +375,14 @@ internal data class SanitizedChildren(
     val changed: Boolean,
 )
 
+/** Mutable accumulators of one `moov` pass: sample ranges, retained tracks and the report record. */
+internal class SanitizeContext(
+    val exciseTelemetry: Boolean,
+    val telemetryRanges: MutableList<SampleRange> = mutableListOf(),
+    val retainedTracks: MutableList<IsoBmffBox> = mutableListOf(),
+    val removed: MutableSet<String> = mutableSetOf(),
+)
+
 private data class ChildResult(
     val box: IsoBmffBox?,
     val changed: Boolean,
@@ -399,30 +391,39 @@ private data class ChildResult(
 private fun sanitizeChild(
     child: IsoBmffBox,
     depth: Int,
-    telemetryRanges: MutableList<SampleRange>,
-    retainedTracks: MutableList<IsoBmffBox>,
-    exciseTelemetry: Boolean,
+    context: SanitizeContext,
 ): ChildResult {
-    if (exciseTelemetry && child.type == IsoBmffMoovSanitizer.TYPE_TRAK) {
+    if (context.exciseTelemetry && child.type == IsoBmffMoovSanitizer.TYPE_TRAK) {
         if (IsoBmffTelemetry.isTelemetryTrack(child)) {
-            telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
+            context.telemetryRanges += IsoBmffTelemetry.sampleRanges(child)
+            context.removed += "mp4.telemetry_track"
             return ChildResult(IsoBmffMoovSanitizer.zeroedFree(child), changed = true)
         }
-        retainedTracks.add(child)
+        context.retainedTracks.add(child)
     }
     return when {
-        child.type in IsoBmffMoovSanitizer.REMOVED_TYPES -> ChildResult(null, changed = true)
-        child.type in IsoBmffMoovSanitizer.TIMESTAMP_TYPES -> timestampResult(child)
-        child.type == IsoBmffMoovSanitizer.TYPE_STSD -> stsdResult(child)
+        child.type in IsoBmffMoovSanitizer.REMOVED_TYPES -> {
+            context.removed +=
+                when (child.type) {
+                    "meta" -> "mp4.meta"
+                    "udta" -> "mp4.udta"
+                    else -> "mp4.uuid"
+                }
+            ChildResult(null, changed = true)
+        }
+        child.type in IsoBmffMoovSanitizer.TIMESTAMP_TYPES -> {
+            val result = timestampResult(child)
+            if (result.changed) context.removed += "mp4.timestamps"
+            result
+        }
+        child.type == IsoBmffMoovSanitizer.TYPE_STSD -> {
+            val result = stsdResult(child)
+            if (result.changed) context.removed += "mp4.encoder_name"
+            result
+        }
         child.type in IsoBmffTreeReader.CONTAINER_TYPES -> {
             val nested =
-                IsoBmffMoovSanitizer.sanitizeChildren(
-                    child.payload,
-                    depth + 1,
-                    telemetryRanges,
-                    retainedTracks,
-                    exciseTelemetry,
-                )
+                IsoBmffMoovSanitizer.sanitizeChildren(child.payload, depth + 1, context)
             if (nested.changed) {
                 ChildResult(
                     IsoBmffMoovSanitizer.rebuild(child, IsoBmffMoovSanitizer.payloadOf(nested.boxes)),

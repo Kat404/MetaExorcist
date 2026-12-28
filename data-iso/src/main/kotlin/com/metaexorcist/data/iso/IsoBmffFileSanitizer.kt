@@ -78,7 +78,13 @@ object IsoBmffFileSanitizer {
     fun sanitizeReporting(
         source: BufferedSource,
         sink: BufferedSink,
-    ): Boolean = StreamingFilePass(source, sink).run()
+    ): Boolean = sanitizeReportingWithRecord(source, sink).clean
+
+    /** The same pass as [sanitizeReporting], plus what it removed and what it did not examine. */
+    fun sanitizeReportingWithRecord(
+        source: BufferedSource,
+        sink: BufferedSink,
+    ): SanitizationRecord = StreamingFilePass(source, sink).runWithRecord()
 
     /**
      * Reads one MP4 from [input] and writes the sanitized one to [sink].
@@ -104,10 +110,17 @@ object IsoBmffFileSanitizer {
     fun sanitizeSeekableReporting(
         input: IsoBmffSeekableInput,
         sink: BufferedSink,
-    ): Boolean {
+    ): Boolean = sanitizeSeekableReportingWithRecord(input, sink).clean
+
+    /** The seekable pass plus what it removed and what it did not examine. */
+    fun sanitizeSeekableReportingWithRecord(
+        input: IsoBmffSeekableInput,
+        sink: BufferedSink,
+    ): SanitizationRecord {
         val boxes = locateTopLevel(input)
         val telemetryRanges = mutableListOf<SampleRange>()
         val moovSnapshots = mutableListOf<ValidatedMoov>()
+        val removed = mutableSetOf<String>()
         val rewritten =
             boxes.map { box ->
                 if (box.type != TYPE_MOOV) {
@@ -118,6 +131,7 @@ object IsoBmffFileSanitizer {
                     val originalBytes = Buffer().apply { IsoBmffBox.write(original, this) }.readByteArray()
                     val result = sanitizedMoov(original)
                     telemetryRanges += result.telemetryRanges
+                    removed += result.removed
                     moovSnapshots += ValidatedMoov(box.offset, box.totalSize, originalBytes)
                     result.moov
                 }
@@ -134,8 +148,10 @@ object IsoBmffFileSanitizer {
         boxes.forEachIndexed { index, box ->
             val moov = rewritten[index]
             when {
-                box.type in TOP_LEVEL_METADATA_TYPES ->
+                box.type in TOP_LEVEL_METADATA_TYPES -> {
+                    removed += "mp4.top_level_metadata"
                     writeReplacedMetadataBox(box, input.size - box.offset, sink)
+                }
                 moov == null -> {
                     copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
                 }
@@ -145,9 +161,18 @@ object IsoBmffFileSanitizer {
             }
         }
         verifyMoovSnapshots(input, moovSnapshots)
-        return boxes.any { it.type == TYPE_MOOV } && boxes.none { it.type == TYPE_MOOF }
+        val clean = boxes.any { it.type == TYPE_MOOV } && boxes.none { it.type == TYPE_MOOF }
+        return SanitizationRecord(clean, removed.sorted(), MP4_NOT_EXAMINED)
     }
 }
+
+/** Structures this engine leaves in place or does not inspect; the report must not promise more. */
+private val MP4_NOT_EXAMINED =
+    listOf(
+        "mp4.media_payload",
+        "mp4.sei_gps",
+        "mp4.other_boxes",
+    )
 
 private const val TYPE_MOOV = "moov"
 private const val TYPE_MOOF = "moof"
@@ -173,13 +198,15 @@ private class StreamingFilePass(
     private var moovCount = 0
     private val telemetryRanges = mutableListOf<SampleRange>()
     private var mergedTelemetryRanges: List<SampleRange> = emptyList()
+    private val removed = mutableSetOf<String>()
 
-    fun run(): Boolean {
+    fun runWithRecord(): SanitizationRecord {
         try {
             while (!source.exhausted()) processNextBox()
             copier.drainSpool(mergedTelemetryRanges)
             SampleRanges.validate(mergedTelemetryRanges, copier.mdatSpans)
-            return sanitizedMoov && !fragmented
+            val clean = sanitizedMoov && !fragmented
+            return SanitizationRecord(clean, removed.sorted(), MP4_NOT_EXAMINED)
         } finally {
             copier.closeSpool()
         }
@@ -203,6 +230,7 @@ private class StreamingFilePass(
         moovCount++
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
+        removed += result.removed
         if (moovCount > 1 && telemetryRanges.isNotEmpty()) refuseMultipleMoovsWithTelemetry()
         mergedTelemetryRanges = SampleRanges.merge(telemetryRanges)
         sanitizedMoov = true
@@ -217,6 +245,7 @@ private class StreamingFilePass(
         val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
         val zeroRanges =
             if (header.type == TYPE_MDAT && sanitizedMoov) mergedTelemetryRanges else emptyList()
+        if (header.type in TOP_LEVEL_METADATA_TYPES) removed += "mp4.top_level_metadata"
         copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, sanitizedMoov)
     }
 }
@@ -272,7 +301,11 @@ internal fun spoolFailure(failure: IOException): IsoBmffParseException =
 /** Runs the `moov` sanitizer and pads it back to the length it arrived with. */
 private fun sanitizedMoov(moov: IsoBmffBox): SanitizedMoov {
     val sanitized = IsoBmffMoovSanitizer.sanitizeWithTelemetry(moov)
-    return SanitizedMoov(IsoBmffMoovPadder.pad(moov, sanitized.moov), sanitized.telemetryRanges)
+    return SanitizedMoov(
+        IsoBmffMoovPadder.pad(moov, sanitized.moov),
+        sanitized.telemetryRanges,
+        sanitized.removed,
+    )
 }
 
 private fun refuseMoovToEnd(): Nothing =

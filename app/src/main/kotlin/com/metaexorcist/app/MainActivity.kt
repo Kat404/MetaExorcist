@@ -37,11 +37,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var choose: Button
+    private lateinit var showReport: Button
     private lateinit var skipConfirmation: CheckBox
+    private var currentDetails: List<BatchDetail> = emptyList()
     private lateinit var copyMode: RadioButton
     private lateinit var replaceMode: RadioButton
     private var chosenMode: SaveMode = SaveMode.COPY
     private var dialog: AlertDialog? = null
+    private var reportDialog: AlertDialog? = null
     private var dialogMessage: String? = null
 
     private val backBlocker =
@@ -93,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         dismissDialog()
+        reportDialog?.dismiss()
+        reportDialog = null
         super.onDestroy()
     }
 
@@ -100,6 +105,7 @@ class MainActivity : ComponentActivity() {
         status = findViewById(R.id.batchReport)
         progress = findViewById(R.id.progress)
         choose = findViewById(R.id.chooseFiles)
+        showReport = findViewById(R.id.showReport)
         skipConfirmation = findViewById(R.id.skipConfirmation)
         copyMode = findViewById(R.id.modeCopy)
         replaceMode = findViewById(R.id.modeReplace)
@@ -109,6 +115,7 @@ class MainActivity : ComponentActivity() {
             chosenMode = if (checkedId == replaceMode.id) SaveMode.REPLACEMENT else SaveMode.COPY
         }
         choose.setOnClickListener { openInputs.launch(arrayOf("*/*")) }
+        showReport.setOnClickListener { showReportDialog() }
         skipConfirmation.isChecked = settings.isSkipConfirmationEnabled()
         skipConfirmation.setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
     }
@@ -133,6 +140,17 @@ class MainActivity : ComponentActivity() {
         dialogMessage = null
     }
 
+    private fun showReportDialog() {
+        if (currentDetails.isEmpty()) return
+        reportDialog?.dismiss()
+        reportDialog =
+            AlertDialog.Builder(this)
+                .setTitle(R.string.report_dialog_title)
+                .setMessage(ReportText.details(currentDetails))
+                .setPositiveButton(R.string.action_close, null)
+                .show()
+    }
+
     private fun onAccepted() {
         if (model.accept()) chooseFolder.launch(null)
     }
@@ -145,24 +163,33 @@ class MainActivity : ComponentActivity() {
         when (state) {
             MainState.Idle -> {
                 dismissDialog()
+                showReportButton(emptyList())
                 show(getString(R.string.prompt), busy = false)
             }
             is MainState.Confirming -> {
                 status.text = getString(R.string.prompt)
                 progress.visibility = View.GONE
+                showReportButton(emptyList())
                 setControls(enabled = false)
                 showDialog(state.message)
             }
             is MainState.Cleaning -> {
                 dismissDialog()
+                showReportButton(emptyList())
                 show(state.text, busy = true)
             }
             is MainState.Done -> {
                 dismissDialog()
+                showReportButton(state.details)
                 show(state.report, busy = false)
             }
         }
         backBlocker.isEnabled = state is MainState.Cleaning
+    }
+
+    private fun showReportButton(details: List<BatchDetail>) {
+        currentDetails = details
+        showReport.visibility = if (details.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun show(

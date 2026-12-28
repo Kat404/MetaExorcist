@@ -4,6 +4,7 @@ package com.metaexorcist.data.iso
 internal data class HeifMetaSanitization(
     val meta: IsoBmffBox,
     val mdatRanges: List<SampleRange>,
+    val removed: Set<String> = emptySet(),
 )
 
 /**
@@ -23,10 +24,16 @@ internal object HeifMetaSanitizer {
                     "refusing to report the file as clean",
             )
         }
-        val metadataIds = parsed.iinfEntries.map { it.second }.filter { it.isMetadata }.map { it.itemId }.toSet()
+        val entries = parsed.iinfEntries.map { it.second }
+        val metadataIds = entries.filter { it.isMetadata }.map { it.itemId }.toSet()
+        val removed =
+            buildSet {
+                if (entries.any { it.itemType == "Exif" }) add("heic.exif")
+                if (entries.any { it.itemType == "mime" }) add("heic.xmp")
+            }
         val zeroedIdat = parsed.idatBox?.payload?.copyOf()
         val ranges = HeifMetadataRanges.collect(parsed, metadataIds, zeroedIdat)
         val newMeta = HeifMetaRewriter.rewrite(meta, parsed, metadataIds, zeroedIdat, ranges.idatChanged)
-        return HeifMetaSanitization(newMeta, ranges.mdatRanges)
+        return HeifMetaSanitization(newMeta, ranges.mdatRanges, removed)
     }
 }

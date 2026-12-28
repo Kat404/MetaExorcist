@@ -1,6 +1,7 @@
 package com.metaexorcist.app
 
 import com.metaexorcist.core.FileFormat
+import com.metaexorcist.core.SanitizationReport
 import com.metaexorcist.core.Sanitizer
 import okio.Sink
 import okio.Source
@@ -26,4 +27,8 @@ object Exorcist {
      *   supported, or the file is malformed. Nothing else escapes.
      */
     fun sanitize(source: Source, sink: Sink): FileFormat = Sanitizer.sanitize(source, sink)
+
+    /** The same pass, with the engine's record of what it removed and what it did not examine. */
+    fun sanitizeWithReport(source: Source, sink: Sink): SanitizationReport =
+        Sanitizer.sanitizeWithReport(source, sink)
 }

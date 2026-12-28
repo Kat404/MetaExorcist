@@ -45,6 +45,13 @@ object BatchSummary {
         return if (problems.isEmpty()) header else "$header\n" + problems.joinToString("\n")
     }
 
+    /** The engine reports of the cleaned files, one per cleaned item, for the reveal dialog. */
+    fun details(items: List<BatchItem>): List<BatchDetail> =
+        items.mapNotNull { item ->
+            val report = (item.result as? CleanResult.Cleaned)?.report ?: return@mapNotNull null
+            BatchDetail(item.name, report.removed, report.surviving)
+        }
+
     private fun files(count: Int): String =
         if (count == 1) AppText.text("file_count_one") else AppText.text("file_count_many", count)
 }

@@ -2,6 +2,7 @@ package com.metaexorcist.app
 
 import com.metaexorcist.core.FileFormat
 import com.metaexorcist.core.SanitizationException
+import com.metaexorcist.core.SanitizationReport
 import okio.Sink
 import okio.Source
 
@@ -10,6 +11,7 @@ sealed interface CleanResult {
     /** The file was cleaned; the message names what was cleaned. */
     data class Cleaned(
         val message: String,
+        val report: SanitizationReport? = null,
     ) : CleanResult
 
     /**
@@ -42,6 +44,7 @@ sealed interface CleanResult {
 class CleanFile(
     private val sanitize: (Source, Sink) -> FileFormat = Exorcist::sanitize,
     private val log: (Throwable) -> Unit = {},
+    private val reporting: ((Source, Sink) -> SanitizationReport)? = null,
 ) {
     /** Runs the pass over the streams opened by [openInput] and [openOutput]. */
     fun run(
@@ -53,7 +56,12 @@ class CleanFile(
             source.use { input ->
                 val sink = reading(openOutput)
                 sink.use { output ->
-                    CleanResult.Cleaned(UserMessage.of(sanitize(input, output)))
+                    val report = reporting?.invoke(input, output)
+                    if (report != null) {
+                        CleanResult.Cleaned(UserMessage.of(report.format), report)
+                    } else {
+                        CleanResult.Cleaned(UserMessage.of(sanitize(input, output)))
+                    }
                 }
             }
         } catch (failure: Throwable) {
