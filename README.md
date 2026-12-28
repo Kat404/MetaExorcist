@@ -25,12 +25,15 @@ The engine works with the ISO-BMFF format (MP4, MOV, 3GP) and removes from its `
 | The whole `meta` and `udta` boxes | by construction: nothing that is not video survives |
 | Top-level `meta`/`udta`/`uuid` and any `uuid` (XMP) inside `moov` | replaced by a same-length zeroed `free` box, so every later offset stays where it was |
 | Telemetry tracks (`gpmd`, `djmd`, `mett`, `subt` handler) | the `trak` becomes a zeroed `free` box and its samples in `mdat` are zeroed |
-| GPS inside an SEI NAL in `mdat` | the GPS-bearing SEI message is zeroed **in place** (same length); `pic_timing` and every other message stay byte for byte |
+| GPS inside an H.264/HEVC SEI NAL in `mdat` | the GPS-bearing SEI payload is neutralized **in place** (same length) while its type/size fields and emulation-prevention bytes stay intact; `pic_timing` and every other message stay byte for byte |
 
 And it does it without touching the frames: `mdat` is copied byte for byte except the telemetry
-sample ranges and the GPS-bearing SEI messages, which are zeroed in place, and the offset tables
-(`stco`/`co64`) and every sample size stay identical to the original's. The video that comes out plays the same as the one that went in — that is not a promise,
-`framemd5` checks it on every gate run.
+sample ranges and the GPS-bearing SEI payloads, which are neutralized in place, and the offset
+tables (`stco`/`co64`) and every sample size stay identical to the original's. The video that comes
+out plays the same as the one that went in — that is not a promise, `framemd5` checks it on every
+gate run. SEI discovery covers every retained AVC/HEVC visual entry (including `avc2`/`avc4`,
+`dva1`, `dvh1` and `dvhe`) using each chunk's active sample description; a missing configuration or
+an actual external data reference is refused instead of reporting the file clean.
 
 For photographs it takes the other half of the route: the Exif `APP1` block goes, the XMP `APP1`
 and its extended form go, and in place of the Exif block a fresh one comes back carrying nothing
@@ -47,8 +50,8 @@ byte; the photo is not re-encoded.
 
 What it **does not** touch, and why that is right: the frames, the audio track and the rest of the
 media stream — except telemetry tracks (`gpmd`, `djmd`, `mett` and `subt`-handler subtitle tracks,
-which drones use for GPS), whose description and samples are zeroed, and GPS-bearing SEI messages,
-which are zeroed in place without changing the bitstream length. MetaExorcist removes identity,
+which drones use for GPS), whose description and samples are zeroed, and GPS-bearing SEI payloads,
+which are neutralized in place without changing the bitstream length. MetaExorcist removes identity,
 it does not re-encode.
 
 ## What it does NOT do yet

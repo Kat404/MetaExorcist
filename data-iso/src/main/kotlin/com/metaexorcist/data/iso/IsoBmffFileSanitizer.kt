@@ -106,10 +106,43 @@ object IsoBmffFileSanitizer {
         sink: BufferedSink,
     ): Boolean {
         val boxes = locateTopLevel(input)
-        val telemetryRanges = mutableListOf<SampleRange>()
-        val seiSamples = mutableListOf<SeiSample>()
-        val moovSnapshots = mutableListOf<ValidatedMoov>()
-        val rewritten =
+        val firstMoofIndex = boxes.indexOfFirst { it.type == TYPE_MOOF }
+        val pass = SeekableMoovPass(input, boxes, firstMoofIndex)
+        pass.rewriteAll()
+        val deferredSeiFailure = pass.deferredSeiFailure
+        if (deferredSeiFailure != null && firstMoofIndex < 0) throw deferredSeiFailure
+        val multipleMoovs = boxes.count { it.type == TYPE_MOOV } > 1
+        if (multipleMoovs && (pass.telemetryRanges.isNotEmpty() || pass.seiSamples.isNotEmpty())) {
+            refuseMultipleMoovsWithTelemetry()
+        }
+        val mdatSpans =
+            boxes
+                .filter { it.type == TYPE_MDAT }
+                .map { SampleRange(it.offset + it.headerSize, it.offset + it.totalSize) }
+        val ranges = SampleRanges.merge(pass.telemetryRanges)
+        SampleRanges.validate(ranges, mdatSpans)
+        val sortedSeiSamples = pass.seiSamples.sortedBy { it.range.start }
+        SampleRanges.validate(sortedSeiSamples.map { it.range }, mdatSpans, "Video")
+        pass.copy(sortedSeiSamples, ranges, sink)
+        verifyMoovSnapshots(input, pass.moovSnapshots)
+        return boxes.any { it.type == TYPE_MOOV } && firstMoofIndex < 0
+    }
+}
+
+/** Mutable state of one seekable pass; a separate class keeps the public method readable. */
+private class SeekableMoovPass(
+    private val input: IsoBmffSeekableInput,
+    private val boxes: List<LocatedBox>,
+    private val firstMoofIndex: Int,
+) {
+    val telemetryRanges = mutableListOf<SampleRange>()
+    val seiSamples = mutableListOf<SeiSample>()
+    val moovSnapshots = mutableListOf<ValidatedMoov>()
+    var deferredSeiFailure: IsoBmffParseException? = null
+    private var rewritten: List<IsoBmffBox?> = emptyList()
+
+    fun rewriteAll() {
+        rewritten =
             boxes.mapIndexed { index, box ->
                 if (box.type != TYPE_MOOV) {
                     null
@@ -119,25 +152,27 @@ object IsoBmffFileSanitizer {
                     val originalBytes = Buffer().apply { IsoBmffBox.write(original, this) }.readByteArray()
                     val result = sanitizedMoov(original)
                     telemetryRanges += result.telemetryRanges
-                    if (boxes.subList(0, index).none { it.type == TYPE_MOOF }) seiSamples += result.seiSamples
+                    if (firstMoofIndex < 0 || index < firstMoofIndex) {
+                        try {
+                            seiSamples += result.retainedTracks.flatMap(IsoBmffSeiSamples::samples)
+                        } catch (failure: IsoBmffParseException) {
+                            if (deferredSeiFailure == null) deferredSeiFailure = failure
+                        }
+                    }
                     moovSnapshots += ValidatedMoov(box.offset, box.totalSize, originalBytes)
                     result.moov
                 }
             }
-        if (boxes.count { it.type == TYPE_MOOV } > 1 && (telemetryRanges.isNotEmpty() || seiSamples.isNotEmpty())) {
-            refuseMultipleMoovsWithTelemetry()
-        }
-        val mdatSpans =
-            boxes
-                .filter { it.type == TYPE_MDAT }
-                .map { SampleRange(it.offset + it.headerSize, it.offset + it.totalSize) }
-        val ranges = SampleRanges.merge(telemetryRanges)
-        SampleRanges.validate(ranges, mdatSpans)
-        val sortedSeiSamples = seiSamples.sortedBy { it.range.start }
-        SampleRanges.validate(sortedSeiSamples.map { it.range }, mdatSpans, "Video")
+    }
+
+    fun copy(
+        sortedSeiSamples: List<SeiSample>,
+        ranges: List<SampleRange>,
+        sink: BufferedSink,
+    ) {
         boxes.forEachIndexed { index, box ->
             val moov = rewritten[index]
-            val activeSei = if (boxes.subList(0, index).any { it.type == TYPE_MOOF }) emptyList() else sortedSeiSamples
+            val activeSei = if (firstMoofIndex >= 0 && index > firstMoofIndex) emptyList() else sortedSeiSamples
             when {
                 box.type in TOP_LEVEL_METADATA_TYPES ->
                     writeReplacedMetadataBox(box, input.size - box.offset, sink)
@@ -146,16 +181,10 @@ object IsoBmffFileSanitizer {
                     val plan = MdatCopyPlan(ranges, activeSei, IsoBmffSeiSanitizer.GPS_SIGNATURE)
                     IsoBmffSeiMdatCopy.copy(source, sink, box.totalSize, box.offset, plan)
                 }
-                moov == null -> {
-                    copyRange(input, box, sink, emptyList())
-                }
-                else -> {
-                    IsoBmffBox.write(moov, sink)
-                }
+                moov == null -> copyRange(input, box, sink, emptyList())
+                else -> IsoBmffBox.write(moov, sink)
             }
         }
-        verifyMoovSnapshots(input, moovSnapshots)
-        return boxes.any { it.type == TYPE_MOOV } && boxes.none { it.type == TYPE_MOOF }
     }
 }
 
@@ -185,10 +214,12 @@ private class StreamingFilePass(
     private var mergedTelemetryRanges: List<SampleRange> = emptyList()
     private val seiSamples = mutableListOf<SeiSample>()
     private var mergedSeiSamples: List<SeiSample> = emptyList()
+    private var deferredSeiFailure: IsoBmffParseException? = null
 
     fun run(): Boolean {
         try {
             while (!source.exhausted()) processNextBox()
+            if (!fragmented) deferredSeiFailure?.let { throw it }
             val seiTargets = if (fragmented) emptyList() else mergedSeiSamples
             copier.drainSpool(mergedTelemetryRanges, seiTargets)
             SampleRanges.validate(mergedTelemetryRanges, copier.mdatSpans)
@@ -217,7 +248,13 @@ private class StreamingFilePass(
         moovCount++
         val result = sanitizedMoov(original)
         telemetryRanges += result.telemetryRanges
-        seiSamples += result.seiSamples
+        if (!fragmented) {
+            try {
+                seiSamples += result.retainedTracks.flatMap(IsoBmffSeiSamples::samples)
+            } catch (failure: IsoBmffParseException) {
+                if (deferredSeiFailure == null) deferredSeiFailure = failure
+            }
+        }
         if (moovCount > 1 && (telemetryRanges.isNotEmpty() || seiSamples.isNotEmpty())) {
             refuseMultipleMoovsWithTelemetry()
         }
@@ -297,7 +334,7 @@ private fun sanitizedMoov(moov: IsoBmffBox): SanitizedMoov {
     return SanitizedMoov(
         IsoBmffMoovPadder.pad(moov, sanitized.moov),
         sanitized.telemetryRanges,
-        sanitized.seiSamples,
+        sanitized.retainedTracks,
     )
 }
 

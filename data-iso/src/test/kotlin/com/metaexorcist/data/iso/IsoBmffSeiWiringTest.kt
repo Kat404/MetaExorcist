@@ -66,18 +66,20 @@ class IsoBmffSeiWiringTest {
         return -1
     }
 
-    private fun gpsMessageIn(data: ByteArray): IntRange {
+    private data class MessageSpan(
+        val full: IntRange,
+        val payload: IntRange,
+    )
+
+    private fun gpsMessageIn(data: ByteArray): MessageSpan {
         val payloadAt = indexOf(data, signature)
         check(payloadAt > 1) { "the fixture must carry the signature" }
         var sizeStart = payloadAt - 1
-        while (sizeStart >= 0 && (data[sizeStart].toInt() and 0x80) != 0) sizeStart--
-        var payloadLength = 0L
-        var shift = 0
-        for (index in sizeStart until payloadAt) {
-            payloadLength = payloadLength or ((data[index].toLong() and 0x7F) shl shift)
-            shift += 7
-        }
-        return (sizeStart - 1) until (payloadAt + payloadLength.toInt())
+        while (sizeStart > 0 && (data[sizeStart - 1].toInt() and 0xFF) == 0xFF) sizeStart--
+        var payloadLength = 0
+        for (index in sizeStart until payloadAt) payloadLength += data[index].toInt() and 0xFF
+        val payloadEnd = payloadAt + payloadLength
+        return MessageSpan((sizeStart - 1) until payloadEnd, payloadAt until payloadEnd)
     }
 
     @Test
@@ -105,17 +107,22 @@ class IsoBmffSeiWiringTest {
     }
 
     @Test
-    fun `only the GPS message inside mdat changes and pic_timing stays byte for byte`() {
+    fun `only the GPS payload inside mdat changes and pic_timing stays byte for byte`() {
         listOf("sei-h264-gps.mp4", "sei-mixed-sei.mp4").forEach { name ->
             val input = SyntheticFixtures.bytes(name)
             val output = sanitizeStreaming(input)
             val originalMdat = mdatPayload(input)
             val cleanMdat = mdatPayload(output)
             val message = gpsMessageIn(originalMdat)
-            val expected = originalMdat.copyOf().apply { fill(0, message.first, message.last + 1) }
+            val expected =
+                originalMdat.copyOf().apply {
+                    for (at in message.payload) {
+                        if ((this[at].toInt() and 0xFF) > 0x03) this[at] = 0x41
+                    }
+                }
 
             assertEquals(originalMdat.size, cleanMdat.size, "$name: mdat length must not change")
-            assertArrayEquals(expected, cleanMdat, "$name: only the GPS message may change")
+            assertArrayEquals(expected, cleanMdat, "$name: only the GPS payload may change")
         }
     }
 

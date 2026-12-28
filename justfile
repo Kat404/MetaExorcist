@@ -379,7 +379,7 @@ qa-oracle: qa-files
 
 # SEI GPS zero floor
 #
-# The GPS inside an H.264/HEVC SEI of `mdat` is zeroed in place with the same length (#112), so
+# The GPS inside an H.264/HEVC SEI of `mdat` is neutralized in place with the same length (#112), so
 # sample sizes and chunk offsets stay identical. This layer measures NMEA statements per file and
 # FAILS if any survives in the output; the old ceiling ("never more than the input") is kept as the
 # first guard so a regression that grows the hole is named for what it is.
@@ -393,8 +393,10 @@ qa-sei: qa-files
       clean="$QA_DIR/clean-$name"; \
       [ -e "$clean" ] || continue; \
       checked=$((checked + 1)); \
-      before=$(grep -cE 'G[PN][A-Z]{3},' "$orig" 2>/dev/null || true); \
-      after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null || true); \
+      grep_rc=0; before=$(grep -cE 'G[PN][A-Z]{3},' "$orig" 2>/dev/null) || grep_rc=$?; \
+      if [ "$grep_rc" -gt 1 ]; then printf '  ✗ %s: could not read the input for NMEA counting\n' "$name"; fail=1; continue; fi; \
+      grep_rc=0; after=$(grep -cE 'G[PN][A-Z]{3},' "$clean" 2>/dev/null) || grep_rc=$?; \
+      if [ "$grep_rc" -gt 1 ]; then printf '  ✗ %s: could not read the output for NMEA counting\n' "$name"; fail=1; continue; fi; \
       before=${before:-0}; after=${after:-0}; \
       if [ "$after" -gt "$before" ]; then \
         printf '  ✗ %s: the SEI hole has GROWN — %s NMEA statements in the input, %s in the output\n' "$name" "$before" "$after"; \
@@ -403,12 +405,12 @@ qa-sei: qa-files
         printf '  ✗ %s: %s NMEA statement(s) survive in the output (input had %s)\n' "$name" "$after" "$before"; \
         fail=1; \
       else \
-        printf '  ✓ %s: %s NMEA statement(s) in the input, 0 in the output — SEI GPS zeroed in place\n' "$name" "$before"; \
+        printf '  ✓ %s: %s NMEA statement(s) in the input, 0 in the output — SEI GPS neutralized in place\n' "$name" "$before"; \
       fi; \
     done; \
     if [ "$checked" -eq 0 ]; then echo "  ✗ no orig/clean pairs were checked — the SEI floor would pass over nothing"; exit 1; fi; \
     echo ""; \
-    echo "  · SEI user_data messages carrying GPS are zeroed in place (same length); sample sizes and chunk offsets stay identical."; \
+    echo "  · SEI user_data messages carrying GPS are neutralized in place (same length); sample sizes and chunk offsets stay identical."; \
     if [ $fail -ne 0 ]; then exit 1; fi
 
 # The lint of tools/, which decides whether the QA meters are trustworthy

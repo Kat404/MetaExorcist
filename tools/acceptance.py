@@ -201,9 +201,12 @@ def criterion_3_playback_and_stsz():
             continue
         a, b = orig.read_bytes(), clean.read_bytes()
         telemetry_tables = telemetry_table_spans(a)
+        compared = False
         for tag in ("stsz", "stz2"):
             before = set(deep(a, 0, len(a), tag))
             after = set(deep(b, 0, len(b), tag))
+            if before or after:
+                compared = True
             for off, size in sorted(before):
                 if (off, size) in telemetry_tables:
                     if (off, size) in after:
@@ -215,9 +218,11 @@ def criterion_3_playback_and_stsz():
                     return False, f"{clean.name}: {tag} changed"
             for off, size in sorted(after - before):
                 return False, f"{clean.name}: {tag} moved or appeared"
+        if not compared:
+            return False, f"{clean.name}: no stsz/stz2 table to compare"
         checked += 1
     if not checked:
-        return False, "no orig/clean pairs to check"
+        return False, "no orig/clean pair with stsz/stz2 to check"
     playback = subprocess.run(
         ["just", "qa-playback"], capture_output=True, text=True, check=False
     )

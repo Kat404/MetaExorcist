@@ -17,6 +17,7 @@ private data class SampleEntry(
 /** One `dref` entry: whether its media data lives in this same file. */
 private data class DataReference(
     val selfContained: Boolean,
+    val emptyLocation: Boolean,
 )
 
 /**
@@ -108,7 +109,18 @@ internal object IsoBmffTelemetry {
     fun sampleRanges(
         trak: IsoBmffBox,
         requireLocal: Boolean = true,
-    ): List<SampleRange> {
+    ): List<SampleRange> = sampleMap(trak, requireLocal).ranges
+
+    /**
+     * The sample map of [trak]. With [allowEmptyLocation] a data reference whose self-contained flag
+     * is clear is accepted only when it carries no location string at all (the compatibility some
+     * muxers write); an actual external URL/URN is always refused.
+     */
+    fun sampleMap(
+        trak: IsoBmffBox,
+        requireLocal: Boolean = true,
+        allowEmptyLocation: Boolean = false,
+    ): SampleTableMap {
         val minf =
             singleChild(trak, TYPE_MDIA)?.let { singleChild(it, TYPE_MINF) }
                 ?: throw IsoBmffParseException(
@@ -125,9 +137,9 @@ internal object IsoBmffTelemetry {
                 singleChild(stbl, TYPE_STSD)
                     ?: telemetryFail("Telemetry track has samples but no 'stsd' sample description")
             val entries = sampleEntries(stsd)
-            if (requireLocal) requireLocalData(minf, entries, map.descriptionIndices)
+            if (requireLocal) requireLocalData(minf, entries, map.descriptionIndices, allowEmptyLocation)
         }
-        return map.ranges
+        return map
     }
 
     private fun childrenOf(box: IsoBmffBox): List<IsoBmffBox> =
@@ -199,6 +211,7 @@ internal object IsoBmffTelemetry {
         minf: IsoBmffBox,
         entries: List<SampleEntry>,
         descriptionIndices: Set<Int>,
+        allowEmptyLocation: Boolean,
     ) {
         val dref =
             singleChild(minf, TYPE_DINF)?.let { singleChild(it, TYPE_DREF) }
@@ -212,10 +225,13 @@ internal object IsoBmffTelemetry {
                 entries.getOrNull(index - 1)
                     ?: telemetryFail("Sample description index $index is outside the ${entries.size} stsd entries")
             val reference = references.getOrNull(entry.dataReferenceIndex - 1)
-            if (entry.dataReferenceIndex <= 0 || reference?.selfContained != true) {
+            val local =
+                reference != null &&
+                    (reference.selfContained || (allowEmptyLocation && reference.emptyLocation))
+            if (entry.dataReferenceIndex <= 0 || !local) {
                 telemetryFail(
-                    "Telemetry sample description '${entry.type}' uses external or invalid data " +
-                        "reference ${entry.dataReferenceIndex}; refusing to zero bytes in this file",
+                    "Sample description '${entry.type}' uses external or invalid data " +
+                        "reference ${entry.dataReferenceIndex}; refusing to rewrite bytes in this file",
                 )
             }
         }
@@ -245,8 +261,12 @@ internal object IsoBmffTelemetry {
             val entryPayload = source.readByteArray(header.payloadSize)
             val fullBox = entryPayload.copyOfRange(0, FULLBOX_LENGTH).toBigEndianLong()
             val supported = header.type == TYPE_URL || header.type == TYPE_URN
+            val locationEmpty = entryPayload.copyOfRange(FULLBOX_LENGTH, entryPayload.size).all { it == 0.toByte() }
             references.add(
-                DataReference(supported && (fullBox and SELF_CONTAINED_FLAG) != 0L),
+                DataReference(
+                    supported && (fullBox and SELF_CONTAINED_FLAG) != 0L,
+                    locationEmpty,
+                ),
             )
         }
         if (declaredCount != references.size.toLong()) {

@@ -27,9 +27,10 @@ import org.junit.jupiter.api.Test
  * has to resynchronize instead of trusting the chain.
  */
 class IsoBmffSeiSanitizerTest {
-    /** The bit that says an ff-coded field carries on in the next byte. */
     private companion object {
-        const val CONTINUATION = 0x80
+        const val SEI_LENGTH_UNIT = 0xFF
+        const val SAFE_FILL = 0x41
+        const val MAX_ESCAPED = 0x03
     }
 
     private val signature = "METAGHOSTFIXTURE".toByteArray(Charsets.US_ASCII)
@@ -40,31 +41,24 @@ class IsoBmffSeiSanitizerTest {
             .write("GPGGA,190760.00,N,09941.722,W,1,08,0.9,1200.0,M".toByteArray(Charsets.US_ASCII))
             .readByteArray()
 
-    /** One SEI message: `payloadType`, an ff-coded `payloadSize`, then the payload. */
+    /** One SEI message: `payloadType`, a standard additive `payloadSize`, then the payload. */
     private fun message(
         payloadType: Int,
         payload: ByteArray,
     ): ByteArray =
         Buffer()
             .writeByte(payloadType)
-            .apply { writeFfCoded(payload.size) }
+            .apply { writeSeiLength(payload.size) }
             .write(payload)
             .readByteArray()
 
-    private fun Buffer.writeFfCoded(value: Int) {
+    private fun Buffer.writeSeiLength(value: Int) {
         var remaining = value
-        val groups = mutableListOf<Byte>()
-        while (true) {
-            groups.add((remaining and 0x7F).toByte())
-            remaining = remaining shr 7
-            if (remaining == 0) break
+        while (remaining >= SEI_LENGTH_UNIT) {
+            writeByte(SEI_LENGTH_UNIT)
+            remaining -= SEI_LENGTH_UNIT
         }
-        groups.forEachIndexed { index, group ->
-            // The first byte carries the lowest seven bits and every byte but the last sets the
-            // continuation bit; the last one terminates the field.
-            val continuation = if (index == groups.lastIndex) 0 else 0x80
-            writeByte((group.toInt() and 0x7F) or continuation)
-        }
+        writeByte(remaining)
     }
 
     /** A HEVC NAL unit, whose two-byte header shifts `nal_unit_type` one bit to the left. */
@@ -163,13 +157,54 @@ class IsoBmffSeiSanitizerTest {
     }
 
     @Test
-    fun `parses a payloadSize that needs continuation bytes`() {
-        val big = ByteArray(40_000) { 0x42 }
-        val input = nal(0x06, message(5, concat(signature, big)))
+    fun `decodes standard additive SEI lengths across the 128, 254 and 255 boundaries`() {
+        listOf(128, 254, 255, 40_000).forEach { size ->
+            val payload = ByteArray(size)
+            gpsPayload.copyInto(payload, 0)
+            payload.fill(0x42, gpsPayload.size)
+            val input = nal(0x06, message(5, payload))
 
-        val output = IsoBmffSeiSanitizer.removeUserData(input, signature)
+            val zeroed = IsoBmffSeiSanitizer.zeroUserData(input, signature)
+            assertTrue(!String(zeroed, Charsets.ISO_8859_1).contains("GPGGA"), "size $size must be matched")
+            assertEquals(input.size, zeroed.size, "size $size keeps the NAL length")
 
-        assertEquals(0, output.size, "an SEI NAL whose only message went must go with it")
+            val removed = IsoBmffSeiSanitizer.removeUserData(input, signature)
+            assertEquals(0, removed.size, "size $size: an SEI NAL whose only message went must go with it")
+        }
+    }
+
+    @Test
+    fun `zero mode keeps type and size fields and neutralizes an odd GPS payload before pic_timing`() {
+        val oddPayload = gpsPayload.copyOf().let { if (it.size % 2 == 0) it + byteArrayOf(0x42) else it }
+        assertEquals(1, oddPayload.size % 2, "the fixture payload must be odd for this case")
+        val picTiming = message(1, byteArrayOf(0x01, 0x01, 0x00))
+        val input = nal(0x06, message(5, oddPayload), picTiming)
+
+        val output = IsoBmffSeiSanitizer.zeroUserData(input, signature)
+
+        val message = gpsMessageIn(input)
+        assertEquals(input.size, output.size)
+        assertArrayEquals(
+            input.copyOfRange(message.full.first, message.payload.first),
+            output.copyOfRange(message.full.first, message.payload.first),
+            "payload type and size fields must stay byte for byte",
+        )
+        assertTrue(output.containsSubsequence(picTiming), "pic_timing after an odd message must stay intact")
+        assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the GPS must be gone")
+        assertTrue(noForbiddenStartCode(output), "the replacement must not introduce 00 00 00..03")
+    }
+
+    private fun noForbiddenStartCode(bytes: ByteArray): Boolean {
+        for (at in 0..bytes.size - 3) {
+            if (
+                bytes[at].toInt() == 0 &&
+                bytes[at + 1].toInt() == 0 &&
+                (bytes[at + 2].toInt() and 0xFF) <= MAX_ESCAPED
+            ) {
+                return false
+            }
+        }
+        return true
     }
 
     @Test
@@ -180,7 +215,7 @@ class IsoBmffSeiSanitizerTest {
             Buffer()
                 .writeByte(0x06)
                 .writeByte(5)
-                .apply { writeFfCoded(tricky.size) }
+                .apply { writeSeiLength(tricky.size) }
                 .write(tricky.copyOfRange(0, 16))
                 .write(byteArrayOf(0x00, 0x00, 0x03, 0x01, 0x02))
                 .write(message(1, byteArrayOf(0xAA.toByte())))
@@ -252,16 +287,23 @@ class IsoBmffSeiSanitizerTest {
     // ── same-length zeroing ────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `zero mode keeps the NAL length and zeros only the matching message`() {
+    fun `zero mode keeps the NAL length and neutralizes only the matching message payload`() {
         val picTiming = message(1, byteArrayOf(0x01, 0x01, 0x00))
         val input = nal(0x06, picTiming, message(5, gpsPayload))
 
         val output = IsoBmffSeiSanitizer.zeroUserData(input, signature)
 
         val start = 1 + picTiming.size
-        val expected = input.copyOf().apply { fill(0, start, input.size - 1) }
-        assertArrayEquals(expected, output, "same length, only the GPS message zeroed")
+        val message = gpsMessageIn(input)
+        val expected =
+            input.copyOf().apply {
+                for (at in message.payload) {
+                    if ((this[at].toInt() and 0xFF) > MAX_ESCAPED) this[at] = SAFE_FILL.toByte()
+                }
+            }
+        assertArrayEquals(expected, output, "same length, header kept, only the GPS payload neutralized")
         assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "the GPS must be gone")
+        assertEquals(start, message.full.first, "control: the matching message starts where expected")
     }
 
     @Test
@@ -288,46 +330,57 @@ class IsoBmffSeiSanitizerTest {
     }
 
     @Test
-    fun `zero mode on the real NALs zeros exactly the GPS message`() {
+    fun `zero mode on the real NALs neutralizes exactly the GPS payload keeping the header`() {
         listOf("sei-h264-gps.mp4", "sei-mixed-sei.mp4").forEach { fixture ->
             val nal = firstNal(SyntheticFixtures.bytes(fixture))
             val message = gpsMessageIn(nal)
 
             val output = IsoBmffSeiSanitizer.zeroUserData(nal, signature)
 
-            val expected = nal.copyOf().apply { fill(0, message.first, message.last + 1) }
-            assertArrayEquals(expected, output, "$fixture: same length and only the GPS message zeroed")
+            val expected =
+                nal.copyOf().apply {
+                    for (at in message.payload) {
+                        if ((this[at].toInt() and 0xFF) > MAX_ESCAPED) this[at] = SAFE_FILL.toByte()
+                    }
+                }
+            assertArrayEquals(expected, output, "$fixture: same length, only the GPS payload neutralized")
+            assertArrayEquals(
+                nal.copyOfRange(message.full.first, message.payload.first),
+                output.copyOfRange(message.full.first, message.payload.first),
+                "$fixture: payload type and size must survive",
+            )
             assertTrue(!String(output, Charsets.ISO_8859_1).contains("GPGGA"), "$fixture: the GPS must be gone")
         }
     }
 
+    private data class MessageSpan(
+        val full: IntRange,
+        val payload: IntRange,
+    )
+
     /**
      * Where the message carrying the signature sits inside a NAL, worked out by hand.
      *
-     * The payload begins with the signature, so the ff-coded size field ends exactly where the
-     * payload begins, and that field is found by walking back over the bytes that carry the
-     * continuation bit. The payload type sits one byte in front of the field, and the payload runs
-     * as far as the size the field declares. Nothing here calls the sanitizer's parser, so the
-     * expectation does not come out of the code under test.
+     * The payload begins with the signature, so the standard additive size field ends exactly where
+     * the payload begins; walking back over `0xFF` groups finds its start. The payload type sits
+     * one byte in front of the field, and the payload runs as far as the size declares. Nothing here
+     * calls the sanitizer's parser, so the expectation does not come out of the code under test.
      */
-    private fun gpsMessageIn(nal: ByteArray): IntRange {
+    private fun gpsMessageIn(nal: ByteArray): MessageSpan {
         val payloadAt = nal.indexOf(signature)
         check(payloadAt > 1) { "the fixture must carry the signature" }
         var sizeStart = payloadAt - 1
-        while (sizeStart >= 0 && (nal[sizeStart].toInt() and CONTINUATION) != 0) sizeStart--
-        var payloadLength = 0L
-        var shift = 0
-        for (index in sizeStart until payloadAt) {
-            payloadLength = payloadLength or ((nal[index].toLong() and 0x7F) shl shift)
-            shift += 7
-        }
-        return (sizeStart - 1) until (payloadAt + payloadLength.toInt())
+        while (sizeStart > 0 && (nal[sizeStart - 1].toInt() and 0xFF) == SEI_LENGTH_UNIT) sizeStart--
+        var payloadLength = 0
+        for (index in sizeStart until payloadAt) payloadLength += nal[index].toInt() and 0xFF
+        val payloadEnd = payloadAt + payloadLength
+        return MessageSpan((sizeStart - 1) until payloadEnd, payloadAt until payloadEnd)
     }
 
     /** The NAL with the message that carries the signature taken out, byte for byte. */
     private fun nalWithoutGpsMessage(nal: ByteArray): ByteArray {
         val message = gpsMessageIn(nal)
-        return nal.copyOfRange(0, message.first) + nal.copyOfRange(message.last + 1, nal.size)
+        return nal.copyOfRange(0, message.full.first) + nal.copyOfRange(message.full.last + 1, nal.size)
     }
 
     private fun ByteArray.containsSubsequence(needle: ByteArray): Boolean {

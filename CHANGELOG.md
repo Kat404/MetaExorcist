@@ -17,9 +17,11 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
   `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
 - Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
   zeroed `free` box and its samples in `mdat` are zeroed.
-- GPS-bearing SEI messages inside `mdat` are now zeroed in place with the same length in both
-  reading routes; `pic_timing` and every other SEI message stay byte for byte, and sample sizes
-  plus `stco`/`co64` stay identical.
+- GPS-bearing SEI payloads inside `mdat` are now neutralized in place with the same length in both
+  reading routes (message type/size fields and emulation prevention stay intact); `pic_timing` and
+  every other SEI message stay byte for byte, and sample sizes plus `stco`/`co64` stay identical.
+  SEI discovery covers all retained AVC/HEVC visual entries and each chunk's active description;
+  external data references are refused.
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture
@@ -91,9 +93,9 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - `minSdk = 29` — a single write path, zero runtime permissions.
 - Staged distribution: GitHub Releases + Obtainium during `0.x`, F-Droid at `1.0`.
 - No FFmpeg, no NDK, no native dependencies.
-- The SEI surgery inside `mdat` is **wired** with same-length zeroing since #112 (superseding the
-  2026-12-09 decision to declare it as a bounded hole): sample tables and offsets do not change,
-  and `qa-sei` is a floor of zero.
+- The SEI surgery inside `mdat` is **wired** with same-length neutralization since #112
+  (superseding the 2026-12-09 decision to declare it as a bounded hole): sample tables and offsets
+  do not change, and `qa-sei` is a floor of zero.
 
 ## [0.0.0] — unpublished
 

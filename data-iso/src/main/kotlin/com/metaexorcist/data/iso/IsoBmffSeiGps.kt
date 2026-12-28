@@ -54,7 +54,33 @@ internal object IsoBmffSeiGps {
         data: ByteArray,
         from: Int,
         to: Int,
-    ): Boolean = (from..(to - NMEA_LENGTH)).any { isNmeaAt(data, it) }
+    ): Boolean = hasNmeaIn(nmeaPositions(data), from, to)
+
+    /** Every starting offset of an NMEA sentence in [data], sorted ascending; one scan per RBSP. */
+    fun nmeaPositions(data: ByteArray): IntArray {
+        val positions = ArrayList<Int>()
+        var at = 0
+        while (at <= data.size - NMEA_LENGTH) {
+            if (isNmeaAt(data, at)) positions.add(at)
+            at++
+        }
+        return positions.toIntArray()
+    }
+
+    /** Whether any position in sorted [positions] fits completely inside `[from, to)`. */
+    fun hasNmeaIn(
+        positions: IntArray,
+        from: Int,
+        to: Int,
+    ): Boolean {
+        var low = 0
+        var high = positions.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (positions[mid] < from) low = mid + 1 else high = mid
+        }
+        return low < positions.size && positions[low] + NMEA_LENGTH <= to
+    }
 
     private fun isNmeaAt(
         data: ByteArray,

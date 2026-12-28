@@ -30,25 +30,51 @@ internal object IsoBmffSeiSamples {
     private const val LENGTH_MASK = 0x03
     private const val MAX_LENGTH_SIZE = 4
 
-    private val AVC_ENTRY_TYPES = setOf("avc1", "avc3")
-    private val HEVC_ENTRY_TYPES = setOf("hvc1", "hev1")
+    private val AVC_ENTRY_TYPES = setOf("avc1", "avc2", "avc3", "avc4", "dvav", "dva1")
+    private val HEVC_ENTRY_TYPES = setOf("hvc1", "hev1", "hvm1", "dvh1", "dvhe")
 
     fun samples(trak: IsoBmffBox): List<SeiSample> {
-        val layout = videoLayout(trak) ?: return emptyList()
-        return IsoBmffTelemetry.sampleRanges(trak, requireLocal = false).map { range ->
-            SeiSample(range, layout.nalLengthSize, layout.hevc)
+        val mdia = child(trak, TYPE_MDIA)
+        return when {
+            mdia == null -> emptyList()
+            else -> {
+                val hdlr = child(mdia, TYPE_HDLR)
+                if (hdlr != null && fourcc(hdlr) == "vide") videoSamples(trak, mdia) else emptyList()
+            }
         }
     }
 
-    private fun videoLayout(trak: IsoBmffBox): VideoNalLayout? {
-        val mdia = child(trak, TYPE_MDIA)
-        val hdlr = mdia?.let { child(it, TYPE_HDLR) }
-        val minf = mdia?.let { child(it, TYPE_MINF) }
+    private fun videoSamples(
+        trak: IsoBmffBox,
+        mdia: IsoBmffBox,
+    ): List<SeiSample> {
+        val minf = child(mdia, TYPE_MINF)
         val stbl = minf?.let { child(it, TYPE_STBL) }
-        val stsd = stbl?.let { child(it, TYPE_STSD) }
-        val isVideo = hdlr != null && fourcc(hdlr) == "vide"
-        return if (isVideo && stsd != null) videoNalLayout(stsd) else null
+        val stsd =
+            stbl?.let { child(it, TYPE_STSD) }
+                ?: fail("Video track has samples but no 'stsd' sample description")
+        val map = IsoBmffTelemetry.sampleMap(trak, requireLocal = true, allowEmptyLocation = true)
+        if (map.rangeDescriptions.size != map.ranges.size) {
+            fail("Video sample map has no description index for every range")
+        }
+        return mapSamples(map, stsd)
     }
+
+    private fun mapSamples(
+        map: SampleTableMap,
+        stsd: IsoBmffBox,
+    ): List<SeiSample> {
+        val layouts = entryLayouts(stsd)
+        return map.ranges.mapIndexedNotNull { index, range ->
+            val description = map.rangeDescriptions[index]
+            if (description < 1 || description > layouts.size) {
+                fail("Video sample description index $description is outside the ${layouts.size} stsd entries")
+            }
+            layouts[description - 1]?.let { layout -> SeiSample(range, layout.nalLengthSize, layout.hevc) }
+        }
+    }
+
+    private fun fail(message: String): Nothing = throw IsoBmffParseException(message)
 
     private fun child(
         box: IsoBmffBox,
@@ -72,30 +98,24 @@ internal object IsoBmffSeiSamples {
                 .toString(Charsets.ISO_8859_1)
         }
 
-    private fun videoNalLayout(stsd: IsoBmffBox): VideoNalLayout? {
+    private fun entryLayouts(stsd: IsoBmffBox): List<VideoNalLayout?> {
         val source = Buffer().write(stsd.payload)
-        if (source.size < STSD_HEADER_BYTES) return null
+        if (source.size < STSD_HEADER_BYTES) {
+            fail("Box 'stsd' carries ${stsd.payload.size} payload bytes, too short for its header")
+        }
         source.skip(STSD_HEADER_BYTES.toLong())
-        var layout: VideoNalLayout? = null
-        while (layout == null && !source.exhausted()) {
-            layout = readEntryLayout(source)
+        val layouts = mutableListOf<VideoNalLayout?>()
+        while (!source.exhausted()) {
+            if (source.size < IsoBmffBox.HEADER_SIZE) fail("Sample entry inside 'stsd' is truncated")
+            val header = IsoBmffHeader.read(source)
+            if (header.extendsToEnd || header.declaredSize < header.headerSize || header.payloadSize > source.size) {
+                fail("Malformed sample entry '${header.type}' inside 'stsd'")
+            }
+            val entryPayload = source.readByteArray(header.payloadSize)
+            layouts.add(layoutForEntry(header.type, entryPayload))
         }
-        return layout
+        return layouts
     }
-
-    private fun readEntryLayout(source: Buffer): VideoNalLayout? {
-        val header = if (source.size < IsoBmffBox.HEADER_SIZE) null else readHeaderOrNull(source)
-        if (header == null || header.extendsToEnd || header.payloadSize > source.size) return null
-        val entryPayload = source.readByteArray(header.payloadSize)
-        return layoutForEntry(header.type, entryPayload)
-    }
-
-    private fun readHeaderOrNull(source: Buffer): IsoBmffHeader? =
-        try {
-            IsoBmffHeader.read(source)
-        } catch (_: IsoBmffParseException) {
-            null
-        }
 
     private fun layoutForEntry(
         type: String,
@@ -103,9 +123,23 @@ internal object IsoBmffSeiSamples {
     ): VideoNalLayout? {
         val hevc = type in HEVC_ENTRY_TYPES
         val avc = type in AVC_ENTRY_TYPES
-        val config = if (avc || hevc) sampleEntryChild(entryPayload, if (hevc) "hvcC" else "avcC") else null
-        val lengthSize = config?.let { nalLengthSize(it, hevc) }
-        return if (lengthSize == null) null else VideoNalLayout(lengthSize, hevc)
+        // Minimal synthetic entries used by non-SEI unit tests are not full VisualSampleEntry
+        // boxes; only a real entry with fixed fields is expected to carry its configuration.
+        if ((!avc && !hevc) || entryPayload.size < VISUAL_SAMPLE_ENTRY_FIXED_FIELDS) return null
+        val configName = if (hevc) "hvcC" else "avcC"
+        val config =
+            sampleEntryChild(entryPayload, configName)
+                ?: fail(
+                    "Video sample entry '$type' has no '$configName' configuration; " +
+                        "cannot determine SEI NAL framing",
+                )
+        val lengthSize =
+            nalLengthSize(config, hevc)
+                ?: fail(
+                    "Video sample entry '$type' has a '$configName' configuration " +
+                        "that declares no usable NAL length size",
+                )
+        return VideoNalLayout(lengthSize, hevc)
     }
 
     private fun sampleEntryChild(

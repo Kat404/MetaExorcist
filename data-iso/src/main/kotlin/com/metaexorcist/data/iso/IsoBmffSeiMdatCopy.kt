@@ -42,13 +42,27 @@ internal object IsoBmffSeiMdatCopy {
         plan: MdatCopyPlan,
     ): Long {
         val endExclusive = if (byteCount == SampleRanges.UNBOUNDED) null else absoluteStart + byteCount
-        val targets =
+        val sorted =
             plan.seiSamples
                 .filter { sample ->
                     sample.range.start >= absoluteStart &&
                         (endExclusive == null || sample.range.endExclusive <= endExclusive)
                 }
-                .sortedBy { it.range.start }
+                .sortedWith(compareBy({ it.range.start }, { it.range.endExclusive }))
+        val targets = mutableListOf<SeiSample>()
+        for (sample in sorted) {
+            val previous = targets.lastOrNull()
+            if (previous != null && previous.range == sample.range) {
+                if (previous.nalLengthSize != sample.nalLengthSize || previous.hevc != sample.hevc) {
+                    fail(
+                        "Video sample range ${sample.range.start}..${sample.range.endExclusive} " +
+                            "has conflicting SEI layouts",
+                    )
+                }
+            } else {
+                targets.add(sample)
+            }
+        }
         if (targets.isEmpty()) {
             return SampleRanges.copy(source, sink, byteCount, absoluteStart, plan.zeroRanges)
         }

@@ -6,7 +6,7 @@ import okio.Buffer
 internal data class SanitizedMoov(
     val moov: IsoBmffBox,
     val telemetryRanges: List<SampleRange>,
-    val seiSamples: List<SeiSample> = emptyList(),
+    val retainedTracks: List<IsoBmffBox> = emptyList(),
 )
 
 /**
@@ -200,8 +200,7 @@ internal object IsoBmffMoovSanitizer {
             )
         val rebuilt = if (children.changed) rebuild(moov, payloadOf(children.boxes)) else moov
         if (exciseTelemetry) refuseRetainedOverlap(telemetryRanges, retainedTracks)
-        val seiSamples = if (exciseTelemetry) retainedTracks.flatMap(IsoBmffSeiSamples::samples) else emptyList()
-        return SanitizedMoov(rebuilt, telemetryRanges, seiSamples)
+        return SanitizedMoov(rebuilt, telemetryRanges, retainedTracks)
     }
 
     /**
