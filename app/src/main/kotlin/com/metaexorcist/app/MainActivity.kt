@@ -111,13 +111,21 @@ class MainActivity : ComponentActivity() {
         choose.setOnClickListener { openInputs.launch(arrayOf("*/*")) }
         skipConfirmation.isChecked = settings.isSkipConfirmationEnabled()
         skipConfirmation.setOnCheckedChangeListener { _, checked -> settings.setSkipConfirmationEnabled(checked) }
+        listOf(choose, skipConfirmation, copyMode, replaceMode).forEach(::applyTouchTarget)
+    }
+
+    /** Enforces the 48dp touch target on controls whose platform default is smaller. */
+    private fun applyTouchTarget(view: View) {
+        val minimum = (MIN_TOUCH_TARGET_DP * resources.displayMetrics.density).toInt()
+        view.minimumHeight = minimum
+        view.minimumWidth = minimum
     }
 
     private fun showDialog(message: String) {
         if (dialog?.isShowing == true && dialogMessage == message) return
         dismissDialog()
         dialogMessage = message
-        dialog =
+        val shown =
             AlertDialog.Builder(this)
                 .setTitle(R.string.dialog_title)
                 .setMessage(message)
@@ -125,6 +133,10 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(R.string.action_cancel) { _, _ -> onCancelled() }
                 .setOnCancelListener { onCancelled() }
                 .show()
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE).forEach { which ->
+            shown.getButton(which)?.let(::applyTouchTarget)
+        }
+        dialog = shown
     }
 
     private fun dismissDialog() {
@@ -183,5 +195,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val KEY_MODE = "chosen-mode"
+        const val MIN_TOUCH_TARGET_DP = 48
     }
 }
