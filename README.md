@@ -37,12 +37,14 @@ but the orientation tag — the tag that says which way up the picture is, witho
 viewer outside this tool shows it sideways. The picture itself, from the `SOS` onward, is byte for
 byte the same file.
 
-For HEIC/HEIF photos it removes the `Exif` item and the XMP `mime` item (`content_type`
+For HEIC/HEIF photos it removes the `Exif` item, the XMP `mime` item (`content_type`
 `application/rdf+xml`, parameters and case ignored; an unrecognized `mime` item is refused rather
-than reported clean) from the `meta` box: their entries leave `iinf`, `iloc` and `iref`, their
-bytes are zeroed in `mdat` or `idat`, and `meta` is padded with a `free` box so the file size and
-every image item offset stay exactly where they were. The encoded image items are copied byte for
-byte; the photo is not re-encoded.
+than reported clean) and auxiliary items referenced by `auxl` (depth map, HDR gain map) or `thmb`
+(thumbnail) from the `meta` box: their entries leave `iinf`, `iloc` and `iref`, their bytes are
+zeroed in `mdat` or `idat`, and `meta` is padded with a `free` box so the file size and every
+remaining item offset stay exactly where they were. An item type that is not classified, or a file
+with no retained image item left, is refused rather than reported clean. The primary image item is
+copied byte for byte; the photo is not re-encoded.
 
 What it **does not** touch, and why that is right: the frames, the audio track and the rest of the
 media stream — except telemetry tracks (`gpmd`, `djmd`, `mett` and `subt`-handler subtitle tracks,

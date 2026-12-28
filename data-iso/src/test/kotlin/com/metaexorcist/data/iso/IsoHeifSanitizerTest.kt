@@ -177,9 +177,9 @@ class IsoHeifSanitizerTest {
                     0,
                     listOf(
                         TestRef("cdsc", 2, listOf(1)),
-                        TestRef("thmb", 1, listOf(2, 3)),
-                        TestRef("cdsc", 3, listOf(4)),
-                        TestRef("auxl", 1, listOf(3)),
+                        TestRef("cdsc", 4, listOf(1)),
+                        TestRef("thmb", 3, listOf(1)),
+                        TestRef("auxl", 3, listOf(1)),
                     ),
                 ),
             )
@@ -398,20 +398,66 @@ class IsoHeifSanitizerTest {
     }
 
     @Test
-    fun `iref keeps references between retained items and drops references touching metadata`() {
+    fun `auxiliary and thumbnail items are stripped while the primary image stays byte-identical`() {
         val input = irefHeic()
         val output = HeifTestSupport.sanitizeBothRoutes(input)
         val outputTop = rawBoxes(output)
         val outputChildren = outputTop.single { it.type == "meta" }.metaChildren(output)
         val outputItems = parseIlocItems(outputChildren.single { it.type == "iloc" }.payload(output))
-        assertEquals(listOf(1L, 3L), outputItems.map { it.itemId })
-        val outputIref = outputChildren.single { it.type == "iref" }
-        assertEquals(
-            listOf(TestRef("thmb", 1, listOf(3)), TestRef("auxl", 1, listOf(3))),
-            parseIrefRefs(outputIref.payload(output)),
+        assertEquals(listOf(1L), outputItems.map { it.itemId }, "Exif, thumbnail/aux and XMP items are gone")
+        assertTrue(outputChildren.none { it.type == "iref" }, "references to stripped items are gone")
+        assertArrayEquals(
+            "MAIN-IMAGE-BYTES".toByteArray(),
+            outputTop.single { it.type == "mdat" }.payload(output).copyOfRange(0, "MAIN-IMAGE-BYTES".length),
+            "the primary image item is byte-identical",
         )
         assertFalse(output.containsBytes("EXIF-GPS-SECRET".toByteArray()))
         assertFalse(output.containsBytes("XMP-SECRET-BYTES".toByteArray()))
+        assertFalse(output.containsBytes("THUMB-IMAGE-BYTES".toByteArray()), "thumbnail item bytes are zeroed")
+        assertEquals(input.size, output.size)
         assertEquals("free", outputChildren.last().type)
+    }
+
+    @Test
+    fun `an unrecognised item type is refused instead of reported clean`() {
+        val image = HeifTestSupport.imageBytes
+        val unknown = "UNKNOWN-ITEM-SECRET".toByteArray()
+        val input =
+            HeifTestSupport.metaThenMdat(mdatPayload = HeicTestData.concat(image, unknown)) { offset ->
+                listOf(
+                    HeicTestData.hdlr(),
+                    HeicTestData.iloc(
+                        version = 0,
+                        entries =
+                            listOf(
+                                TestIlocItem(
+                                    1,
+                                    0,
+                                    extents = listOf(TestExtent(offset = offset, length = image.size.toLong())),
+                                ),
+                                TestIlocItem(
+                                    2,
+                                    0,
+                                    extents =
+                                        listOf(
+                                            TestExtent(
+                                                offset = offset + image.size,
+                                                length = unknown.size.toLong(),
+                                            ),
+                                        ),
+                                ),
+                            ),
+                    ),
+                    HeicTestData.iinf(
+                        listOf(
+                            HeicTestData.infe(1, "hvc1", hidden = true),
+                            HeicTestData.infe(2, "zzzz", hidden = true),
+                        ),
+                    ),
+                    HeicTestData.iref(0, listOf(TestRef("cdsc", 2, listOf(1)))),
+                )
+            }
+
+        HeifTestSupport.assertRejectedBothRoutes(input, "unrecognised item type")
     }
 }

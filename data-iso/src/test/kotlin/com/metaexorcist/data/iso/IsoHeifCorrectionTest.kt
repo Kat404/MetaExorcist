@@ -83,7 +83,7 @@ class IsoHeifCorrectionTest {
                                 HeicTestData.infe(70001, "hvc1", hidden = true, version = 3),
                             ),
                     ),
-                    HeicTestData.iref(version = 1, refs = listOf(TestRef("thmb", 70000, listOf(70001)))),
+                    HeicTestData.iref(version = 1, refs = listOf(TestRef("cdsc", 70001, listOf(70000)))),
                 )
             }
 
@@ -91,7 +91,7 @@ class IsoHeifCorrectionTest {
 
         val outMeta = rawBoxes(output).single { it.type == "meta" }
         val outIref = outMeta.metaChildren(output).single { it.type == "iref" }
-        assertEquals(listOf(TestRef("thmb", 70000, listOf(70001))), parseIrefRefs(outIref.payload(output)))
+        assertEquals(listOf(TestRef("cdsc", 70001, listOf(70000))), parseIrefRefs(outIref.payload(output)))
     }
 
     @Test
