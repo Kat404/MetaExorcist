@@ -6,6 +6,8 @@ given Exif (camera identity and GPS) and XMP `dc:Description` with exiftool.
 Everything is verified before the file lands in the generated directory:
 exiftool must read the fields back, heif-info must see the `pict` handler and
 the `Exif`/`mime` items, and heif-dec must still decode the image.
+
+Provenance rule for real camera files: tools/FIXTURES.md. By default, synthetic.
 """
 
 from __future__ import annotations

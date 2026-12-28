@@ -43,5 +43,12 @@ jobs:
             echo "::warning::The dependency graph of this repository is empty, so there is nothing to compare and the review is skipped. GitHub builds it from the manifests of the default branch; if it stays empty, enable it in Settings -> Advanced -> Dependency graph."
           fi
 
+      # License allowlist: any dependency a pull request introduces must be under one of these
+      # permissive SPDX licenses. The intent is to keep the APK and its build free of copyleft
+      # (GPL/AGPL/LGPL/MPL/EPL) and proprietary terms; the list is reviewed whenever a new license
+      # appears. It uses the same dependency graph as the advisory check above.
+      # `allow-licenses` accepts SPDX identifiers, so a GPL-3.0-only dependency is rejected here.
       - if: steps.graph.outputs.available == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          allow-licenses: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Unlicense, CC0-1.0

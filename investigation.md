@@ -637,9 +637,11 @@ Para un MP4 de 1 GB, la reescritura con copia de `mdat` vía `FileChannel.transf
 **4. In-place vs copia no destructiva.**
 *Recomendación:* **copia no destructiva exclusivamente.** Previene pérdida irreversible de datos ante corte de luz.
 
-**5. Licencia de MetaExorcist.**
-*Opciones:* Apache-2.0 vs GPL-3.0 vs MPL-2.0.
-*Recomendación:* **Apache-2.0**, compatible con `exif-interface-extended`.
+**5. Licencia de MetaExorcist (histórico; corregido en #24).**
+*Opciones evaluadas entonces:* Apache-2.0 vs GPL-3.0 vs MPL-2.0.
+*Recomendación histórica, superada:* Apache-2.0, compatible con `exif-interface-extended`.
+*Corrección:* la licencia decidida en #24 es **The Unlicense** (`UNLICENSE` en la raíz); Apache-2.0
+solo se aplica a las dependencias de terceros.
 
 **6. Visibilidad de la inspección antes/después.**
 *Opciones:* siempre visible vs oculta por defecto con tap-to-reveal.
@@ -959,7 +961,7 @@ Reemplaza la tabla obsoleta de [H6.b](#h6b--matriz-de-dependencias).
 | # | Paso | Bloqueado por |
 |---|---|---|
 | 1 | **`minSdk`: 26 o 29** — recomendación 26 | owner |
-| 2 | Crear repo, `LICENSE` (Apache-2.0), `.editorconfig`, `.gitattributes`, `gradle/libs.versions.toml` | #1 |
+| 2 | Crear repo, `LICENSE` (Apache-2.0; histórico, corregido en #24 a The Unlicense), `.editorconfig`, `.gitattributes`, `gradle/libs.versions.toml` | #1 |
 | 3 | **`odd/tasks/iso-bmff-engine.md`** — feature doc ODD, antes del primer write | #1 |
 | 4 | **Fase 0 / spike**: parser ISO-BMFF mínimo + los 3 tests empíricos (B9 IFD1, SEI, round-trip de caja) | #3 |
 | 5 | Escribir `CONTRIBUTING.md` con la política de cero-analytics y el glosario spook | #4 |

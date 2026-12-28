@@ -20,6 +20,8 @@ parser tiene que ser consciente de ello— y no es trabajo de un generador de fi
 insertan bytes en posiciones conocidas, y se comprueba que el archivo sigue decodificando.
 
 Uso:  python3 tools/mp4-fixtures.py <generated-dir>
+
+Regla de procedencia para ficheros reales de cámara: tools/FIXTURES.md. Por defecto, sintéticos.
 """
 
 import struct
