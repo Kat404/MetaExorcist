@@ -25,13 +25,25 @@ object IsoHeifFileSanitizer {
     fun sanitizeReporting(
         source: BufferedSource,
         sink: BufferedSink,
-    ): Boolean = StreamingHeifPass(source, sink).run()
+    ): Boolean = sanitizeReportingWithRecord(source, sink).clean
+
+    /** The streaming pass plus what it removed and what it did not examine. */
+    fun sanitizeReportingWithRecord(
+        source: BufferedSource,
+        sink: BufferedSink,
+    ): SanitizationRecord = StreamingHeifPass(source, sink).runWithRecord()
 
     /** Reads a file by offset, sanitizing and zeroing its HEIC metadata before copying the media. */
     fun sanitizeSeekableReporting(
         input: IsoBmffSeekableInput,
         sink: BufferedSink,
-    ): Boolean {
+    ): Boolean = sanitizeSeekableReportingWithRecord(input, sink).clean
+
+    /** The seekable pass plus what it removed and what it did not examine. */
+    fun sanitizeSeekableReportingWithRecord(
+        input: IsoBmffSeekableInput,
+        sink: BufferedSink,
+    ): SanitizationRecord {
         val boxes = locateTopLevel(input)
         val metas = boxes.filter { it.type == TYPE_META }
         if (metas.isEmpty()) {
@@ -63,6 +75,7 @@ object IsoHeifFileSanitizer {
         val original = IsoBmffBox.read(Buffer().write(originalBytes))
         val snapshot = HeifMetaSnapshot(metaBox.offset, metaBox.totalSize, originalBytes)
         val sanitized = HeifMetaSanitizer.sanitize(original)
+        val removed = sanitized.removed.toMutableSet()
         val ranges = SampleRanges.merge(sanitized.mdatRanges)
         val mdatSpans =
             boxes
@@ -72,13 +85,15 @@ object IsoHeifFileSanitizer {
         for (box in boxes) {
             when {
                 box.type == TYPE_META -> IsoBmffBox.write(sanitized.meta, sink)
-                box.type in TOP_LEVEL_METADATA_TYPES ->
+                box.type in TOP_LEVEL_METADATA_TYPES -> {
+                    removed += "heic.top_level_metadata"
                     writeReplacedMetadataBox(box, input.size - box.offset, sink)
+                }
                 else -> copyRange(input, box, sink, if (box.type == TYPE_MDAT) ranges else emptyList())
             }
         }
         verifyMetaSnapshot(input, snapshot)
-        return true
+        return SanitizationRecord(true, removed.sorted(), HEIF_NOT_EXAMINED)
     }
 
     private fun verifyMetaSnapshot(
@@ -110,15 +125,16 @@ object IsoHeifFileSanitizer {
         private var metaCount = 0
         private var processedMeta = false
         private var ranges: List<SampleRange> = emptyList()
+        private val removed = mutableSetOf<String>()
 
-        fun run(): Boolean {
+        fun runWithRecord(): SanitizationRecord {
             try {
                 while (!source.exhausted()) processNextBox()
                 if (metaCount == 0) {
                     heifParseFail("HEIC has no top-level '$TYPE_META' box; metadata cannot be located")
                 }
                 HeifMetadataRanges.validateMdatRanges(ranges, copier.mdatSpans)
-                return true
+                return SanitizationRecord(true, removed.sorted(), HEIF_NOT_EXAMINED)
             } finally {
                 copier.closeSpool()
             }
@@ -145,6 +161,7 @@ object IsoHeifFileSanitizer {
                 heifParseFail("HEIC has more than one top-level '$TYPE_META' box; ambiguous which to clean")
             }
             val sanitized = HeifMetaSanitizer.sanitize(original)
+            removed += sanitized.removed
             ranges = SampleRanges.merge(sanitized.mdatRanges)
             processedMeta = true
             copier.drainSpool(ranges)
@@ -157,10 +174,14 @@ object IsoHeifFileSanitizer {
         ) {
             val totalBytes = if (header.extendsToEnd) UNBOUNDED else header.declaredSize
             val zeroRanges = if (header.type == TYPE_MDAT && processedMeta) ranges else emptyList()
+            if (header.type in TOP_LEVEL_METADATA_TYPES) removed += "heic.top_level_metadata"
             copier.copyNonTarget(header, boxStart, totalBytes, zeroRanges, processedMeta)
         }
     }
 }
+
+/** What a HEIC pass leaves in place; the report must not imply the image was inspected. */
+private val HEIF_NOT_EXAMINED = listOf("heic.image_items")
 
 private data class HeifMetaSnapshot(
     val offset: Long,

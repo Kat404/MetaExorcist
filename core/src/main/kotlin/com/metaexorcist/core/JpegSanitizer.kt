@@ -114,6 +114,14 @@ internal object JpegSanitizer {
         source: BufferedSource,
         sink: BufferedSink,
     ) {
+        sanitizeWithRecord(source, sink)
+    }
+
+    /** The same pass, returning the codes of the metadata blocks it actually dropped. */
+    internal fun sanitizeWithRecord(
+        source: BufferedSource,
+        sink: BufferedSink,
+    ): List<String> {
         val bytes = readHeader(source).readByteArray()
         val segments = JpegSegments.walk(bytes)
         val scan =
@@ -122,6 +130,7 @@ internal object JpegSanitizer {
                     IllegalStateException("this JPEG holds no scan marker, so it holds no picture to keep"),
                 )
 
+        val removed = sortedSetOf<String>()
         val out = Buffer()
         // The `SOI` is not a segment the walk reports: it is the two bytes every JPEG opens with,
         // and they are copied like everything else.
@@ -133,14 +142,15 @@ internal object JpegSanitizer {
             // but is not one — an `APP2`, a comment — is somebody else's data and stays.
             when {
                 isApp1 && bytes.startsWithAt(segment, EXIF_HEADER) -> {
+                    removed += "jpeg.exif"
                     // The orientation is read out of the block before the block goes, and it comes
                     // back on its own. A block with no orientation leaves nothing behind.
                     val payload = bytes.copyOfRange(segment.payloadStart, segment.payloadEnd)
                     val orientation = orientationOf(payload)
                     if (orientation != null) out.write(exifSegmentWith(orientation))
                 }
-                isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> Unit
-                isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> Unit
+                isApp1 && bytes.startsWithAt(segment, XMP_HEADER) -> removed += "jpeg.xmp"
+                isApp1 && bytes.startsWithAt(segment, XMP_EXTENSION_HEADER) -> removed += "jpeg.xmp"
                 else -> out.write(bytes, segment.offset, segment.payloadEnd - segment.offset)
             }
         }
@@ -148,6 +158,7 @@ internal object JpegSanitizer {
         out.write(bytes, scan.offset, bytes.size - scan.offset)
         sink.writeAll(out)
         sink.writeAll(source)
+        return removed.toList()
     }
 
     /**

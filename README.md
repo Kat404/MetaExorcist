@@ -8,10 +8,11 @@ HEIC, strips everything that says where and when it was recorded, and leaves the
 for byte.
 
 The Android app builds and runs: it picks files through the Storage Access Framework, shows one
-confirmation modal per batch, cleans into copies (`-cleaned`) or replaces the chosen files, and
-reports recovery notices after an interrupted run — with **zero** runtime permissions and Auto
-Backup disabled. The engine underneath it is measured and verified; real-device SAF verification is
-tracked in issue #21.
+confirmation modal per batch, cleans into copies (`-cleaned`) or replaces the chosen files, reports recovery notices after an
+interrupted run, and after a batch lets the user reveal **what was removed per file and what still
+remains unexamined**, from the engine's own record of the run — with **zero** runtime permissions
+and Auto Backup disabled. The engine underneath it is measured and verified; real-device SAF
+verification is tracked in issue #21.
 
 ## What it does today
 
@@ -57,9 +58,8 @@ it does not re-encode.
 - **GPS inside an SEI NAL in `mdat`.** A declared gap with a floor under it: `just qa-sei` measures
   it file by file and **fails if the gap grows** — the output may never carry more GPS than the
   input did. The gap is not hidden; it is bounded.
-- **No CLI, no installer, and no in-app before/after metadata report.** The tap-to-reveal report
-  (decision F6 in `SECURITY.md`) is designed, not implemented. The full list of open work is in
-  [`odd/tasks/`](odd/tasks/), which is the project's execution record.
+- **No CLI and no installer.** The full list of open work is in [`odd/tasks/`](odd/tasks/), which
+  is the project's execution record.
 
 These are open work and each one has its issue. The full list is in
 [`odd/tasks/`](odd/tasks/), which is the project's execution record.

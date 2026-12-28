@@ -8,8 +8,10 @@ public final class com/metaexorcist/data/iso/IsoBmffFileSanitizer {
 	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoBmffFileSanitizer;
 	public final fun sanitize (Lokio/BufferedSource;Lokio/BufferedSink;)V
 	public final fun sanitizeReporting (Lokio/BufferedSource;Lokio/BufferedSink;)Z
+	public final fun sanitizeReportingWithRecord (Lokio/BufferedSource;Lokio/BufferedSink;)Lcom/metaexorcist/data/iso/SanitizationRecord;
 	public final fun sanitizeSeekable (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)V
 	public final fun sanitizeSeekableReporting (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Z
+	public final fun sanitizeSeekableReportingWithRecord (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Lcom/metaexorcist/data/iso/SanitizationRecord;
 }
 
 public final class com/metaexorcist/data/iso/IsoBmffParseException : java/lang/Exception {
@@ -24,6 +26,23 @@ public abstract interface class com/metaexorcist/data/iso/IsoBmffSeekableInput {
 public final class com/metaexorcist/data/iso/IsoHeifFileSanitizer {
 	public static final field INSTANCE Lcom/metaexorcist/data/iso/IsoHeifFileSanitizer;
 	public final fun sanitizeReporting (Lokio/BufferedSource;Lokio/BufferedSink;)Z
+	public final fun sanitizeReportingWithRecord (Lokio/BufferedSource;Lokio/BufferedSink;)Lcom/metaexorcist/data/iso/SanitizationRecord;
 	public final fun sanitizeSeekableReporting (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Z
+	public final fun sanitizeSeekableReportingWithRecord (Lcom/metaexorcist/data/iso/IsoBmffSeekableInput;Lokio/BufferedSink;)Lcom/metaexorcist/data/iso/SanitizationRecord;
+}
+
+public final class com/metaexorcist/data/iso/SanitizationRecord {
+	public fun <init> (ZLjava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (ZLjava/util/List;Ljava/util/List;)Lcom/metaexorcist/data/iso/SanitizationRecord;
+	public static synthetic fun copy$default (Lcom/metaexorcist/data/iso/SanitizationRecord;ZLjava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/metaexorcist/data/iso/SanitizationRecord;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClean ()Z
+	public final fun getNotExamined ()Ljava/util/List;
+	public final fun getRemoved ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 

@@ -19,6 +19,10 @@ class CopyBatch(
     private val copyFile: CopyFile,
     private val isCancelled: () -> Boolean = { false },
 ) {
+    /** The items of the last completed batch, including their engine reports. */
+    var lastItems: List<BatchItem> = emptyList()
+        private set
+
     /**
      * Cleans [inputIds] into the injected [existing] names and returns the [BatchSummary], or null
      * when the batch was cancelled before it could be reported as done.
@@ -36,6 +40,7 @@ class CopyBatch(
             val outcome = copyFile.run(inputId, requestedName, existing, gateway.gateway(inputId))
             items += BatchItem(inputName, outcome.result, outcome.outputName)
         }
+        lastItems = items
         return if (isCancelled()) null else BatchSummary.of(items)
     }
 }

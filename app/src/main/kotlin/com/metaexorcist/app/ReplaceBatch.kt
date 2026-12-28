@@ -29,6 +29,10 @@ class ReplaceBatch(
     private val newStagingFile: () -> File,
     private val isCancelled: () -> Boolean = { false },
 ) {
+    /** The items of the last completed batch, including their engine reports. */
+    var lastItems: List<BatchItem> = emptyList()
+        private set
+
     /**
      * Replaces [inputIds] through [gateway] and returns the [BatchSummary], or null when the batch
      * was cancelled before it could be reported as done.
@@ -66,6 +70,7 @@ class ReplaceBatch(
                 items += BatchItem(inputName, result, inputName)
             }
         }
+        lastItems = items
         return if (isCancelled()) null else BatchSummary.of(items)
     }
 }

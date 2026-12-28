@@ -1,6 +1,7 @@
 package com.metaexorcist.app
 
 import com.metaexorcist.core.FileFormat
+import com.metaexorcist.core.SanitizationReport
 import okio.Sink
 import okio.Source
 import okio.buffer
@@ -21,8 +22,9 @@ import java.io.IOException
 class ReplaceFile(
     sanitize: (Source, Sink) -> FileFormat = Exorcist::sanitize,
     private val log: (Throwable) -> Unit = {},
+    reporting: ((Source, Sink) -> SanitizationReport)? = null,
 ) {
-    private val clean = CleanFile(sanitize, log)
+    private val clean = CleanFile(sanitize, log, reporting)
 
     /**
      * Cleans [openInput] into a temporary created by [newTempFile], then overwrites the document
@@ -60,7 +62,7 @@ class ReplaceFile(
                 sink.buffer().use { output ->
                     temporary.source().use { source -> output.writeAll(source) }
                 }
-                CleanResult.Cleaned(cleaned.message)
+                CleanResult.Cleaned(cleaned.message, cleaned.report)
             } catch (failure: Throwable) {
                 UserMessage.failed(failure, log)
             }
