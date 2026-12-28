@@ -52,26 +52,20 @@ internal object IsoBmffSeiSanitizer {
 
     private const val HEVC_HEADER_SIZE = 2
 
-    /** H.264's `user_data_unregistered`, whose payload is a 16-byte UUID followed by opaque bytes. */
-    private const val USER_DATA_UNREGISTERED = 5
-
-    /** A byte-counts-as-a-string field never needs more than eight 7-bit groups. */
-    private const val MAX_FF_GROUPS = 8
-
-    /** One ff-coded group carries seven value bits. */
-    private const val FF_VALUE_MASK = 0x7F
-
     /** The `rbsp_trailing_bits` stop bit, and the only non-zero a stripped NAL can be left holding. */
     private const val RBSP_STOP_BIT: Byte = 0x80.toByte()
 
     /** The byte that keeps `00 00 01` from reading as a start code. */
     private const val EMULATION_PREVENTION: Byte = 0x03
 
-    /** Top bit set on every ff-coded byte but the last. */
-    private const val CONTINUATION_BIT = 0x80
-
     /** The three payload values a decoder would otherwise mistake for a start code prefix. */
     private const val MAX_ESCAPED_VALUE = 0x03
+
+    /** Safe non-zero payload filler: does not create emulation-prevention sequences. */
+    private const val SAFE_PAYLOAD_FILL: Byte = 0x41
+
+    /** The GPS SEI signature the fixtures inject; NMEA-bearing messages are matched too. */
+    internal val GPS_SIGNATURE: ByteArray = "METAGHOSTFIXTURE".toByteArray(Charsets.US_ASCII)
 
     /**
      * Returns [nal] with every `user_data_unregistered` message whose payload starts with [signature]
@@ -92,6 +86,55 @@ internal object IsoBmffSeiSanitizer {
             kept.none { it != 0.toByte() && it != RBSP_STOP_BIT } -> ByteArray(0)
             else -> withHeader(nal[0], escape(kept))
         }
+    }
+
+    /**
+     * Same-length mode: returns [nal] with the payload of every GPS-bearing
+     * `user_data_unregistered` message neutralized **in place**, keeping the message type/size
+     * fields, every byte count, sample size and chunk offset exactly where it was.
+     *
+     * A message is GPS-bearing when its payload starts with [signature] or carries an NMEA-style
+     * sentence (`G[PN][A-Z]{3},`). `pic_timing`, the encoder's own message and any other SEI message
+     * are left byte for byte. The payload replacement leaves bytes `0x00..0x03` untouched so the
+     * byte positions of emulation-prevention escapes do not move; every other payload byte becomes a
+     * safe non-zero filler, so no forbidden start-code sequence appears at the boundaries.
+     */
+    fun zeroUserData(
+        nal: ByteArray,
+        signature: ByteArray,
+    ): ByteArray {
+        val header = nal.firstOrNull()?.toInt()?.and(0xFF)
+        val h264 = header != null && (header and H264_UNIT_TYPE_MASK) == H264_SEI_UNIT
+        val unitType =
+            when {
+                header == null -> -1
+                h264 -> header and H264_UNIT_TYPE_MASK
+                else -> (header shr 1) and HEVC_UNIT_TYPE_MASK
+            }
+        val bodyWidth = if (h264) 1 else HEVC_HEADER_SIZE
+        val valid = signature.isNotEmpty() && unitType in SEI_UNIT_TYPES && nal.size > bodyWidth
+        return if (!valid) nal else neutralizeIfMatched(nal, bodyWidth, signature) ?: nal
+    }
+
+    private fun neutralizeIfMatched(
+        nal: ByteArray,
+        bodyWidth: Int,
+        signature: ByteArray,
+    ): ByteArray? {
+        val unescaped = IsoBmffSeiGps.unescapeWithPositions(nal, bodyWidth, nal.size)
+        val nmea = IsoBmffSeiGps.nmeaPositions(unescaped.bytes)
+        val doomed = findMessages(unescaped.bytes, signature, nmea)
+        if (doomed.isEmpty()) return null
+        val copy = nal.copyOf()
+        for (message in doomed) {
+            for (rbspAt in message.payloadStart until message.endExclusive) {
+                val ebspAt = unescaped.positions[rbspAt]
+                if ((copy[ebspAt].toInt() and 0xFF) > MAX_ESCAPED_VALUE) {
+                    copy[ebspAt] = SAFE_PAYLOAD_FILL
+                }
+            }
+        }
+        return copy
     }
 
     private fun withHeader(
@@ -132,7 +175,8 @@ internal object IsoBmffSeiSanitizer {
     }
 
     /**
-     * The byte ranges of the messages carrying [signature], as `[start, end)` pairs over [rbsp].
+     * The messages carrying [signature] (or an NMEA sentence when [nmeaPositions] is given), with
+     * their full range and where their payload starts over [rbsp].
      *
      * The walk advances by whole messages while the chain is intact and by a single byte once it is
      * not. That asymmetry is the whole point: while the chain parses, skipping is safe and fast, and
@@ -141,50 +185,54 @@ internal object IsoBmffSeiSanitizer {
     private fun findMessages(
         rbsp: ByteArray,
         signature: ByteArray,
-    ): List<IntRange> {
-        val found = mutableListOf<IntRange>()
+        nmeaPositions: IntArray? = null,
+    ): List<SeiMessage> {
+        val found = mutableListOf<SeiMessage>()
         var position = 0
         var chainBroken = false
         while (position < rbsp.size) {
-            val declared = readFfCoded(rbsp, position + 1)
+            val isUserData = (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED_TYPE
+            val skipped = chainBroken && !isUserData
+            val declared = if (skipped) null else readSeiLength(rbsp, position + 1)
             val payloadStart = position + 1 + (declared?.width ?: 0)
             val end = payloadStart.toLong() + (declared?.value ?: 0L)
-            if (declared == null || end > rbsp.size) {
-                chainBroken = true
+            val valid = !skipped && declared != null && end <= rbsp.size
+            if (valid) {
+                val last = end.toInt()
+                val message = SeiMessage(position, payloadStart, last)
+                val matches = isSeiMatch(rbsp, message, end - payloadStart, signature, nmeaPositions)
+                if (matches) found.add(message)
+                position =
+                    when {
+                        matches -> last
+                        chainBroken -> position + 1
+                        else -> last
+                    }
+            } else {
+                if (!skipped) chainBroken = true
                 position++
-                continue
-            }
-            val last = end.toInt()
-            val carries =
-                (rbsp[position].toInt() and 0xFF) == USER_DATA_UNREGISTERED &&
-                    declared.value >= signature.size &&
-                    startsWith(rbsp, payloadStart, signature)
-            when {
-                carries -> {
-                    found.add(position until last)
-                    position = last
-                }
-                chainBroken -> position++
-                else -> position = last
             }
         }
         return found
     }
 
-    /** An ff-coded value: seven bits per byte, each but the last with its top bit set. */
-    private fun readFfCoded(
+    /**
+     * Reads a standard SEI payload length: any number of `0xFF` bytes add 255 each, and the first
+     * byte that is not `0xFF` is added as the final remainder.
+     */
+    private fun readSeiLength(
         data: ByteArray,
         start: Int,
-    ): FfCoded? {
+    ): SeiLength? {
         var value = 0L
-        var groups = 0
         var at = start
-        while (at < data.size && groups < MAX_FF_GROUPS) {
+        while (at < data.size) {
             val byte = data[at].toInt() and 0xFF
-            value = value or ((byte and FF_VALUE_MASK).toLong() shl (7 * groups))
+            value += byte
             at++
-            groups++
-            if (byte < CONTINUATION_BIT) return FfCoded(value, groups)
+            if (byte != 0xFF || value > (data.size - start).toLong()) {
+                return SeiLength(value, at - start)
+            }
         }
         return null
     }
@@ -227,27 +275,48 @@ internal object IsoBmffSeiSanitizer {
 
     private fun removeRanges(
         source: ByteArray,
-        doomed: List<IntRange>,
+        doomed: List<SeiMessage>,
     ): ByteArray {
         val out = Buffer()
         var cursor = 0
-        doomed.forEach { range ->
-            out.write(source, cursor, range.first - cursor)
-            cursor = range.last + 1
+        doomed.forEach { message ->
+            out.write(source, cursor, message.start - cursor)
+            cursor = message.endExclusive
         }
         out.write(source, cursor, source.size - cursor)
         return out.readByteArray()
     }
 
-    private fun startsWith(
-        data: ByteArray,
-        at: Int,
-        needle: ByteArray,
-    ): Boolean = data.copyOfRange(at, at + needle.size).contentEquals(needle)
-
-    /** A decoded ff-coded field and how many bytes it took. */
-    private data class FfCoded(
+    /** A decoded SEI payload length and how many length bytes it took. */
+    private data class SeiLength(
         val value: Long,
         val width: Int,
     )
+}
+
+private const val USER_DATA_UNREGISTERED_TYPE = 5
+
+/** One SEI message: full message start and payload `[payloadStart, endExclusive)`. */
+private data class SeiMessage(
+    val start: Int,
+    val payloadStart: Int,
+    val endExclusive: Int,
+)
+
+private fun isSeiMatch(
+    rbsp: ByteArray,
+    message: SeiMessage,
+    declaredSize: Long,
+    signature: ByteArray,
+    nmeaPositions: IntArray?,
+): Boolean {
+    if ((rbsp[message.start].toInt() and 0xFF) != USER_DATA_UNREGISTERED_TYPE) return false
+    val bySignature =
+        declaredSize >= signature.size &&
+            rbsp.copyOfRange(message.payloadStart, message.payloadStart + signature.size)
+                .contentEquals(signature)
+    val byNmea =
+        nmeaPositions != null &&
+            IsoBmffSeiGps.hasNmeaIn(nmeaPositions, message.payloadStart, message.endExclusive)
+    return bySignature || byNmea
 }

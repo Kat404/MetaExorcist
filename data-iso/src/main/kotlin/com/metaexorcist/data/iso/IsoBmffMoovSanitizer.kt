@@ -2,10 +2,11 @@ package com.metaexorcist.data.iso
 
 import okio.Buffer
 
-/** Result of sanitizing one `moov`: the rewritten box and the telemetry sample ranges it pointed at. */
+/** Result of sanitizing one `moov`: the rewritten box and the sample ranges it pointed at. */
 internal data class SanitizedMoov(
     val moov: IsoBmffBox,
     val telemetryRanges: List<SampleRange>,
+    val retainedTracks: List<IsoBmffBox> = emptyList(),
 )
 
 /**
@@ -199,7 +200,7 @@ internal object IsoBmffMoovSanitizer {
             )
         val rebuilt = if (children.changed) rebuild(moov, payloadOf(children.boxes)) else moov
         if (exciseTelemetry) refuseRetainedOverlap(telemetryRanges, retainedTracks)
-        return SanitizedMoov(rebuilt, telemetryRanges)
+        return SanitizedMoov(rebuilt, telemetryRanges, retainedTracks)
     }
 
     /**

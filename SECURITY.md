@@ -21,7 +21,11 @@ not a collateral bug.
 | Low | A visual or accessibility regression | 60 days |
 
 A file that comes out of MetaExorcist **still** carrying GPS is a critical bug, even when the user
-chose to share it. That is the product's contract.
+chose to share it. That is the product's contract, including GPS hidden inside an H.264/HEVC SEI
+NAL in `mdat`: the GPS-bearing SEI payload is neutralized in place with the same length while the
+message's type/size fields and framing stay valid, so sample sizes and chunk offsets stay identical.
+AVC/HEVC sample entries are resolved from each chunk's active description; a missing configuration
+or an actual external data reference is refused rather than reported clean.
 
 ## What is NOT accepted, by design
 

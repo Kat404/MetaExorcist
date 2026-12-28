@@ -128,7 +128,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `streaming and seekable zero only the telemetry samples and keep video bytes and size`() {
-        val video = ByteArray(64) { (0x40 + it).toByte() }
+        val video = avcSample(64)
         val sample1 = "GPMF-GPS-SECRET!".toByteArray(Charsets.ISO_8859_1)
         val sample2 = "GPS5-LAT-SECRET!".toByteArray(Charsets.ISO_8859_1)
         assertEquals(16, sample1.size)
@@ -176,7 +176,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `moov before mdat gives the same bytes and zeroes telemetry samples`() {
-        val video = ByteArray(48) { (0x70 + it).toByte() }
+        val video = avcSample(48)
         val telemetrySample = "TELEMETRY-SECRET".toByteArray(Charsets.ISO_8859_1)
         val ftypBytes = ftyp()
         val videoTrak =
@@ -266,7 +266,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `a telemetry range outside mdat is refused by both routes with the same message`() {
-        val video = ByteArray(16) { 0x11 }
+        val video = avcSample(16)
         val ftypBytes = ftyp()
         val mdatStart = ftypBytes.size
         val payloadStart = (mdatStart + 8).toLong()
@@ -321,7 +321,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `a telemetry track with chunk offsets but no stsz or stz2 is refused, not declared clean`() {
-        val video = ByteArray(16) { 0x5A }
+        val video = avcSample(16)
         val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
         val ftypBytes = ftyp()
         val payloadStart = (ftypBytes.size + 8).toLong()
@@ -372,7 +372,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `a file with two moov boxes and a telemetry track is refused by both routes with the same message`() {
-        val video = ByteArray(16) { 0x71 }
+        val video = avcSample(16)
         val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
         val ftypBytes = ftyp()
         val payloadStart = (ftypBytes.size + 8).toLong()
@@ -445,7 +445,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `a telemetry range overlapping a retained track is refused by both routes`() {
-        val video = ByteArray(16) { 0x44 }
+        val video = avcSample(16)
         val ftypBytes = ftyp()
         val payloadStart = (ftypBytes.size + 8).toLong()
         val videoTrak =
@@ -512,7 +512,7 @@ class IsoBmffTelemetryTest {
 
     @Test
     fun `a moov that changes during the seekable copy is refused instead of publishing stale ranges`() {
-        val video = ByteArray(32) { 0x22 }
+        val video = avcSample(32)
         val secret = "TELEMETRY-SECRET-0123".toByteArray(Charsets.ISO_8859_1)
         val ftypBytes = ftyp()
         val payloadStart = (ftypBytes.size + 8).toLong()

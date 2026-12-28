@@ -30,7 +30,7 @@ internal class StreamingCopyState(
         header: IsoBmffHeader,
         boxStart: Long,
         totalBytes: Long,
-        zeroRanges: List<SampleRange>,
+        plan: MdatCopyPlan,
         targetSeen: Boolean,
     ) {
         if (header.type in topLevelMetadataTypes) {
@@ -44,14 +44,17 @@ internal class StreamingCopyState(
         when {
             active != null -> copyToSpool(active, header, boxStart, totalBytes)
             header.type == TYPE_MDAT && !targetSeen -> startSpool(header, boxStart, totalBytes)
-            else -> copyToSink(header, boxStart, totalBytes, zeroRanges)
+            else -> copyToSink(header, boxStart, totalBytes, plan)
         }
     }
 
-    fun drainSpool(zeroRanges: List<SampleRange>) {
+    fun drainSpool(
+        zeroRanges: List<SampleRange>,
+        seiSamples: List<SeiSample> = emptyList(),
+    ) {
         val active = spool ?: return
         try {
-            active.drainTo(sink, zeroRanges)
+            active.drainTo(sink, zeroRanges, seiSamples)
             deleteSpoolFile(active.file)
             spool = null
         } catch (failure: IOException) {
@@ -137,9 +140,14 @@ internal class StreamingCopyState(
         header: IsoBmffHeader,
         boxStart: Long,
         totalBytes: Long,
-        zeroRanges: List<SampleRange>,
+        plan: MdatCopyPlan,
     ) {
-        val copied = SampleRanges.copy(source, sink, totalBytes, boxStart, zeroRanges)
+        val copied =
+            if (header.type == TYPE_MDAT) {
+                IsoBmffSeiMdatCopy.copy(source, sink, totalBytes, boxStart, plan)
+            } else {
+                SampleRanges.copy(source, sink, totalBytes, boxStart, plan.zeroRanges)
+            }
         sourceOffset += copied
         recordUnboundedMdat(header, boxStart)
     }

@@ -101,7 +101,7 @@ def is_telemetry_trak(buf, trak):
 
 
 def telemetry_table_spans(buf):
-    """(offset, size) of every stco/co64 inside a telemetry trak of buf."""
+    """(offset, size) of every sample table inside a telemetry trak of buf."""
     spans = set()
     for moov_off, moov_size, _moov_type, moov_header in deep_boxes(
         buf, 0, len(buf), "moov"
@@ -111,7 +111,7 @@ def telemetry_table_spans(buf):
             if not is_telemetry_trak(buf, trak):
                 continue
             trak_off, trak_size, _trak_type, trak_header = trak
-            for tag in ("stco", "co64"):
+            for tag in ("stco", "co64", "stsz", "stz2"):
                 for table_off, table_size in deep(
                     buf, trak_off + trak_header, trak_off + trak_size, tag
                 ):
@@ -186,6 +186,54 @@ def criterion_5_chunk_offsets_identical():
     if not checked:
         return False, "no stco/co64 found in any fixture"
     return True, f"{checked} chunk offset tables byte-identical"
+
+
+def criterion_3_playback_and_stsz():
+    """The surviving media plays and stsz/stz2 are coherent: byte-identical to the original.
+
+    SEI zeroing is same-length, so no sample size or chunk offset may move; `qa-playback` proves the
+    decoded frames are identical. Both are measured here, never asserted.
+    """
+    checked = 0
+    for orig in sorted(QA.glob("orig-*.mp4")):
+        clean = orig.with_name(orig.name.replace("orig-", "clean-"))
+        if not clean.exists():
+            continue
+        a, b = orig.read_bytes(), clean.read_bytes()
+        telemetry_tables = telemetry_table_spans(a)
+        compared = False
+        for tag in ("stsz", "stz2"):
+            before = set(deep(a, 0, len(a), tag))
+            after = set(deep(b, 0, len(b), tag))
+            if before or after:
+                compared = True
+            for off, size in sorted(before):
+                if (off, size) in telemetry_tables:
+                    if (off, size) in after:
+                        return False, f"{clean.name}: telemetry {tag} survived"
+                    continue
+                if (off, size) not in after:
+                    return False, f"{clean.name}: {tag} missing or moved"
+                if a[off : off + size] != b[off : off + size]:
+                    return False, f"{clean.name}: {tag} changed"
+            for off, size in sorted(after - before):
+                return False, f"{clean.name}: {tag} moved or appeared"
+        if not compared:
+            return False, f"{clean.name}: no stsz/stz2 table to compare"
+        checked += 1
+    if not checked:
+        return False, "no orig/clean pair with stsz/stz2 to check"
+    playback = subprocess.run(
+        ["just", "qa-playback"], capture_output=True, text=True, check=False
+    )
+    if playback.returncode != 0:
+        return False, "qa-playback failed: " + (playback.stdout or playback.stderr)[
+            -160:
+        ]
+    return (
+        True,
+        f"{checked} pares con stsz/stz2 idénticos y framemd5 idéntico (qa-playback)",
+    )
 
 
 TELEMETRY_MARKERS = (b"GPMF-GPS-SECRET!", b"GPS5-LAT-SECRET!")
@@ -345,7 +393,12 @@ MATRIX = [
         "V1",
         criterion_2_no_raw_gps,
     ),
-    ("3", "el MP4 resultante se reproduce y stsz es coherente", "V2", None),
+    (
+        "3",
+        "el MP4 resultante se reproduce y stsz es coherente",
+        "V2",
+        criterion_3_playback_and_stsz,
+    ),
     (
         "4",
         "el moov resultante nunca es más grande que el original",
@@ -379,11 +432,6 @@ MATRIX = [
 ]
 
 REASONS = {
-    "3": "NO PROBADO por decisión — la coherencia de `stsz` tras cirugía SEI se DESCARTÓ el "
-    "2026-12-09 (ver `odd/tasks/iso-1-9-sei.md` §Work unit 4): el hueco es sintético y cablearlo "
-    "exige una tabla de muestras y dos pasadas sobre una fuente reabrible, con una dependencia "
-    "con ISO-1.8 sin construir. La reproducción sí se prueba en `just qa-playback`, y `just qa-sei` "
-    "acota el hueco: falla si crece.",
     "8": "NO PROBADO en este gate por diseño — cuesta 1 GiB y minutos por corrida; se mide en "
     "`just qa-large` (workflow nocturno/manual `.github/workflows/qa-large.yml`) con guarda de "
     "disco y evidencia publicada. Ejecuta `python3 tools/acceptance.py --include-large` para "

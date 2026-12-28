@@ -51,7 +51,7 @@ class IsoBmffTelemetryStructuresTest {
 
     @Test
     fun `an stsd sample entry declaring largesize is excised like an ordinary-size one on both routes`() {
-        val video = ByteArray(32) { (0x20 + it).toByte() }
+        val video = avcSample(32)
         val sample = "GPMF-EXT-SECRET!".toByteArray(Charsets.ISO_8859_1)
         val ftypBytes = ftyp()
         val payloadStart = ftypBytes.size + 8
@@ -181,7 +181,7 @@ class IsoBmffTelemetryStructuresTest {
 
     @Test
     fun `an unused telemetry entry does not erase a track whose active description is video`() {
-        val video = ByteArray(16) { (0x30 + it).toByte() }
+        val video = avcSample(16)
         val ftypBytes = ftyp()
         val payloadStart = ftypBytes.size + 8
         val stblBox =
@@ -189,7 +189,7 @@ class IsoBmffTelemetryStructuresTest {
                 "stbl",
                 concat(
                     stsdEntries(
-                        box("avc1", sampleEntryPayload()),
+                        box("avc1", defaultSampleEntryPayload("avc1")),
                         box("gpmd", sampleEntryPayload()),
                     ),
                     stts(1),
@@ -217,7 +217,7 @@ class IsoBmffTelemetryStructuresTest {
             box(
                 "stbl",
                 concat(
-                    stsdEntries(box("avc1", sampleEntryPayload()), box("gpmd", sampleEntryPayload())),
+                    stsdEntries(box("avc1", defaultSampleEntryPayload("avc1")), box("gpmd", sampleEntryPayload())),
                     stts(2),
                     stsc(listOf(Triple(1, 1, 1), Triple(2, 1, 2))),
                     stsz(listOf(8, 8)),
@@ -236,7 +236,10 @@ class IsoBmffTelemetryStructuresTest {
                 box(
                     "stbl",
                     concat(
-                        stsdEntries(box(entryType, sampleEntryPayload()), box("gpmd", sampleEntryPayload())),
+                        stsdEntries(
+                            box(entryType, defaultSampleEntryPayload(entryType)),
+                            box("gpmd", sampleEntryPayload()),
+                        ),
                         stts(1),
                         stsc(listOf(Triple(1, 1, 1))),
                         stsz(listOf(8)),

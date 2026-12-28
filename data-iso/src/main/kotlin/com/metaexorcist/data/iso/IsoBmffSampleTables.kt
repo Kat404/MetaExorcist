@@ -6,11 +6,14 @@ import okio.Buffer
 internal data class SampleTableMap(
     val ranges: List<SampleRange>,
     val descriptionIndices: Set<Int>,
+    /** Sample-description index (1-based) selected by each range in [ranges], in the same order. */
+    val rangeDescriptions: List<Int> = emptyList(),
 )
 
-/** Per-chunk sample count plus the set of sample-description indices the `stsc` entries select. */
+/** Per-chunk sample count and the sample-description index the `stsc` entry selects for it. */
 private data class ChunkMap(
     val samplesPerChunk: IntArray,
+    val descriptionsByChunk: IntArray,
     val descriptionIndices: Set<Int>,
 )
 
@@ -180,7 +183,7 @@ internal object IsoBmffSampleTables {
                     )
                 }
             }
-            return SampleTableMap(emptyList(), emptySet())
+            return SampleTableMap(emptyList(), emptySet(), emptyList())
         }
         val chunkOffsets =
             tables[TYPE_STCO]?.let { chunkOffsets(it, TYPE_STCO) }
@@ -194,9 +197,11 @@ internal object IsoBmffSampleTables {
                     "Telemetry track has ${sampleSizes.count} sample(s) but no '$TYPE_STSC' box",
                 )
         val chunkMap = samplesPerChunk(stsc, chunkOffsets.size)
+        val walked = walk(sampleSizes, chunkOffsets, chunkMap.samplesPerChunk, chunkMap.descriptionsByChunk)
         return SampleTableMap(
-            walk(sampleSizes, chunkOffsets, chunkMap.samplesPerChunk),
+            walked.first,
             chunkMap.descriptionIndices,
+            walked.second,
         )
     }
 
@@ -278,7 +283,7 @@ internal object IsoBmffSampleTables {
         if (entryCount == 0) reader.fail("Box '$TYPE_STSC' has no entries for a track with samples")
         reader.require(STSC_ENTRIES_OFFSET + entryCount.toLong() * STSC_ENTRY_BYTES, TYPE_STSC)
         if (chunkCount == 0) reader.fail("Telemetry track has samples but its chunk table is empty")
-        val entries = mutableListOf<Pair<Int, Int>>()
+        val entries = mutableListOf<ChunkEntry>()
         val descriptionIndices = mutableSetOf<Int>()
         var previousFirst = 0
         for (index in 0 until entryCount) {
@@ -291,10 +296,11 @@ internal object IsoBmffSampleTables {
             }
             validateStscEntry(reader, index, firstChunk, chunkCount, previousFirst)
             descriptionIndices.add(descriptionIndex)
-            entries.add(firstChunk to perChunk)
+            entries.add(ChunkEntry(firstChunk, perChunk, descriptionIndex))
             previousFirst = firstChunk
         }
-        return ChunkMap(fillChunks(entries, chunkCount, reader), descriptionIndices)
+        val filled = fillChunks(entries, chunkCount, reader)
+        return ChunkMap(filled.first, filled.second, descriptionIndices)
     }
 
     private fun validateStscEntry(
@@ -315,28 +321,39 @@ internal object IsoBmffSampleTables {
         }
     }
 
+    private data class ChunkEntry(
+        val first: Int,
+        val samples: Int,
+        val description: Int,
+    )
+
     private fun fillChunks(
-        entries: List<Pair<Int, Int>>,
+        entries: List<ChunkEntry>,
         chunkCount: Int,
         reader: TableReader,
-    ): IntArray {
+    ): Pair<IntArray, IntArray> {
         val perChunk = IntArray(chunkCount) { -1 }
+        val descriptions = IntArray(chunkCount) { -1 }
         entries.forEachIndexed { index, entry ->
             val start = entry.first
             val end = if (index + 1 < entries.size) entries[index + 1].first - 1 else chunkCount
-            for (chunk in start..end) perChunk[chunk - 1] = entry.second
+            for (chunk in start..end) {
+                perChunk[chunk - 1] = entry.samples
+                descriptions[chunk - 1] = entry.description
+            }
         }
         if (perChunk.any { it < 0 }) {
             reader.fail("Box '$TYPE_STSC' does not describe every chunk of the telemetry track")
         }
-        return perChunk
+        return perChunk to descriptions
     }
 
     private fun walk(
         sizes: SampleSizes,
         chunkOffsets: LongArray,
         perChunk: IntArray,
-    ): List<SampleRange> {
+        descriptionsByChunk: IntArray,
+    ): Pair<List<SampleRange>, List<Int>> {
         val mappedSamples = perChunk.sumOf { it.toLong() }
         if (mappedSamples > sizes.count) {
             throw IsoBmffParseException(
@@ -349,16 +366,20 @@ internal object IsoBmffSampleTables {
             )
         }
         val ranges = ArrayList<SampleRange>(chunkOffsets.size)
+        val rangeDescriptions = ArrayList<Int>(chunkOffsets.size)
         var sampleIndex = 0
         for (chunkIndex in chunkOffsets.indices) {
             val sampleCount = perChunk[chunkIndex]
             val bytes = sizes.chunkBytes(sampleIndex, sampleCount)
             val start = chunkOffsets[chunkIndex]
             val end = sampleEnd(start, bytes, sampleIndex)
-            if (bytes > 0L) ranges.add(SampleRange(start, end))
+            if (bytes > 0L) {
+                ranges.add(SampleRange(start, end))
+                rangeDescriptions.add(descriptionsByChunk[chunkIndex])
+            }
             sampleIndex += sampleCount
         }
-        return ranges
+        return ranges to rangeDescriptions
     }
 
     private fun sampleEnd(
