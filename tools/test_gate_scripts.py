@@ -281,6 +281,25 @@ class QaOracleTest(unittest.TestCase):
             {"ExifToolVersion", "GPSLatitude"},
         )
 
+    def test_exiftool_parser_ignores_empty_values(self):
+        output = (
+            "[QuickTime]     Unknown_free    : \n"
+            "[QuickTime]     Unknown_skip    : LEAKED\n"
+        )
+
+        self.assertEqual(
+            self.mod.exiftool_fields_from_output(output),
+            {"Unknown_skip"},
+        )
+
+    def test_hdlr_name_is_residue_not_structural(self):
+        field = "HandlerDescription"
+        self.assertIn(field, self.mod.MAT2_EXPECTED)
+        self.assertNotIn(field, self.mod.MAT2_STRUCTURAL)
+        self.assertNotIn(field, self.mod.EXIFTOOL_STRUCTURAL)
+        self.assertEqual(self.mod.mat2_residue({field}, {field}), [field])
+        self.assertEqual(self.mod.embedded_residue({field}, {field}), [field])
+
     def test_embedded_pass_fails_on_motion_photo_fixture_that_mat2_ignores(self):
         with tempfile.TemporaryDirectory() as tmp:
             qa_dir = Path(tmp)

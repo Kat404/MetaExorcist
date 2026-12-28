@@ -47,9 +47,16 @@ MAT2_STRUCTURAL = frozenset(
         "MediaHeaderVersion",
         "MovieHeaderVersion",
         "TrackHeaderVersion",
-        "HandlerDescription",
         "HandlerType",
+        "Warning",
         "CompressorID",
+        "ColorPrimaries",
+        "ColorProfiles",
+        "FontTable",
+        "MatrixCoefficients",
+        "OtherFormat",
+        "TransferCharacteristics",
+        "VideoFullRangeFlag",
         "MaxBitrate",
         "Width",
         "Height",
@@ -67,6 +74,7 @@ MAT2_EXPECTED = frozenset(
         "ModifyDate",
         "Title",
         "Comment",
+        "HandlerDescription",
         "HandlerVendorID",
         "CompressorName",
         "Producer",
@@ -81,7 +89,6 @@ MAT2_EXPECTED = frozenset(
         "ContentCreateDate",
         "QuickTime",
         "UserData",
-        "Warning",
         "MetaFormat",
     }
 )
@@ -104,9 +111,9 @@ EXIFTOOL_STRUCTURAL = frozenset(
         "CompressorID",
         "CurrentTime",
         "Duration",
+        "FontTable",
         "Free",
         "GraphicsMode",
-        "HandlerDescription",
         "HandlerType",
         "ImageHeight",
         "ImageSize",
@@ -125,7 +132,9 @@ EXIFTOOL_STRUCTURAL = frozenset(
         "MinorVersion",
         "MovieHeaderVersion",
         "NextTrackID",
+        "NullMediaHeader",
         "OpColor",
+        "OtherFormat",
         "PixelAspectRatio",
         "PosterTime",
         "PreferredRate",
@@ -133,19 +142,24 @@ EXIFTOOL_STRUCTURAL = frozenset(
         "PreviewDuration",
         "PreviewTime",
         "Rotation",
+        "SampleDuration",
         "SampleSizes",
+        "SampleTime",
         "SampleToChunk",
         "SelectionDuration",
         "SelectionTime",
         "SourceImageHeight",
         "SourceImageWidth",
         "SyncSampleTable",
+        "Text",
         "TimeScale",
+        "TimeToSampleTable",
         "TrackDuration",
         "TrackHeaderVersion",
         "TrackID",
         "TrackLayer",
         "TrackVolume",
+        "Unknown_btrt",
         "Unknown_edts",
         "VideoFrameRate",
         "XResolution",
@@ -201,8 +215,10 @@ EXIFTOOL_STRUCTURAL = frozenset(
     }
 )
 
-# Fields that only show up with `-ee`: carrier metadata that must be classified and removed.
-EMBEDDED_ONLY_EXPECTED = frozenset({"EmbeddedVideo", "SampleDuration", "SampleTime"})
+# Fields that only show up with `-ee`: embedded carriers and subtitle text that must be classified.
+EMBEDDED_ONLY_EXPECTED = frozenset(
+    {"EmbeddedVideo", "SampleDuration", "SampleTime", "Text"}
+)
 
 EXIFTOOL_LINE = re.compile(r"^\[[^\]]+\]\s+(\S+)\s*:\s?(.*)$")
 MAT2_LINE = re.compile(r"^\s+([A-Za-z]+)")
@@ -240,10 +256,11 @@ def parse_exiftool_entries(output: str) -> list[tuple[str, str]]:
 
 
 def exiftool_fields_from_output(output: str) -> set[str]:
+    # An empty tag value (a zeroed `free` box, an empty HandlerDescription) identifies nobody.
     return {
         tag
         for tag, value in parse_exiftool_entries(output)
-        if not ZERO_TIMESTAMP.match(value)
+        if value and not ZERO_TIMESTAMP.match(value)
     }
 
 

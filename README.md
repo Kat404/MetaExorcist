@@ -24,7 +24,14 @@ The engine works with the ISO-BMFF format (MP4, MOV, 3GP) and removes from its `
 | Capture and modification timestamps | the container's and the track's dates |
 | The whole `meta` and `udta` boxes | by construction: nothing that is not video survives |
 | Top-level `meta`/`udta`/`uuid` and any `uuid` (XMP) inside `moov` | replaced by a same-length zeroed `free` box, so every later offset stays where it was |
+| Top-level `free`/`skip`/`ID3 ` | replaced by a same-length zeroed `free` box |
+| `hdlr.name` (`HandlerDescription`), `free`/`skip` payloads inside `moov` | zeroed in place, keeping the handler type and box size |
+| ICC `colr` (`prof`/`rICC`) in a visual sample entry | replaced by a same-size zeroed `free`; `nclc`/`nclx` colour descriptions stay |
 | Telemetry tracks (`gpmd`, `djmd`, `mett`, `subt` handler) | the `trak` becomes a zeroed `free` box and its samples in `mdat` are zeroed |
+
+`text`, `sbtl` and `clcp` tracks are kept as user-facing subtitles/captions, not treated as
+telemetry. Removing an ICC `colr` profile can change colour management in a viewer that relied on
+it; that is the documented cost of removing a profile that can name the editor.
 
 And it does it without touching the frames: `mdat` is copied byte for byte except the telemetry
 sample ranges, which are zeroed, and the offset tables (`stco`/`co64`) stay identical to the

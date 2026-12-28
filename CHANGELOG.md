@@ -16,7 +16,11 @@ The project is on `0.x`: **any change may break the output format** before `1.0.
 - HEIC/HEIF (`ISO-1.7`): removes the `Exif` and XMP items from `meta`, zeroes their bytes in
   `mdat`/`idat`, and pads `meta` with a same-length `free` box in both reading routes.
 - Telemetry-track excision (`TELEM`): a telemetry `trak` (`gpmd`, `djmd`, `mett`, `subt`) becomes a
-  zeroed `free` box and its samples in `mdat` are zeroed.
+  zeroed `free` box and its samples in `mdat` are zeroed. `text`, `sbtl` and `clcp` subtitle tracks
+  are kept.
+- Residual MP4 structure: `hdlr.name` and in-`moov` `free`/`skip` payloads are zeroed, top-level
+  `free`/`skip`/`ID3 ` boxes and ICC `colr` (`prof`/`rICC`) in visual sample entries become
+  same-length zeroed `free` boxes (`nclc`/`nclx` are preserved).
 - The **seekable** reading route, next to the streaming one: both produce the same bytes, and the
   seekable one finds the `moov` without reading the media.
 - The JPEG engine: it strips the Exif and XMP blocks, keeps the orientation, and copies the picture

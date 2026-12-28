@@ -152,7 +152,7 @@ object IsoBmffFileSanitizer {
 private const val TYPE_MOOV = "moov"
 private const val TYPE_MOOF = "moof"
 private const val TYPE_MDAT = "mdat"
-private val TOP_LEVEL_METADATA_TYPES = setOf("meta", "udta", "uuid")
+private val TOP_LEVEL_METADATA_TYPES = setOf("meta", "udta", "uuid", "free", "skip", "ID3 ", "id3 ")
 private const val SPOOL_PREFIX = "metaexorcist-telem-"
 private const val SPOOL_SUFFIX = ".tmp"
 internal const val MAX_HEADER_BYTES = 32

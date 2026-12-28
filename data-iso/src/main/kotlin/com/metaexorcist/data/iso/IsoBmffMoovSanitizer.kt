@@ -2,6 +2,13 @@ package com.metaexorcist.data.iso
 
 import okio.Buffer
 
+private const val TYPE_COLR = "colr"
+private const val HDLR_NAME_OFFSET = 24
+private const val COLOR_TYPE_LENGTH = 4
+private const val TYPE_FIELD_LENGTH = 4
+private const val SIZE_FIELD_LENGTH = 4
+private val ICC_COLOR_TYPES = setOf("prof", "rICC")
+
 /** Result of sanitizing one `moov`: the rewritten box and the telemetry sample ranges it pointed at. */
 internal data class SanitizedMoov(
     val moov: IsoBmffBox,
@@ -22,10 +29,15 @@ internal data class SanitizedMoov(
  *   overwritten with zeros, and nothing else. `timescale`, `duration`, `track_ID` and `language` sit
  *   right next to those fields and must survive, because rewriting them is what turns a playable file
  *   into a broken one.
- * - **Encoder name.** Every visual sample entry in an `stsd` gets its 32-byte `compressorname` blanked.
- *   It names the encoder that produced the track — `Lavc libx264` — which is an authoring-tool
- *   fingerprint and not a metadata box, so the two passes above are structurally unable to reach it.
- *   See [blankEncoderNames] for why the type list that guards it is closed on purpose.
+ * - **Encoder name and ICC profile.** Every visual sample entry in an `stsd` gets its 32-byte
+ *   `compressorname` blanked, and any ICC `colr` (`prof`/`rICC`) is replaced in place by a same-size
+ *   zeroed `free`. `compressorname` names the encoder — `Lavc libx264` — and the ICC profile can carry
+ *   a description and copyright; neither lives in a metadata box. `nclc`/`nclx` colour boxes are
+ *   preserved because they describe how the picture should render.
+ * - **Residual structure.** `hdlr.name` is wiped from offset 24 onward (the handler type stays),
+ *   `free`/`skip` payloads inside `moov` are zeroed, and top-level `free`/`skip`/`ID3 ` boxes are
+ *   replaced by same-length zeroed `free` boxes.
+ *   See [sanitizeStsd] for why the type list that guards it is closed on purpose.
  *
  * ## Timestamp layout, and how much of it is verified
  *
@@ -99,11 +111,10 @@ internal object IsoBmffMoovSanitizer {
     /** The sample description box: a version/flags header followed by the sample entries themselves. */
     internal const val TYPE_STSD = "stsd"
 
-    /** Width of the big-endian `size` field every box header starts with. */
-    private const val SIZE_FIELD_LENGTH = 4
+    internal const val TYPE_HDLR = "hdlr"
 
-    /** Width of the four-character type field that follows it. */
-    private const val TYPE_FIELD_LENGTH = 4
+    /** Boxes whose payload is zeroed in place inside `moov`; their type and length stay. */
+    internal val ZEROED_PAYLOAD_TYPES = setOf("free", "skip")
 
     /** Keeps only the low byte, so a signed Kotlin byte reads back as its unsigned value. */
     private const val BYTE_MASK = 0xFF
@@ -119,6 +130,9 @@ internal object IsoBmffMoovSanitizer {
 
     /** The smallest a sample entry can be and still contain the whole `compressorname` field. */
     private const val MIN_SAMPLE_ENTRY_SIZE = 8 + SAMPLE_ENTRY_FIXED_FIELDS + COMPRESSOR_NAME_LENGTH
+
+    /** Full VisualSampleEntry fixed fields (`compressorname` + depth + pre_defined) before its child boxes. */
+    private const val VISUAL_ENTRY_CHILDREN_OFFSET = 8 + 78
 
     /**
      * Sample entry types whose payload is an ISO/IEC 14496-12 VisualSampleEntry, and therefore carries
@@ -331,10 +345,14 @@ internal object IsoBmffMoovSanitizer {
      *
      * An entry whose declared size does not fit the payload ends the walk rather than throwing: a
      * truncated `stsd` should still get the entries that are readable cleaned, not fail outright.
+     *
+     * Inside a visual sample entry, any child `colr` whose colour type is `prof` or `rICC` is replaced
+     * by a zeroed `free` of the same size; `nclc`/`nclx` colour descriptions stay untouched.
      */
-    internal fun blankEncoderNames(stsd: IsoBmffBox): ByteArray {
+    internal fun sanitizeStsd(stsd: IsoBmffBox): ByteArray {
         val original = stsd.payload
-        val ranges = mutableListOf<IntRange>()
+        val payload = original.copyOf()
+        var changed = false
         var offset = STSD_ENTRIES_OFFSET
         while (offset + IsoBmffBox.HEADER_SIZE <= original.size) {
             val size = sizeAt(original, offset)
@@ -344,14 +362,20 @@ internal object IsoBmffMoovSanitizer {
             if (type in VISUAL_SAMPLE_ENTRY_TYPES && size >= MIN_SAMPLE_ENTRY_SIZE) {
                 val start = offset + IsoBmffBox.HEADER_SIZE + SAMPLE_ENTRY_FIXED_FIELDS
                 val range = start until start + COMPRESSOR_NAME_LENGTH
-                if (range.any { original[it] != 0.toByte() }) ranges += range
+                if (range.any { original[it] != 0.toByte() }) {
+                    payload.fill(0, range.first, range.last + 1)
+                    changed = true
+                }
+                val entryEnd = offset + size.toInt()
+                if (size >= VISUAL_ENTRY_CHILDREN_OFFSET &&
+                    sanitizeEntryChildren(original, payload, offset + VISUAL_ENTRY_CHILDREN_OFFSET, entryEnd)
+                ) {
+                    changed = true
+                }
             }
             offset += size.toInt()
         }
-        if (ranges.isEmpty()) return original
-        val payload = original.copyOf()
-        for (range in ranges) payload.fill(0, range.first, range.last + 1)
-        return payload
+        return if (changed) payload else original
     }
 
     internal fun payloadOf(boxes: List<IsoBmffBox>): ByteArray =
@@ -413,6 +437,8 @@ private fun sanitizeChild(
     return when {
         child.type in IsoBmffMoovSanitizer.REMOVED_TYPES -> ChildResult(null, changed = true)
         child.type in IsoBmffMoovSanitizer.TIMESTAMP_TYPES -> timestampResult(child)
+        child.type == IsoBmffMoovSanitizer.TYPE_HDLR -> payloadResult(child, zeroHdlrName(child))
+        child.type in IsoBmffMoovSanitizer.ZEROED_PAYLOAD_TYPES -> payloadResult(child, zeroPayload(child))
         child.type == IsoBmffMoovSanitizer.TYPE_STSD -> stsdResult(child)
         child.type in IsoBmffTreeReader.CONTAINER_TYPES -> {
             val nested =
@@ -436,23 +462,82 @@ private fun sanitizeChild(
     }
 }
 
-private fun timestampResult(child: IsoBmffBox): ChildResult {
-    val updated = IsoBmffMoovSanitizer.zeroTimestamps(child)
-    return if (updated.contentEquals(child.payload)) {
-        ChildResult(child, changed = false)
-    } else {
-        ChildResult(IsoBmffMoovSanitizer.rebuild(child, updated), changed = true)
+/**
+ * Sanitizes the child boxes of one visual sample entry: ICC `colr` becomes a same-size zeroed
+ * `free`, and `free`/`skip` payloads are zeroed in place.
+ */
+private fun sanitizeEntryChildren(
+    original: ByteArray,
+    payload: ByteArray,
+    start: Int,
+    end: Int,
+): Boolean {
+    var changed = false
+    var cursor = start
+    while (cursor + IsoBmffBox.HEADER_SIZE <= end) {
+        val size = sizeAt(original, cursor)
+        if (size < IsoBmffBox.HEADER_SIZE || size > end - cursor) break
+        val typeAt = cursor + SIZE_FIELD_LENGTH
+        val childType = fourccAt(original, typeAt)
+        val contentAt = cursor + IsoBmffBox.HEADER_SIZE
+        val contentEnd = cursor + size.toInt()
+        when {
+            childType == TYPE_COLR && isIccColr(original, contentAt, size) -> {
+                "free".toByteArray(Charsets.ISO_8859_1).copyInto(payload, typeAt)
+                payload.fill(0, contentAt, contentEnd)
+                changed = true
+            }
+            childType in IsoBmffMoovSanitizer.ZEROED_PAYLOAD_TYPES &&
+                (contentAt until contentEnd).any { original[it] != 0.toByte() } -> {
+                payload.fill(0, contentAt, contentEnd)
+                changed = true
+            }
+        }
+        cursor += size.toInt()
     }
+    return changed
 }
 
-private fun stsdResult(child: IsoBmffBox): ChildResult {
-    val updated = IsoBmffMoovSanitizer.blankEncoderNames(child)
-    return if (updated.contentEquals(child.payload)) {
+private fun isIccColr(
+    bytes: ByteArray,
+    colorAt: Int,
+    size: Long,
+): Boolean =
+    size >= IsoBmffBox.HEADER_SIZE + COLOR_TYPE_LENGTH &&
+        fourccAt(bytes, colorAt) in ICC_COLOR_TYPES
+
+private fun fourccAt(
+    bytes: ByteArray,
+    at: Int,
+): String = String(bytes, at, TYPE_FIELD_LENGTH, Charsets.ISO_8859_1)
+
+/** Zeroes the `hdlr` name (from offset 24 onward) while keeping the handler type and payload length. */
+private fun zeroHdlrName(hdlr: IsoBmffBox): ByteArray {
+    val payload = hdlr.payload
+    val hasName =
+        payload.size > HDLR_NAME_OFFSET &&
+            (HDLR_NAME_OFFSET until payload.size).any { payload[it] != 0.toByte() }
+    return if (hasName) payload.copyOf().apply { fill(0, HDLR_NAME_OFFSET, payload.size) } else payload
+}
+
+private fun timestampResult(child: IsoBmffBox): ChildResult =
+    payloadResult(child, IsoBmffMoovSanitizer.zeroTimestamps(child))
+
+private fun stsdResult(child: IsoBmffBox): ChildResult =
+    payloadResult(child, IsoBmffMoovSanitizer.sanitizeStsd(child))
+
+private fun zeroPayload(child: IsoBmffBox): ByteArray =
+    if (child.payload.all { it == 0.toByte() }) child.payload else ByteArray(child.payload.size)
+
+private fun payloadResult(
+    child: IsoBmffBox,
+    updated: ByteArray,
+): ChildResult =
+    if (updated.contentEquals(child.payload)) {
         ChildResult(child, changed = false)
     } else {
         ChildResult(IsoBmffMoovSanitizer.rebuild(child, updated), changed = true)
     }
-}
 
 private const val BYTE_MASK_LONG = 0xFFL
 private const val SHIFT_3_BYTES = 24
