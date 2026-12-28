@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var replaceMode: RadioButton
     private var chosenMode: SaveMode = SaveMode.COPY
     private var dialog: AlertDialog? = null
+    private var reportDialog: AlertDialog? = null
     private var dialogMessage: String? = null
 
     private val backBlocker =
@@ -95,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         dismissDialog()
+        reportDialog?.dismiss()
+        reportDialog = null
         super.onDestroy()
     }
 
@@ -139,11 +142,13 @@ class MainActivity : ComponentActivity() {
 
     private fun showReportDialog() {
         if (currentDetails.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle(R.string.report_dialog_title)
-            .setMessage(ReportText.details(currentDetails))
-            .setPositiveButton(R.string.action_close, null)
-            .show()
+        reportDialog?.dismiss()
+        reportDialog =
+            AlertDialog.Builder(this)
+                .setTitle(R.string.report_dialog_title)
+                .setMessage(ReportText.details(currentDetails))
+                .setPositiveButton(R.string.action_close, null)
+                .show()
     }
 
     private fun onAccepted() {

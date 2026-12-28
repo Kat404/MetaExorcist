@@ -42,6 +42,7 @@ class ReplaceBatch(
         gateway: ReplaceGateway,
     ): String? {
         recovery.beginWork()
+        lastItems = emptyList()
         val items = mutableListOf<BatchItem>()
         var index = 0
         while (index < inputIds.size && !isCancelled()) {
@@ -70,7 +71,8 @@ class ReplaceBatch(
                 items += BatchItem(inputName, result, inputName)
             }
         }
+        if (isCancelled()) return null
         lastItems = items
-        return if (isCancelled()) null else BatchSummary.of(items)
+        return BatchSummary.of(items)
     }
 }

@@ -32,6 +32,7 @@ class CopyBatch(
         existing: MutableSet<String>,
         gateway: CopyBatchGateway,
     ): String? {
+        lastItems = emptyList()
         val items = mutableListOf<BatchItem>()
         for (inputId in inputIds) {
             if (isCancelled()) break
@@ -40,7 +41,8 @@ class CopyBatch(
             val outcome = copyFile.run(inputId, requestedName, existing, gateway.gateway(inputId))
             items += BatchItem(inputName, outcome.result, outcome.outputName)
         }
+        if (isCancelled()) return null
         lastItems = items
-        return if (isCancelled()) null else BatchSummary.of(items)
+        return BatchSummary.of(items)
     }
 }

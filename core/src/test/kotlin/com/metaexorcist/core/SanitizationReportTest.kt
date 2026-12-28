@@ -89,6 +89,33 @@ class SanitizationReportTest {
     }
 
     @Test
+    fun `a telemetry MP4 reports the excised telemetry track from both routes`() {
+        val bytes = SyntheticFixtures.bytes("telemetry-gpmd.mp4")
+
+        val reported = stream(bytes)
+        val fromFile = fileReport("telemetry-gpmd.mp4", bytes)
+
+        assertTrue(reported.removed.contains("mp4.telemetry_track"), reported.removed.toString())
+        assertEquals(reported.removed, fromFile.removed)
+    }
+
+    @Test
+    fun `a non-zero timestamp MP4 reports mp4 timestamps and a second pass is empty`() {
+        val bytes = SyntheticFixtures.bytes("moov-after-mdat.mp4")
+        val at = String(bytes, Charsets.ISO_8859_1).indexOf("mvhd")
+        assertTrue(at >= 0)
+        bytes[at + 8] = 1
+
+        val reported = stream(bytes)
+        val fromFile = fileReport("mvhd-nonzero.mp4", bytes)
+
+        assertTrue(reported.removed.contains("mp4.timestamps"), reported.removed.toString())
+        assertEquals(reported.removed, fromFile.removed)
+        val clean = Buffer().apply { Sanitizer.sanitize(Buffer().write(bytes), this) }.readByteArray()
+        assertEquals(emptyList<String>(), stream(clean).removed)
+    }
+
+    @Test
     fun `a HEIC reports Exif and XMP and states the image items were not examined`() {
         val bytes = SyntheticFixtures.bytes("heic-metadata.heic")
 

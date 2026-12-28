@@ -63,6 +63,17 @@ class ReportTextTest {
     }
 
     @Test
+    fun `an unknown engine code is shown raw instead of dropped`() {
+        val text =
+            ReportText.details(
+                listOf(BatchDetail("x", listOf("future.removed"), listOf("future.survives"))),
+            )
+
+        assertTrue(text.contains("future.removed"), text)
+        assertTrue(text.contains("future.survives"), text)
+    }
+
+    @Test
     fun `CleanFile keeps the engine report in the cleaned result`() {
         val report = SanitizationReport(FileFormat.HEIF, listOf("heic.exif"), listOf("heic.image_items"))
 

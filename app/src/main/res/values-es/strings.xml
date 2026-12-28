@@ -44,7 +44,7 @@
     <string name="report_survives_header">Lo que permanece / no se examinó:</string>
     <string name="report_nothing_removed">No se encontró nada conocido que quitar.</string>
     <string name="report_item">  - %1$s</string>
-    <string name="report_removed_jpeg_exif">Bloque Exif (identidad de cámara y GPS; se conserva la orientación)</string>
+    <string name="report_removed_jpeg_exif">Bloque Exif (todas las etiquetas quitadas; se conserva la orientación)</string>
     <string name="report_removed_jpeg_xmp">Bloque XMP</string>
     <string name="report_removed_mp4_meta">Caja de metadatos de película (meta)</string>
     <string name="report_removed_mp4_udta">Caja de datos de usuario (udta)</string>
